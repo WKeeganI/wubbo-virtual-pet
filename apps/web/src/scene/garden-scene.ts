@@ -2,6 +2,7 @@ import type { PetState, Vec2, World } from "@wubbo/brain";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import * as THREE from "three/webgpu";
 import { createDesktopControls } from "../player/desktop-controls.ts";
+import { mergeInputs } from "../player/joystick.ts";
 import {
   PLAYER,
   standingAt,
@@ -10,6 +11,7 @@ import {
   type PlayerState,
 } from "../player/movement.ts";
 import { createIsland, createObjectMesh, islandRadius } from "./objects.ts";
+import { createTouchControls } from "../player/touch-controls.ts";
 import { obstaclesFor } from "./obstacles.ts";
 import { createPetMesh } from "./pet-mesh.ts";
 import { placePet } from "./placement.ts";
@@ -119,7 +121,17 @@ export async function createGardenScene(
   let player: PlayerState = standingAt(0, 0, 0);
   let petSpot: Vec2 = { x: 0, z: 0 };
   let lastDt = 0;
-  const walkControls = createDesktopControls(renderer.domElement, () => view === "walk");
+  const walking = () => view === "walk";
+  const keyboardAndMouse = createDesktopControls(renderer.domElement, walking);
+  const touch = createTouchControls(renderer.domElement, walking);
+  /** Keyboard, mouse and touch together. */
+  const walkControls = {
+    read: (dtSeconds: number) => mergeInputs(keyboardAndMouse.read(dtSeconds), touch.read()),
+    release: () => {
+      keyboardAndMouse.release();
+      touch.release();
+    },
+  };
   /** How long the camera takes to glide from one view to the other. */
   const GLIDE_SECONDS = 0.8;
   let glide = 1;
@@ -277,13 +289,13 @@ export async function createGardenScene(
 
       // Walking: step the player, bumping into the objects and the pet.
       if (view === "walk") {
-        player = stepPlayer(player, walkControls.read(), dt, {
+        player = stepPlayer(player, walkControls.read(dt), dt, {
           edgeRadius: islandEdge,
           obstacles: obstaclesFor(currentWorld, placement.position),
         });
       } else {
         // Drop anything that piled up while not walking.
-        walkControls.read();
+        walkControls.read(0);
       }
     },
   };

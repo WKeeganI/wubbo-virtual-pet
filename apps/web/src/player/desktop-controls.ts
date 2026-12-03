@@ -1,23 +1,31 @@
+import { turnFromKeys } from "./joystick.ts";
 import type { MoveInput } from "./movement.ts";
 
 /** Radians of turn per pixel of mouse movement. */
 const LOOK_SENSITIVITY = 0.0025;
 
 export interface DesktopControls {
-  /** This frame's input. Clears the one-off parts (a jump, mouse movement) once read. */
-  read(): MoveInput;
+  /**
+   * This frame's input, for a frame lasting `dtSeconds` (the arrow keys turn at a steady
+   * speed). Clears the one-off parts (a jump, mouse movement) once read.
+   */
+  read(dtSeconds: number): MoveInput;
   /** Lets go of the mouse and forgets held keys, e.g. when leaving walk mode. */
   release(): void;
 }
 
 /** Keys that mean something in walk mode (`event.code`, so it works on any keyboard layout). */
 const KEYS = {
-  forward: ["KeyW", "ArrowUp"],
-  back: ["KeyS", "ArrowDown"],
-  left: ["KeyA", "ArrowLeft"],
-  right: ["KeyD", "ArrowRight"],
+  forward: ["KeyW"],
+  back: ["KeyS"],
+  left: ["KeyA"],
+  right: ["KeyD"],
   run: ["ShiftLeft", "ShiftRight"],
   jump: ["Space"],
+  lookLeft: ["ArrowLeft"],
+  lookRight: ["ArrowRight"],
+  lookUp: ["ArrowUp"],
+  lookDown: ["ArrowDown"],
 } as const;
 const ALL_KEYS: readonly string[] = Object.values(KEYS).flat();
 
@@ -32,7 +40,7 @@ function keysAreForSomethingElse(): boolean {
 }
 
 /**
- * WASD or the arrow keys to walk, Shift to run, Space to jump, and the mouse to look. Click
+ * WASD to walk, Shift to run, Space to jump, and the arrow keys or the mouse to look. Click
  * the garden to grab the mouse (Pointer Lock, as in most first-person games; Esc lets go).
  * Dragging also looks around, for browsers that won't lock the pointer.
  */
@@ -63,13 +71,17 @@ export function createDesktopControls(
     held.clear();
   });
 
+  // Touches are touch-controls.ts's job: a tap also fires "click", and a phone has no mouse
+  // pointer to lock.
+  let lastPointerWasTouch = false;
+  canvas.addEventListener("pointerdown", (event) => {
+    lastPointerWasTouch = event.pointerType === "touch";
+    if (!lastPointerWasTouch && isActive() && !locked()) dragging = true;
+  });
   canvas.addEventListener("click", () => {
-    if (!isActive() || locked()) return;
+    if (lastPointerWasTouch || !isActive() || locked()) return;
     // Returns a promise in newer browsers; a refusal is fine (dragging still works).
     void Promise.resolve(canvas.requestPointerLock()).catch(() => undefined);
-  });
-  canvas.addEventListener("pointerdown", () => {
-    if (isActive() && !locked()) dragging = true;
   });
   window.addEventListener("pointerup", () => {
     dragging = false;
@@ -86,14 +98,19 @@ export function createDesktopControls(
     (isHeld(positive) ? 1 : 0) - (isHeld(negative) ? 1 : 0);
 
   return {
-    read() {
+    read(dtSeconds) {
+      const keys = turnFromKeys(
+        axis(KEYS.lookRight, KEYS.lookLeft),
+        axis(KEYS.lookUp, KEYS.lookDown),
+        dtSeconds,
+      );
       const input: MoveInput = {
         forward: axis(KEYS.forward, KEYS.back),
         strafe: axis(KEYS.right, KEYS.left),
         run: isHeld(KEYS.run),
         jump: jumpPressed,
-        turnYaw,
-        turnPitch,
+        turnYaw: turnYaw + keys.turnYaw,
+        turnPitch: turnPitch + keys.turnPitch,
       };
       jumpPressed = false;
       turnYaw = 0;

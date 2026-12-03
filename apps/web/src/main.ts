@@ -2,6 +2,7 @@ import { createPet, createRng, createStarterWorld, needsFrom, randomBetween } fr
 import { createHud, type Hud } from "./hud/hud.ts";
 import { connectToServer, type ConnectionStatus } from "./live/server-pet.ts";
 import type { PetView } from "./pet-view.ts";
+import { isTouchDevice } from "./player/touch-controls.ts";
 import { createGardenScene } from "./scene/garden-scene.ts";
 import { createPetSim } from "./sim/pet-sim.ts";
 
@@ -159,7 +160,9 @@ async function main() {
     hud.setView(scene.view);
     if (scene.view === "walk") {
       hud.notify(
-        "Click the garden to look around (Esc lets go) · WASD to walk · Shift to run · Space to jump · V for bird's eye",
+        isTouchDevice()
+          ? "Slide on the left to walk · drag on the right to look · tap to jump"
+          : "WASD to walk · arrow keys or the mouse to look (click the garden to grab it, Esc lets go) · Shift to run · Space to jump · V for bird's eye",
         8000,
       );
     }
