@@ -1,7 +1,7 @@
 import { NEED_FEELINGS } from "./describe.ts";
 import type { BrainEvent } from "./events.ts";
 import type { InteractionKind } from "./interactions.ts";
-import { describeMoment, type Like, type Moment } from "./memory.ts";
+import { describeMoment, isSleepKey, type Like, type Moment } from "./memory.ts";
 import type { NeedName } from "./needs.ts";
 import type { Tuning } from "./tuning.ts";
 import type { ActionTag } from "./world.ts";
@@ -99,6 +99,8 @@ export function tally(today: Today, event: BrainEvent): Today {
  * with AI on (M5) a model may phrase the same facts, and nothing else.
  */
 export interface DigestFacts {
+  /** Which day of its life this was: 1 is the day it was born. A day lasts until dawn. */
+  readonly day: number;
   /** From waking (or the last digest) until falling asleep, on the pet's clock. */
   readonly fromMs: number;
   readonly toMs: number;
@@ -126,7 +128,10 @@ export function buildDigest(
   const fromMs = today.startedMs ?? toMs;
   const sum = (filter: (a: ActivityTally) => boolean, value: (a: ActivityTally) => number) =>
     today.activities.filter(filter).reduce((total, a) => total + value(a), 0);
+  // A late night still belongs to the day before: count from dawn, not midnight.
+  const dawnMs = tuning.night.endHour * 3_600_000;
   return {
+    day: Math.max(1, Math.floor((toMs - dawnMs) / DAY_MS) + 1),
     fromMs,
     toMs,
     meals: sum(
@@ -134,7 +139,7 @@ export function buildDigest(
       (a) => a.count,
     ),
     sleptSeconds: sum(
-      (a) => tuning.sleepActionIds.some((id) => a.key === id || a.key.endsWith(`.${id}`)),
+      (a) => isSleepKey(a.key, tuning),
       (a) => a.seconds,
     ),
     activities: [...today.activities]
@@ -149,11 +154,7 @@ export function buildDigest(
   };
 }
 
-/**
- * "Pebble's Daily Digest": always the pet's own name. One comes each time the pet goes to
- * sleep; until M7 adds day and night, that isn't always once per calendar day, so pages show
- * the time span (`fromMs` to `toMs`) rather than a day number.
- */
+/** "Wubbo's Daily Digest": always the pet's own name. One comes each night it goes to bed. */
 export function digestTitle(petName: string): string {
   return `${petName}'s Daily Digest`;
 }

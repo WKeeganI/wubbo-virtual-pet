@@ -4,6 +4,8 @@ import {
   explainDecision,
   favourite,
   formatSimTime,
+  hourOfDay,
+  nightness,
   NEED_NAMES,
   type NeedName,
 } from "@wubbo/brain";
@@ -32,6 +34,15 @@ export interface Hud {
 }
 
 const NOTICE_MS = 4000;
+
+/** A little picture of the time of day for the clock, matching the sky in the garden. */
+function timeOfDayIcon(nowMs: number): string {
+  if (nightness(nowMs, DEFAULT_TUNING) >= 0.75) return "🌙";
+  const hour = hourOfDay(nowMs);
+  if (hour < 7.5) return "🌅";
+  if (hour >= 18) return "🌇";
+  return "☀️";
+}
 
 const NEED_LABELS: Readonly<Record<NeedName, string>> = {
   hunger: "Hunger",
@@ -154,7 +165,7 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
     update(view) {
       const { state } = view;
       name.textContent = state.name;
-      clock.textContent = formatSimTime(view.nowMs);
+      clock.textContent = `${timeOfDayIcon(view.nowMs)} ${formatSimTime(view.nowMs)}`;
       activity.textContent = describeActivity(state);
       why.textContent = state.lastDecision ? `Why: ${explainDecision(state.lastDecision)}` : "";
       const loves = favourite(state.memory, DEFAULT_TUNING);
@@ -208,7 +219,10 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
           ...digests.map((digest) => {
             const article = document.createElement("article");
             const when = document.createElement("h3");
-            when.textContent = `${formatSimTime(digest.facts.fromMs)} – ${formatSimTime(digest.facts.toMs)}`;
+            const time = (ms: number) => formatSimTime(ms).slice(-5);
+            const span = `${time(digest.facts.fromMs)} – ${time(digest.facts.toMs)}`;
+            when.textContent =
+              digest.facts.day > 0 ? `Day ${digest.facts.day.toString()} · ${span}` : span;
             const text = document.createElement("p");
             text.textContent = digest.text;
             article.append(when, text);

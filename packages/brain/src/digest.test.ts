@@ -78,12 +78,14 @@ describe("the digest's facts", () => {
       "eating from the bowl",
     ]);
     expect(facts.fromMs).toBe(7 * HOUR_MS);
+    expect(facts.day).toBe(1);
     expect(facts.toMs).toBe(23 * HOUR_MS);
   });
 });
 
 describe("the plain digest", () => {
   const facts: DigestFacts = {
+    day: 1,
     fromMs: 7 * HOUR_MS,
     toMs: 23 * HOUR_MS,
     meals: 4,
@@ -115,6 +117,18 @@ describe("the plain digest", () => {
         "Will remember: loved playing with the ball. " +
         "New favourite thing: playing with the ball!",
     );
+  });
+
+  it("counts a late night as part of the day before", () => {
+    const lateNight = buildDigest(newDay(0), 24 * HOUR_MS + HOUR_MS, noNight, DEFAULT_TUNING);
+    expect(lateNight.day).toBe(1);
+    const nextEvening = buildDigest(
+      newDay(0),
+      24 * HOUR_MS + 21 * HOUR_MS,
+      noNight,
+      DEFAULT_TUNING,
+    );
+    expect(nextEvening.day).toBe(2);
   });
 
   it("is titled with the pet's own name", () => {

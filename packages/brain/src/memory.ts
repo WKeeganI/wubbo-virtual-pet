@@ -38,6 +38,11 @@ export const EMPTY_MEMORY: Memory = { shortTerm: [], longTerm: [], likes: [] };
 
 const clamp = (value: number) => Math.min(1, Math.max(-1, value));
 
+/** Whether an action key (e.g. `"bed.sleep"`) is a night's sleep. */
+export function isSleepKey(key: string, tuning: Tuning): boolean {
+  return tuning.sleepActionIds.some((id) => key === id || key.endsWith(`.${id}`));
+}
+
 /** How much the pet likes this action, 0 if it has no opinion yet. */
 export function likeOf(memory: Memory, key: string): number {
   return memory.likes.find((like) => like.key === key)?.like ?? 0;
@@ -181,6 +186,8 @@ export function consolidate(memory: Memory, tuning: Tuning): Consolidation {
   const today = new Map<string, { label: string; total: number; count: number }>();
   for (const moment of memory.shortTerm) {
     if (moment.kind !== "activity" || moment.key === null) continue;
+    // A night's sleep is a need, not a pastime: it never becomes a favourite.
+    if (isSleepKey(moment.key, tuning)) continue;
     const sum = today.get(moment.key) ?? { label: moment.label, total: 0, count: 0 };
     today.set(moment.key, { ...sum, total: sum.total + moment.feeling, count: sum.count + 1 });
   }

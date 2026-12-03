@@ -52,14 +52,39 @@ export interface Tuning {
   readonly likeRetention: number;
   /** A like this strong counts as a favourite thing. */
   readonly favouriteAt: number;
+  /** How much a learned like counts towards enjoyment, compared with personality (1). */
+  readonly likeWeight: number;
   /** Starting one of these actions ends the pet's day: it sorts its memories and gets a digest. */
   readonly sleepActionIds: readonly string[];
+  /** Daytime naps: pushed away at night, when the pet should sleep properly instead. */
+  readonly napActionIds: readonly string[];
   /** A pet that hasn't slept for this long gets its day ended anyway. */
   readonly longestDaySeconds: number;
+
+  // Day and night
+  /** When night starts and ends (hours, on the pet's clock), and how long dusk and dawn take. */
+  readonly night: {
+    readonly startHour: number;
+    readonly endHour: number;
+    readonly rampHours: number;
+  };
+  /** At night, energy feels this much lower than it is, so the pet heads to bed. */
+  readonly nightTiredness: number;
+  /** At night, every other need feels this much less pressing: nothing seems worth staying up for. */
+  readonly nightCalm: number;
+  /** In the day, energy feels this much higher than it is, so it only naps when it's tired. */
+  readonly dayAlertness: number;
+  /**
+   * How strongly a proper sleep (`sleepActionIds`) is tied to night: this much is taken off
+   * its score in full daylight, and up to this much added at night for a tired pet.
+   */
+  readonly bedtimePull: number;
+  /** While asleep, needs other than energy drain at this fraction of their usual rate. */
+  readonly asleepDecay: number;
 }
 
 export const DEFAULT_TUNING: Tuning = {
-  decayPerHour: { hunger: 7, energy: 5, fun: 8, social: 4, hygiene: 3 },
+  decayPerHour: { hunger: 7, energy: 4, fun: 8, social: 4, hygiene: 3 },
   walkSpeed: 1,
   effort: 0.02,
   jitter: 0.005,
@@ -70,8 +95,8 @@ export const DEFAULT_TUNING: Tuning = {
   boredomHalfLifeSeconds: 1800,
   boredomWindowSeconds: 4 * 3600,
   boredomMention: 0.015,
-  reliefForFullFeeling: 0.4,
-  minFeeling: 0.2,
+  reliefForFullFeeling: 0.25,
+  minFeeling: 0.15,
   visitorFeeling: 0.5,
   shortTermLimit: 40,
   longTermLimit: 60,
@@ -80,6 +105,14 @@ export const DEFAULT_TUNING: Tuning = {
   likeLearningRate: 0.25,
   likeRetention: 0.97,
   favouriteAt: 0.2,
+  likeWeight: 2,
   sleepActionIds: ["sleep"],
+  napActionIds: ["nap"],
   longestDaySeconds: 36 * 3600,
+  night: { startHour: 22, endHour: 5, rampHours: 2 },
+  nightTiredness: 30,
+  nightCalm: 20,
+  dayAlertness: 10,
+  bedtimePull: 0.25,
+  asleepDecay: 0.25,
 };

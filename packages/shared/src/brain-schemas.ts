@@ -132,6 +132,7 @@ const decisionSchema: z.ZodType<Decision> = z.strictObject({
     effort: z.number(),
     enjoyment: z.number().default(0), // added in M4
     boredom: z.number().default(0), // added in M4
+    rhythm: z.number().default(0), // added with day and night
     jitter: z.number(),
     travelSeconds: z.number(),
   }),
@@ -194,6 +195,7 @@ const todaySchema: z.ZodType<Today> = z.strictObject({
 
 /** The facts of one day, as the brain gathered them for the Daily Digest. */
 export const digestFactsSchema: z.ZodType<DigestFacts> = z.strictObject({
+  day: z.number().default(0), // added with day and night; 0 means unknown
   fromMs: z.number(),
   toMs: z.number(),
   meals: z.number(),

@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
+import { hourOfDay } from "./clock.ts";
 import { summarizeActivities } from "./describe.ts";
-import { favourite } from "./memory.ts";
+import { EMPTY_MEMORY, favourite } from "./memory.ts";
+import type { PetState } from "./pet.ts";
+import { createRng } from "./rng.ts";
+import { rankOptions } from "./scoring.ts";
 import type { BrainEvent } from "./events.ts";
 import { createPet } from "./pet.ts";
 import type { Personality } from "./personality.ts";
 import { simulate } from "./simulate.ts";
 import { createStarterWorld } from "./starter-world.ts";
 import { DEFAULT_TUNING } from "./tuning.ts";
+import { actionKey } from "./world.ts";
 
 const world = createStarterWorld();
 const DAY = 24 * 3600;
@@ -81,23 +86,10 @@ describe("a simulated day", () => {
 describe("a simulated week", () => {
   const WEEK = 7 * DAY;
 
-  /** Time spent on an action on one day of the week (0 is the first). */
-  function secondsOnDay(events: readonly BrainEvent[], key: string, day: number): number {
-    const from = (7 * 3600 + day * DAY) * 1000;
-    const to = from + DAY * 1000;
-    return events.reduce(
-      (sum, e) =>
-        e.type === "finished" && e.key === key && e.atMs >= from && e.atMs < to
-          ? sum + e.durationSeconds
-          : sum,
-      0,
-    );
-  }
-
   it.each(SEEDS)(
-    "the pet develops a favourite thing and does it more by the end (seed %i)",
+    "the pet develops a favourite thing, and it draws the pet more than it would a newborn (seed %i)",
     (seed) => {
-      const { state, events } = simulate({
+      const { state } = simulate({
         pet: createPet({ name: "Testy" }),
         world,
         seed,
@@ -106,10 +98,35 @@ describe("a simulated week", () => {
       });
       const top = favourite(state.memory, DEFAULT_TUNING);
       expect(top).not.toBeNull();
-      const key = top?.key ?? "";
-      expect(secondsOnDay(events, key, 6)).toBeGreaterThan(secondsOnDay(events, key, 0));
+
+      // The same needs, place and moment, with and without the week's memories.
+      const noon = 7 * 24 * 3_600_000 + 12 * 3_600_000;
+      const scoreOf = (pet: PetState) =>
+        rankOptions(pet, world, { ...DEFAULT_TUNING, jitter: 0 }, createRng(1), noon).find(
+          (o) => actionKey(o.commitment.objectId, o.commitment.action.id) === top?.key,
+        )?.score ?? -Infinity;
+      const newborn = { ...state, memory: EMPTY_MEMORY };
+      expect(scoreOf(state)).toBeGreaterThan(scoreOf(newborn));
     },
   );
+
+  it.each(SEEDS)("the pet sleeps once a night, in the evening (seed %i)", (seed) => {
+    const { events } = simulate({
+      pet: createPet({ name: "Testy" }),
+      world,
+      seed,
+      durationSeconds: WEEK,
+      startMs: 7 * 3600 * 1000,
+    });
+    const bedtimes = events.flatMap((e) =>
+      e.type === "started" && e.actionId === "sleep" ? [hourOfDay(e.atMs)] : [],
+    );
+    expect(bedtimes).toHaveLength(7);
+    for (const hour of bedtimes) {
+      expect(hour).toBeGreaterThanOrEqual(19);
+      expect(hour).toBeLessThan(24);
+    }
+  });
 
   it("a pet's personality decides what becomes its favourite", () => {
     const favouriteOf = (personality: Partial<Personality>) =>

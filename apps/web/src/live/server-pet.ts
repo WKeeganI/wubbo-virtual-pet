@@ -41,11 +41,12 @@ const STALE_MS = 5000;
  * Checks a stream message against the contract. A message that doesn't match is logged and
  * ignored rather than trusted (e.g. an old page talking to a newer server).
  */
-function parse<T>(schema: ZodType<T>, event: Event): T | null {
+function parse<T>(schema: ZodType<T>, event: Event, onMismatch: () => void): T | null {
   if (!(event instanceof MessageEvent) || typeof event.data !== "string") return null;
   const result = schema.safeParse(JSON.parse(event.data));
   if (!result.success) {
     console.warn(`Ignoring a ${event.type} message that doesn't match the API`, result.error);
+    onMismatch();
     return null;
   }
   return result.data;
@@ -75,10 +76,23 @@ export function connectToServer(timeoutMs = 8000): Promise<ServerPet> {
       for (const listener of statusListeners) listener(next);
     }
 
+    // Messages that arrive but don't match the contract mean this page is older (or newer)
+    // than the server, e.g. an open tab after an update. Reloading fixes that.
+    let mismatched = false;
+    const mismatch = () => {
+      mismatched = true;
+    };
+
     const timeout = setTimeout(() => {
       clearInterval(watchdog);
       source.close();
-      reject(new Error("couldn't reach the Wubbo server"));
+      reject(
+        new Error(
+          mismatched
+            ? "this page is out of date. Reload it to get the latest version"
+            : "couldn't reach the Wubbo server",
+        ),
+      );
     }, timeoutMs);
 
     const watchdog = setInterval(() => {
@@ -93,7 +107,7 @@ export function connectToServer(timeoutMs = 8000): Promise<ServerPet> {
     /** Wires up a connection. Called again for each new one the watchdog opens. */
     function listen(connection: EventSource) {
       connection.addEventListener("snapshot", (event) => {
-        const data = parse(streamMessageSchemas.snapshot, event);
+        const data = parse(streamMessageSchemas.snapshot, event, mismatch);
         if (!data) return;
         const first = snapshot === null;
         snapshot = data;
@@ -110,7 +124,7 @@ export function connectToServer(timeoutMs = 8000): Promise<ServerPet> {
       });
 
       connection.addEventListener("tick", (event) => {
-        const data = parse(streamMessageSchemas.tick, event);
+        const data = parse(streamMessageSchemas.tick, event, mismatch);
         if (!data) return;
         state = data.pet;
         nowMs = data.nowMs;
@@ -118,12 +132,12 @@ export function connectToServer(timeoutMs = 8000): Promise<ServerPet> {
       });
 
       connection.addEventListener("world", (event) => {
-        const data = parse(streamMessageSchemas.world, event);
+        const data = parse(streamMessageSchemas.world, event, mismatch);
         if (data) world = data.world;
       });
 
       connection.addEventListener("log", (event) => {
-        const data = parse(streamMessageSchemas.log, event);
+        const data = parse(streamMessageSchemas.log, event, mismatch);
         if (data) log = [...data.lines, ...log].slice(0, LOG_LIMIT);
       });
 

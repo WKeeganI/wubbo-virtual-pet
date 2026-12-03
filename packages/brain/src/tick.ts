@@ -1,4 +1,5 @@
 import { rememberChoice } from "./boredom.ts";
+import { decayWhileDoing } from "./clock.ts";
 import { observe } from "./day.ts";
 import type { BrainEvent } from "./events.ts";
 import { feelingAbout } from "./memory.ts";
@@ -104,7 +105,7 @@ export function tick(state: PetState, input: TickInput): TickResult {
         const { action } = commitment;
         const used = Math.min(remaining, activity.remainingSeconds);
         const fraction = action.durationSeconds > 0 ? used / action.durationSeconds : 1;
-        const decayed = decayNeeds(pet.needs, tuning.decayPerHour, used);
+        const decayed = decayNeeds(pet.needs, decayWhileDoing(action, tuning), used);
         const needs = applyNeedChanges(decayed, action.effects, fraction);
         const remainingSeconds = activity.remainingSeconds - used;
         elapsed += used;

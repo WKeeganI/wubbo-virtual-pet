@@ -4,14 +4,15 @@ import * as THREE from "three/webgpu";
 import { createIsland, createObjectMesh } from "./objects.ts";
 import { createPetMesh } from "./pet-mesh.ts";
 import { placePet } from "./placement.ts";
+import { createSky } from "./sky.ts";
 
 export interface GardenScene {
   /** Which graphics API the renderer ended up using. */
   readonly backend: "WebGPU" | "WebGL 2";
   /** Calls `onFrame` before drawing every frame, with seconds since the last frame. */
   start(onFrame: (dtSeconds: number) => void): void;
-  /** Moves everything to match the pet and world. */
-  update(state: PetState, world: World, dtSeconds: number): void;
+  /** Moves everything to match the pet and world, and sets the sky for the pet's clock. */
+  update(state: PetState, world: World, dtSeconds: number, nowMs: number): void;
 }
 
 /** Sets up the 3D garden: renderer, camera, lights, island, objects and the pet. */
@@ -48,7 +49,8 @@ export async function createGardenScene(
   controls.maxDistance = 32;
   controls.maxPolarAngle = Math.PI * 0.45;
 
-  scene.add(new THREE.HemisphereLight("#e8f6ff", "#6b8f4e", 1.6));
+  const hemi = new THREE.HemisphereLight("#e8f6ff", "#6b8f4e", 1.6);
+  scene.add(hemi);
   const sun = new THREE.DirectionalLight("#fff4e0", 2.4);
   sun.position.set(12, 20, 8);
   sun.castShadow = true;
@@ -59,6 +61,7 @@ export async function createGardenScene(
   sun.shadow.camera.top = shadowSize;
   sun.shadow.camera.bottom = -shadowSize;
   scene.add(sun);
+  const sky = createSky(scene, hemi, sun);
 
   scene.add(createIsland(world));
   const objectMeshes = new Map<string, THREE.Group>();
@@ -99,10 +102,11 @@ export async function createGardenScene(
       });
     },
 
-    update(state, currentWorld, frameSeconds) {
+    update(state, currentWorld, frameSeconds, nowMs) {
       // A long gap would make animations jump; cap the step they see.
       const dt = Math.min(frameSeconds, 0.1);
       elapsed += dt;
+      sky.update(nowMs);
 
       for (const object of currentWorld.objects) {
         objectMeshes.get(object.id)?.position.set(object.position.x, 0, object.position.z);

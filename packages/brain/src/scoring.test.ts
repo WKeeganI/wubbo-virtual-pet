@@ -13,6 +13,8 @@ import type { World } from "./world.ts";
 const world = createStarterWorld();
 /** No random bonus, so these tests check the scoring itself. */
 const noJitter = { ...DEFAULT_TUNING, jitter: 0 };
+/** Midday on the pet's clock: these tests are about needs, not bedtime. */
+const NOON = 12 * 3_600_000;
 
 function choiceFor(needs: Partial<Needs>, personality: Partial<Personality> = {}, inWorld = world) {
   const pet = createPet({
@@ -20,12 +22,12 @@ function choiceFor(needs: Partial<Needs>, personality: Partial<Personality> = {}
     needs: { hunger: 80, energy: 80, fun: 80, social: 80, hygiene: 80, ...needs },
     personality,
   });
-  return decide(pet, inWorld, noJitter, createRng(1), 0);
+  return decide(pet, inWorld, noJitter, createRng(1), NOON);
 }
 
 function scoreOf(actionId: string, needs: Partial<Needs>, personality: Partial<Personality> = {}) {
   const pet = createPet({ name: "Testy", needs, personality });
-  const option = rankOptions(pet, world, noJitter, createRng(1), 0).find(
+  const option = rankOptions(pet, world, noJitter, createRng(1), NOON).find(
     (o) => o.commitment.action.id === actionId,
   );
   if (!option) throw new Error(`no option ${actionId}`);
@@ -37,8 +39,8 @@ describe("choosing what to do", () => {
     expect(choiceFor({ hunger: 15 }).decision.actionId).toBe("eat");
   });
 
-  it("a tired pet goes to bed for a proper sleep rather than a nap", () => {
-    expect(choiceFor({ energy: 15 }).decision.actionId).toBe("sleep");
+  it("a tired pet in the daytime naps rather than sleeping the day away", () => {
+    expect(choiceFor({ energy: 30 }).decision.actionId).toBe("nap");
   });
 
   it("a dirty pet heads to the pond to bathe", () => {
@@ -130,7 +132,7 @@ describe("enjoyment and boredom", () => {
     return { ...createPet({ name: "Testy", needs: content, personality }), recent };
   }
 
-  function option(pet: PetState, actionId: string, nowMs = 0) {
+  function option(pet: PetState, actionId: string, nowMs = NOON) {
     const found = rankOptions(pet, world, noJitter, createRng(1), nowMs).find(
       (o) => o.commitment.action.id === actionId,
     );
@@ -147,7 +149,7 @@ describe("enjoyment and boredom", () => {
 
   it("with nothing pressing, each personality heads for its own favourite kind of thing", () => {
     const choose = (personality: Partial<Personality>) =>
-      decide(petWith(personality), world, noJitter, createRng(1), 0).decision.actionId;
+      decide(petWith(personality), world, noJitter, createRng(1), NOON).decision.actionId;
     expect(choose({ sociable: 1 })).toBe("chat");
     expect(choose({ tidy: 1 })).toBe("bathe");
     expect(choose({ curious: 1 })).toBe("wander");
@@ -156,10 +158,16 @@ describe("enjoyment and boredom", () => {
   it("a pet that has sat for an hour is bored of sitting and does something else", () => {
     const sat = Array.from({ length: 12 }, (_, i) => ({
       key: "sit",
-      atMs: i * 300_000,
+      atMs: NOON + i * 300_000,
       seconds: 300,
     }));
-    const { decision } = decide(petWith({}, sat), world, noJitter, createRng(1), HOUR * 1000);
+    const { decision } = decide(
+      petWith({}, sat),
+      world,
+      noJitter,
+      createRng(1),
+      NOON + HOUR * 1000,
+    );
     expect(decision.actionId).not.toBe("sit");
     expect(decision.boredOf).toBe("sitting and watching the world");
     expect(explainDecision(decision)).toContain("bored of sitting and watching the world");
@@ -174,11 +182,53 @@ describe("enjoyment and boredom", () => {
       }),
       recent: [{ key: "bowl.eat", atMs: 0, seconds: 2 * HOUR }],
     };
-    expect(decide(pet, world, noJitter, createRng(1), 0).decision.actionId).toBe("eat");
+    expect(decide(pet, world, noJitter, createRng(1), NOON).decision.actionId).toBe("eat");
   });
 
   it("the why says when the pet just enjoys what it's doing", () => {
-    const { decision } = decide(petWith({ sociable: 1 }), world, noJitter, createRng(1), 0);
+    const { decision } = decide(petWith({ sociable: 1 }), world, noJitter, createRng(1), NOON);
     expect(explainDecision(decision)).toContain("enjoys it");
+  });
+});
+
+describe("day and night", () => {
+  const content = { hunger: 80, energy: 80, fun: 80, social: 80, hygiene: 80 };
+  const at = (hour: number) => hour * 3_600_000;
+  const choose = (needs: Partial<Needs>, hour: number) =>
+    decide(
+      createPet({ name: "Testy", needs: { ...content, ...needs } }),
+      world,
+      noJitter,
+      createRng(1),
+      at(hour),
+    ).decision;
+
+  it("a tired pet goes to bed for the night in the late evening", () => {
+    expect(choose({ energy: 35 }, 22).actionId).toBe("sleep");
+  });
+
+  it("the same tired pet at noon has a nap instead", () => {
+    expect(choose({ energy: 35 }, 12).actionId).toBe("nap");
+  });
+
+  it("a wide-awake pet at dawn isn't drawn back to bed", () => {
+    expect(choose({ energy: 100 }, 5.5).actionId).not.toBe("sleep");
+  });
+
+  it("an exhausted pet still sleeps, even in the middle of the day", () => {
+    expect(choose({ energy: 5 }, 13).actionId).toBe("sleep");
+  });
+
+  it("the why says it's getting late when the pet heads to bed at night", () => {
+    expect(explainDecision(choose({ energy: 35 }, 22))).toContain("it's getting late");
+  });
+
+  it("at night a tired pet goes to bed properly rather than napping", () => {
+    const lazy = createPet({
+      name: "Testy",
+      needs: { ...content, energy: 50 },
+      personality: { lazy: 1 },
+    });
+    expect(decide(lazy, world, noJitter, createRng(1), at(23)).decision.actionId).toBe("sleep");
   });
 });

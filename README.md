@@ -4,7 +4,7 @@
 
 An autonomous virtual pet that lives on a website, 24/7. A wubbo has needs (hunger, energy, fun, social, hygiene), a personality, gets bored of doing the same thing, and remembers what happened to it. It decides what to do on its own. An optional AI model can advise its brain and help it learn new things, like painting or building a house, but the pet always makes its own choices and runs fine without AI. Once a day you can catch up on everything it got up to in its **Daily Digest**.
 
-> **Status:** early development. The pet lives 24/7 on a small server that saves it to SQLite, and you watch it live in a 3D garden in the browser (placeholder art). It has a personality, gets bored, remembers its days, grows a favourite thing, and gets a plain Daily Digest each time it sleeps. Next: the optional AI advisor.
+> **Status:** early development. The pet lives 24/7 on a small server that saves it to SQLite, and you watch it live in a 3D garden in the browser (placeholder art). It has a personality, gets bored, remembers its days, grows a favourite thing, goes to bed when it gets dark (the garden has its own day and night), and gets a plain Daily Digest each night. Next: the optional AI advisor.
 
 ## How it works
 
@@ -44,7 +44,7 @@ pnpm format:check  # Prettier (pnpm format to fix)
 pnpm typecheck     # TypeScript
 ```
 
-Your pet is saved in `data/wubbo.db`. To name it or give it a personality, copy `wubbo.config.example.yaml` to `wubbo.config.yaml` and edit it. Add `?local` to the garden's address to run a throwaway pet in the browser instead, with a speed control (`?local&name=Pebble&seed=42`).
+The pet is saved in `data/wubbo.db`. To give it a personality, copy `wubbo.config.example.yaml` to `wubbo.config.yaml` and edit it. Add `?local` to the garden's address to run a throwaway pet in the browser instead, with a speed control (`?local&seed=42&hour=21` picks the random seed and starts at 9pm, handy for seeing night).
 
 ### API
 

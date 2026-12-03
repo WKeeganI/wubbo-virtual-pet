@@ -1,7 +1,9 @@
+import { hourOfDay, nightness } from "./clock.ts";
 import type { BrainEvent } from "./events.ts";
 import type { NeedName } from "./needs.ts";
 import type { PetState } from "./pet.ts";
 import type { Decision } from "./scoring.ts";
+import { DEFAULT_TUNING } from "./tuning.ts";
 
 /** One line about what the pet is doing, e.g. "Wubbo is eating from the bowl". */
 export function describeActivity(state: PetState): string {
@@ -25,6 +27,12 @@ export function explainDecision(decision: Decision): string {
     .filter((help) => help.utility > 0.005)
     .slice(0, 2)
     .map((help) => `${help.need} was ${Math.round(help.value).toString()}`);
+  const restsEnergy = decision.breakdown.helps.some(
+    (help) => help.need === "energy" && help.utility > 0.005,
+  );
+  if (restsEnergy && nightness(decision.decidedAtMs, DEFAULT_TUNING) >= 0.5) {
+    reasons.push(hourOfDay(decision.decidedAtMs) >= 12 ? "it's getting late" : "it's still night");
+  }
   if (decision.breakdown.enjoyment > ENJOYMENT_MENTION) reasons.push("enjoys it");
   if (decision.boredOf) reasons.push(`bored of ${decision.boredOf}`);
   const why = reasons.length > 0 ? reasons.join(", ") : "nothing pressing";
@@ -60,10 +68,10 @@ export function describeEvent(event: BrainEvent, petName: string): string | null
         event.reason === "sleep"
           ? `${petName} drifted off to sleep`
           : `${petName}'s long day is over`;
-      const { favourite, newFavourite } = event.digest;
+      const { favourite, newFavourite, day } = event.digest;
       return newFavourite && favourite
         ? `${fell}. New favourite thing: ${favourite.label}!`
-        : `${fell}. ${petName}'s Daily Digest is ready`;
+        : `${fell}. ${petName}'s Daily Digest for day ${day.toString()} is ready`;
     }
     case "started":
     case "finished":

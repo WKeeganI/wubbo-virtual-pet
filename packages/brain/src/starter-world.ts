@@ -31,19 +31,18 @@ export function createStarterWorld(): World {
             id: "nap",
             label: "napping in the bed",
             durationSeconds: 45 * MINUTE,
-            // Only a little more than energy drains in that time: a nap slows the slide
-            // towards bedtime but doesn't replace a proper sleep.
-            effects: { energy: 8 },
+            // A daytime pick-me-up. A proper sleep is still what a tired pet wants at night
+            // (see bedtimePull in tuning.ts).
+            effects: { energy: 12 },
             tags: ["rest"],
           },
           {
             id: "sleep",
             label: "sleeping in the bed",
-            // A proper sleep restores energy much faster than napping (about 18 an hour
-            // against 11), so a tired pet goes to bed rather than napping all day. Energy
-            // still drains while asleep, so the net gain is about 80.
-            durationSeconds: 6 * HOUR,
-            effects: { energy: 110 },
+            // A night's sleep: 8 hours, about +80 energy net of what drains while asleep.
+            // Pulled towards night and pushed away by day (bedtimePull in tuning.ts).
+            durationSeconds: 8 * HOUR,
+            effects: { energy: 120 },
             tags: ["rest"],
           },
         ],
@@ -71,7 +70,7 @@ export function createStarterWorld(): World {
             id: "bathe",
             label: "splashing in the pond",
             durationSeconds: 10 * MINUTE,
-            effects: { hygiene: 45, fun: 5, energy: -1 },
+            effects: { hygiene: 45, fun: 5, energy: -0.5 },
             tags: ["clean"],
           },
         ],
@@ -97,8 +96,9 @@ export function createStarterWorld(): World {
         label: "wandering around",
         where: "anywhere",
         durationSeconds: 10 * MINUTE,
-        // Light exercise: a gentle walk costs a little energy but wears a pet out slowly.
-        effects: { fun: 3, energy: -0.5 },
+        // A pastime: it restores nothing, so the pet only wanders when it feels like it
+        // (curiosity) or is bored of sitting. Fun comes from the ball, the birds and the pond.
+        effects: {},
         tags: ["explore"],
       },
       {

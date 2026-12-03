@@ -1,4 +1,5 @@
 import { boredomFor } from "./boredom.ts";
+import { decayWhileDoing, nightness, perceivedNeeds } from "./clock.ts";
 import { likeOf } from "./memory.ts";
 import { NEED_MAX, NEED_NAMES, urgency, type NeedName } from "./needs.ts";
 import type { Commitment, PetState } from "./pet.ts";
@@ -6,7 +7,7 @@ import { personalityMultiplier, traitAffinity } from "./personality.ts";
 import { randomBetween, type Rng } from "./rng.ts";
 import type { Tuning } from "./tuning.ts";
 import { distance } from "./vec.ts";
-import { actionKey, type World } from "./world.ts";
+import { actionKey, type ActionDef, type World } from "./world.ts";
 
 /** How much one need contributes to an action's appeal. */
 export interface NeedContribution {
@@ -30,7 +31,7 @@ export interface ScoreBreakdown {
   readonly personality: number;
   /** Cost of the action's side effects (e.g. playing uses energy). */
   readonly sideEffects: number;
-  /** Cost of every need decaying while walking there and doing it. */
+  /** Cost of the other needs decaying while walking there and doing it. */
   readonly opportunity: number;
   /** Cost of getting up to go and use an object (zero for free actions). */
   readonly effort: number;
@@ -38,6 +39,8 @@ export interface ScoreBreakdown {
   readonly enjoyment: number;
   /** How bored the pet is of it from doing it lately. */
   readonly boredom: number;
+  /** Bedtime: a proper sleep is pulled towards night and pushed away by day; naps the opposite. */
+  readonly rhythm: number;
   /** The small random bonus. */
   readonly jitter: number;
   readonly travelSeconds: number;
@@ -100,6 +103,7 @@ export function listOptions(state: PetState, world: World, rng: Rng): Commitment
  *           − effort                             (getting up to go and use something)
  *           + enjoyment                          (likes doing it, needs or not)
  *           − boredom                            (did it a lot lately)
+ *           ± rhythm                             (a night's sleep: at night, not by day)
  *           + small random jitter
  *
  * Enjoyment is added rather than multiplied in: a multiplier on the need benefit is zero when
@@ -115,13 +119,16 @@ export function scoreOption(
   const { action } = commitment;
   const helps: NeedContribution[] = [];
   let sideEffects = 0;
+  // How urgent needs feel depends on the time of day (sleepier at night); how much an action
+  // can actually restore depends on the real values.
+  const felt = perceivedNeeds(state.needs, nowMs, tuning);
 
   for (const need of NEED_NAMES) {
     const change = action.effects[need] ?? 0;
     const value = state.needs[need];
     if (change > 0) {
       const gain = Math.min(change, NEED_MAX - value);
-      const needUrgency = urgency(value);
+      const needUrgency = urgency(felt[need]);
       helps.push({
         need,
         value,
@@ -131,17 +138,22 @@ export function scoreOption(
       });
     } else if (change < 0) {
       // A side effect hurts more when that need is already low.
-      sideEffects += (-change / NEED_MAX) * (0.25 + urgency(value));
+      sideEffects += (-change / NEED_MAX) * (0.25 + urgency(felt[need]));
     }
   }
   helps.sort((a, b) => b.utility - a.utility);
 
   const travelSeconds = distance(state.position, commitment.target) / tuning.walkSpeed;
-  const busyHours = (travelSeconds + action.durationSeconds) / 3600;
+  const travelHours = travelSeconds / 3600;
+  const actionHours = action.durationSeconds / 3600;
+  const whileDoing = decayWhileDoing(action, tuning);
   let opportunity = 0;
   for (const need of NEED_NAMES) {
-    opportunity +=
-      ((tuning.decayPerHour[need] * busyHours) / NEED_MAX) * urgency(state.needs[need]);
+    // A need the action restores isn't neglected while doing it: its effect already allows
+    // for the decay (sleeping isn't "costly" for energy).
+    if ((action.effects[need] ?? 0) > 0) continue;
+    const drained = tuning.decayPerHour[need] * travelHours + whileDoing[need] * actionHours;
+    opportunity += (drained / NEED_MAX) * urgency(felt[need]);
   }
 
   // Only going to an object costs effort: wandering about is its own reward.
@@ -149,13 +161,38 @@ export function scoreOption(
   const benefit = helps.reduce((sum, help) => sum + help.utility, 0);
   const personality = personalityMultiplier(state.personality, action.tags);
   const key = actionKey(commitment.objectId, action.id);
-  // Enjoyment comes from the personality and from what the pet has learned to like.
-  const fondness = traitAffinity(state.personality, action.tags) + likeOf(state.memory, key);
-  const enjoyment = tuning.enjoyment * Math.min(1, Math.max(-1, fondness));
+  // Enjoyment comes from the personality and from what the pet has learned to like. A
+  // learned like is muted when the pet has had its fill (a meal it loved is dull when it's
+  // full); personality isn't (a sociable pet chats because it's sociable, not lonely).
+  const learned = tuning.likeWeight * likeOf(state.memory, key) * room(state, action);
+  const fondness = traitAffinity(state.personality, action.tags) + learned;
+  // A tired pet loses interest in its pastimes, so even a curious pet stops for a nap.
+  const interest = action.tags.includes("rest") ? 1 : 1 - urgency(felt.energy);
+  const enjoyment = tuning.enjoyment * Math.min(1, Math.max(-1, fondness)) * interest;
   const boredom = boredomFor(state.recent, key, nowMs, tuning);
+  // A night's sleep belongs at night. By day it's pushed away by a flat amount, so only real
+  // exhaustion beats it (otherwise the pet naps). After dark it's pulled towards it, as much
+  // as the pet is really tired (squared, like urgency: a pet that woke at 4am nearly full of
+  // energy isn't drawn back to bed).
+  const night = nightness(nowMs, tuning);
+  let rhythm = 0;
+  if (tuning.sleepActionIds.includes(action.id)) {
+    rhythm = tuning.bedtimePull * (night * urgency(state.needs.energy) - (1 - night));
+  } else if (tuning.napActionIds.includes(action.id)) {
+    // Naps are for the daytime; at night a tired pet should go to bed properly. (Written to
+    // avoid -0 in full daylight: JSON can't keep the sign, so a saved pet wouldn't round-trip.)
+    rhythm = night > 0 ? -tuning.bedtimePull * night : 0;
+  }
   const jitter = rng.next() * tuning.jitter;
   const score =
-    benefit * personality - sideEffects - opportunity - effort + enjoyment - boredom + jitter;
+    benefit * personality -
+    sideEffects -
+    opportunity -
+    effort +
+    enjoyment -
+    boredom +
+    rhythm +
+    jitter;
 
   return {
     commitment,
@@ -169,6 +206,7 @@ export function scoreOption(
       effort,
       enjoyment,
       boredom,
+      rhythm,
       jitter,
       travelSeconds,
     },
@@ -235,4 +273,20 @@ function mostBoring(
   }
   if (!worst || worst.commitment.action.id === chosen.commitment.action.id) return null;
   return worst.commitment.action.label;
+}
+
+/**
+ * How much an action can still give, from 0 (every need it helps is full) to 1: what it
+ * would actually restore over what it restores at most. 1 for actions that restore nothing.
+ */
+function room(state: PetState, action: ActionDef): number {
+  let most = 0;
+  let possible = 0;
+  for (const need of NEED_NAMES) {
+    const change = action.effects[need] ?? 0;
+    if (change <= 0) continue;
+    most += change;
+    possible += Math.min(change, NEED_MAX - state.needs[need]);
+  }
+  return most === 0 ? 1 : possible / most;
 }

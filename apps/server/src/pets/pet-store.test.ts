@@ -87,6 +87,7 @@ describe("Daily Digests", () => {
       atMs: pet.simNowMs,
       reason: "sleep",
       digest: {
+        day: 1,
         fromMs: pet.simNowMs - 3_600_000,
         toMs: pet.simNowMs,
         meals: 2,
@@ -118,6 +119,7 @@ describe("Daily Digests", () => {
       atMs: toMs,
       reason: "sleep",
       digest: {
+        day: 1,
         fromMs: 0,
         toMs,
         meals: 0,

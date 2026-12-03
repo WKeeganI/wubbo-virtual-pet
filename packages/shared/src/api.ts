@@ -48,7 +48,7 @@ export type MemoriesResponse = z.infer<typeof memoriesResponseSchema>;
 
 /** One Daily Digest: the facts, and the words written from them. */
 export const digestEntrySchema = z.strictObject({
-  /** "Pebble's Daily Digest" */
+  /** "Wubbo's Daily Digest" */
   title: z.string(),
   /** The write-up: plain sentences written by code (an AI write-up from M5). */
   text: z.string(),

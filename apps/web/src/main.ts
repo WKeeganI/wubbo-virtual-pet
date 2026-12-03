@@ -66,7 +66,7 @@ async function serverMode(hudElement: HTMLElement): Promise<Mode> {
 
 /**
  * `?local`: the brain runs in this tab, with a speed control, and nothing is saved. For
- * trying out personalities and tuning (`?local&name=Pebble&seed=42`).
+ * trying things out: `?local&seed=42&hour=21` (a fixed seed, starting at 9pm).
  */
 function localMode(hudElement: HTMLElement, params: URLSearchParams): Mode {
   const requestedName = params.get("name")?.trim();
@@ -83,11 +83,18 @@ function localMode(hudElement: HTMLElement, params: URLSearchParams): Mode {
   const startRng = createRng(seed ^ 0x57a7);
   const needs = needsFrom(() => Math.round(randomBetween(startRng, 35, 90)));
 
+  // ?hour=22 starts the clock at that time of day (handy for seeing night), else it's now.
+  const requestedHour = Number(params.get("hour"));
+  const startMs =
+    params.has("hour") && requestedHour >= 0 && requestedHour < 24
+      ? requestedHour * 3_600_000
+      : msSinceMidnight(new Date());
+
   const sim = createPetSim({
     pet: createPet({ name, needs }),
     world: createStarterWorld(),
     seed,
-    startMs: msSinceMidnight(new Date()),
+    startMs,
   });
 
   const throwRng = createRng(seed ^ 0x5eed);
@@ -140,7 +147,7 @@ async function main() {
 
   scene.start((dt) => {
     mode.advance(dt);
-    scene.update(view.state, view.world, dt);
+    scene.update(view.state, view.world, dt, view.nowMs);
     hud.update(view);
   });
 }
@@ -150,6 +157,8 @@ main().catch((error: unknown) => {
   const message = document.createElement("p");
   message.className = "fatal";
   const reason = error instanceof Error ? error.message : String(error);
-  message.textContent = `Couldn't start the garden: ${reason}. Is the server running (pnpm dev)? Or add ?local to the address to run the pet in this tab.`;
+  message.textContent = reason.startsWith("this page is out of date")
+    ? `Couldn't start the garden: ${reason}.`
+    : `Couldn't start the garden: ${reason}. Is the server running (pnpm dev)? Or add ?local to the address to run the pet in this tab.`;
   document.body.append(message);
 });
