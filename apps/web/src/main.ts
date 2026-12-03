@@ -170,6 +170,7 @@ async function main() {
   toggleView = () => {
     scene.setView(scene.view === "walk" ? "birdseye" : "walk");
     hud.setView(scene.view);
+    hud.setWalking(scene.view === "walk");
     if (scene.view === "walk") {
       hud.notify(
         isTouchDevice()

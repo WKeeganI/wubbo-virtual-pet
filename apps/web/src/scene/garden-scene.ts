@@ -3,6 +3,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import * as THREE from "three/webgpu";
 import { orbitByKeys, PAN_SPEED, panTarget } from "../player/birdseye.ts";
 import { createDesktopControls } from "../player/desktop-controls.ts";
+import { cameraLift, STILL, stepFeel, viewWidening, type Feel } from "../player/feel.ts";
 import { mergeInputs } from "../player/joystick.ts";
 import {
   PLAYER,
@@ -127,6 +128,10 @@ export async function createGardenScene(
   const orbitOffset = new THREE.Vector3();
   const orbitAngles = new THREE.Spherical();
   let player: PlayerState = standingAt(0, 0, 0);
+  /** The bob, landing dip and run-widening of the walking camera. */
+  let feel: Feel = STILL;
+  /** The camera's normal field of view, degrees. */
+  const FOV = 45;
   let petSpot: Vec2 = { x: 0, z: 0 };
   let lastDt = 0;
   const walking = () => view === "walk";
@@ -165,15 +170,22 @@ export async function createGardenScene(
       z = (z / fromCentre) * edge;
     }
     player = { ...standingAt(x, z, yawTowards({ x, z }, petSpot)), pitch: -0.15 };
+    feel = STILL;
   }
 
   /** Sets the camera you see through from the active view, gliding after a switch. */
   function placeCamera(dt: number) {
     look.set(player.pitch, player.yaw, 0);
-    eye.position.set(player.x, player.y + PLAYER.eyeHeight, player.z);
+    eye.position.set(player.x, player.y + PLAYER.eyeHeight + cameraLift(feel), player.z);
     eye.quaternion.setFromEuler(look);
     const target =
       view === "walk" ? eye : { position: birdseye.position, quaternion: birdseye.quaternion };
+    // Running widens the view a little (walk view only).
+    const fov = view === "walk" ? FOV + viewWidening(feel) : FOV;
+    if (Math.abs(camera.fov - fov) > 0.01) {
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+    }
     if (glide < 1) {
       glide = Math.min(1, glide + dt / GLIDE_SECONDS);
       // Ease in and out, so the glide starts and ends gently.
@@ -346,10 +358,12 @@ export async function createGardenScene(
 
       // Walking: step the player, bumping into the objects and the pet.
       if (view === "walk") {
+        const before = player;
         player = stepPlayer(player, walkControls.read(dt), dt, {
           edgeRadius: islandEdge,
           obstacles: obstaclesFor(currentWorld, placement.position),
         });
+        feel = stepFeel(feel, before, player, dt);
       } else {
         // Drop anything that piled up while not walking.
         walkControls.read(0);

@@ -38,6 +38,11 @@ export interface Hud {
   setView(view: "birdseye" | "walk"): void;
   /** Shows the "Follow" button (named for the pet) while the view isn't following it. */
   setFollowOffer(petName: string | null): void;
+  /**
+   * Walking tucks both cards away (minimised) so you can see where you're going. They can
+   * still be opened while walking; leaving walk mode puts them back as they were.
+   */
+  setWalking(walking: boolean): void;
   /** Opens the Daily Digest panel with these digests (newest first). */
   showDigests(petName: string, digests: readonly DigestEntry[]): void;
 }
@@ -211,11 +216,18 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
     button.title = minimised ? `Open ${what}` : `Minimise ${what}`;
   }
 
+  // While walking, the cards are minimised unless opened during this walk. Those choices
+  // aren't saved: they last until you leave walk mode.
+  let walking = false;
+  let whileWalking: { status?: boolean; log?: boolean } = {};
+  const statusMinimised = () => (walking ? (whileWalking.status ?? true) : prefs.statusMinimised);
+  const logMinimised = () => (walking ? (whileWalking.log ?? true) : prefs.logMinimised);
+
   function applyPrefs() {
-    statusDetails.hidden = prefs.statusMinimised;
-    logDetails.hidden = prefs.logMinimised;
-    setToggle(statusToggle, prefs.statusMinimised, "the status card");
-    setToggle(logToggle, prefs.logMinimised, "the log");
+    statusDetails.hidden = statusMinimised();
+    logDetails.hidden = logMinimised();
+    setToggle(statusToggle, statusMinimised(), "the status card");
+    setToggle(logToggle, logMinimised(), "the log");
     root.classList.toggle("hud-hidden", prefs.hidden);
     showButton.hidden = !prefs.hidden;
   }
@@ -227,10 +239,20 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
   }
 
   statusToggle.addEventListener("click", () => {
-    changePrefs({ statusMinimised: !prefs.statusMinimised });
+    if (walking) {
+      whileWalking = { ...whileWalking, status: !statusMinimised() };
+      applyPrefs();
+    } else {
+      changePrefs({ statusMinimised: !prefs.statusMinimised });
+    }
   });
   logToggle.addEventListener("click", () => {
-    changePrefs({ logMinimised: !prefs.logMinimised });
+    if (walking) {
+      whileWalking = { ...whileWalking, log: !logMinimised() };
+      applyPrefs();
+    } else {
+      changePrefs({ logMinimised: !prefs.logMinimised });
+    }
   });
   find(root, '[data-action="hide-hud"]').addEventListener("click", () => {
     changePrefs({ hidden: true });
@@ -338,6 +360,12 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
       noticeTimer = setTimeout(() => {
         notice.textContent = "";
       }, durationMs);
+    },
+
+    setWalking(isWalking) {
+      walking = isWalking;
+      whileWalking = {};
+      applyPrefs();
     },
 
     setFollowOffer(petName) {
