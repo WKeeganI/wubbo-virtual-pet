@@ -1,6 +1,7 @@
 import type { PetState, Vec2, World } from "@wubbo/brain";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import * as THREE from "three/webgpu";
+import { orbitByKeys, PAN_SPEED, panTarget } from "../player/birdseye.ts";
 import { createDesktopControls } from "../player/desktop-controls.ts";
 import { mergeInputs } from "../player/joystick.ts";
 import {
@@ -26,6 +27,10 @@ export interface GardenScene {
   readonly view: View;
   /** Switches view, gliding the camera from one to the other. */
   setView(view: View): void;
+  /** Whether the bird's-eye view is following the pet (WASD slides it away and stops that). */
+  readonly following: boolean;
+  /** Goes back to following the pet. */
+  follow(): void;
   /** Calls `onFrame` before drawing every frame, with seconds since the last frame. */
   start(onFrame: (dtSeconds: number) => void): void;
   /** Moves everything to match the pet and world, and sets the sky for the pet's clock. */
@@ -118,6 +123,9 @@ export async function createGardenScene(
 
   // Walking. The player only moves in walk view; the camera glides between views.
   let view: View = "birdseye";
+  let following = true;
+  const orbitOffset = new THREE.Vector3();
+  const orbitAngles = new THREE.Spherical();
   let player: PlayerState = standingAt(0, 0, 0);
   let petSpot: Vec2 = { x: 0, z: 0 };
   let lastDt = 0;
@@ -186,6 +194,14 @@ export async function createGardenScene(
 
     get view() {
       return view;
+    },
+
+    get following() {
+      return following;
+    },
+
+    follow() {
+      following = true;
     },
 
     setView(next) {
@@ -281,11 +297,52 @@ export async function createGardenScene(
         startWalking();
       }
 
+      // The keyboard in bird's-eye view: WASD slides the view (and stops following), the
+      // left/right arrows swing it around, up/down raise and lower it.
+      if (view === "birdseye") {
+        const keys = keyboardAndMouse.axes();
+        if (keys.forward !== 0 || keys.strafe !== 0) {
+          following = false;
+          const slid = panTarget(
+            { x: controls.target.x, z: controls.target.z },
+            { x: birdseye.position.x, z: birdseye.position.z },
+            keys.forward,
+            keys.strafe,
+            PAN_SPEED * (keys.run ? 2 : 1),
+            dt,
+            islandEdge - 1,
+          );
+          const slide = new THREE.Vector3(
+            slid.x - controls.target.x,
+            0,
+            slid.z - controls.target.z,
+          );
+          controls.target.add(slide);
+          birdseye.position.add(slide);
+        }
+        if (keys.lookHorizontal !== 0 || keys.lookVertical !== 0) {
+          orbitOffset.subVectors(birdseye.position, controls.target);
+          orbitAngles.setFromVector3(orbitOffset);
+          const moved = orbitByKeys(
+            { radius: orbitAngles.radius, around: orbitAngles.theta },
+            keys.lookHorizontal,
+            keys.lookVertical,
+            dt,
+            { minRadius: controls.minDistance, maxRadius: controls.maxDistance },
+          );
+          orbitAngles.radius = moved.radius;
+          orbitAngles.theta = moved.around;
+          birdseye.position.copy(controls.target).add(orbitOffset.setFromSpherical(orbitAngles));
+        }
+      }
+
       // Keep the bird's-eye camera following the pet: move its target and it by the same step.
-      const follow = new THREE.Vector3(placement.position.x, 0.6, placement.position.z);
-      const step = follow.sub(controls.target).multiplyScalar(1 - Math.exp(-dt * 3));
-      controls.target.add(step);
-      birdseye.position.add(step);
+      if (following) {
+        const follow = new THREE.Vector3(placement.position.x, 0.6, placement.position.z);
+        const step = follow.sub(controls.target).multiplyScalar(1 - Math.exp(-dt * 3));
+        controls.target.add(step);
+        birdseye.position.add(step);
+      }
 
       // Walking: step the player, bumping into the objects and the pet.
       if (view === "walk") {

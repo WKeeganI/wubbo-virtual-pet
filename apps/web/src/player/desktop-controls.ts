@@ -4,12 +4,25 @@ import type { MoveInput } from "./movement.ts";
 /** Radians of turn per pixel of mouse movement. */
 const LOOK_SENSITIVITY = 0.0025;
 
+export interface KeyAxes {
+  readonly forward: number;
+  readonly strafe: number;
+  readonly lookHorizontal: number;
+  readonly lookVertical: number;
+  readonly run: boolean;
+}
+
 export interface DesktopControls {
   /**
    * This frame's input, for a frame lasting `dtSeconds` (the arrow keys turn at a steady
    * speed). Clears the one-off parts (a jump, mouse movement) once read.
    */
   read(dtSeconds: number): MoveInput;
+  /**
+   * The keys held right now, as axes from -1 to 1, for moving the bird's-eye view: WASD
+   * (forward, strafe), the arrow keys (look left/right and up/down) and Shift.
+   */
+  axes(): KeyAxes;
   /** Lets go of the mouse and forgets held keys, e.g. when leaving walk mode. */
   release(): void;
 }
@@ -56,11 +69,14 @@ export function createDesktopControls(
 
   const locked = () => document.pointerLockElement === canvas;
 
+  // Keys are tracked in both views (the bird's-eye view moves with them too); jumping and the
+  // mouse only count while walking.
   window.addEventListener("keydown", (event) => {
-    if (!isActive() || keysAreForSomethingElse() || !ALL_KEYS.includes(event.code)) return;
-    // Space would otherwise "click" whichever HUD button has focus.
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (keysAreForSomethingElse() || !ALL_KEYS.includes(event.code)) return;
+    // Space would otherwise "click" whichever HUD button has focus, and arrows could scroll.
     event.preventDefault();
-    if (event.code === "Space" && !event.repeat) jumpPressed = true;
+    if (event.code === "Space" && !event.repeat && isActive()) jumpPressed = true;
     held.add(event.code);
   });
   window.addEventListener("keyup", (event) => {
@@ -98,6 +114,16 @@ export function createDesktopControls(
     (isHeld(positive) ? 1 : 0) - (isHeld(negative) ? 1 : 0);
 
   return {
+    axes() {
+      return {
+        forward: axis(KEYS.forward, KEYS.back),
+        strafe: axis(KEYS.right, KEYS.left),
+        lookHorizontal: axis(KEYS.lookRight, KEYS.lookLeft),
+        lookVertical: axis(KEYS.lookUp, KEYS.lookDown),
+        run: isHeld(KEYS.run),
+      };
+    },
+
     read(dtSeconds) {
       const keys = turnFromKeys(
         axis(KEYS.lookRight, KEYS.lookLeft),

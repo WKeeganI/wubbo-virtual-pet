@@ -14,6 +14,12 @@ function msSinceMidnight(now: Date): number {
   return ((now.getHours() * 60 + now.getMinutes()) * 60 + now.getSeconds()) * 1000;
 }
 
+/** The HUD's camera buttons, which need the scene (made after the HUD). */
+interface ViewHandlers {
+  readonly onToggleView: () => void;
+  readonly onFollow: () => void;
+}
+
 /** What the page runs: the pet itself plus what to do each frame. */
 interface Mode {
   readonly view: PetView;
@@ -24,7 +30,7 @@ interface Mode {
 }
 
 /** The real pet, which lives on the server. Everyone who opens the page sees the same one. */
-async function serverMode(hudElement: HTMLElement, onToggleView: () => void): Promise<Mode> {
+async function serverMode(hudElement: HTMLElement, viewHandlers: ViewHandlers): Promise<Mode> {
   const pet = await connectToServer();
   const report = (message: string | null) => {
     if (message) hud.notify(message);
@@ -43,7 +49,7 @@ async function serverMode(hudElement: HTMLElement, onToggleView: () => void): Pr
           hud.notify("Couldn't load the Daily Digest");
         });
     },
-    onToggleView,
+    ...viewHandlers,
   });
   const statusText: Record<ConnectionStatus, string> = {
     live: "live",
@@ -73,7 +79,7 @@ async function serverMode(hudElement: HTMLElement, onToggleView: () => void): Pr
 function localMode(
   hudElement: HTMLElement,
   params: URLSearchParams,
-  onToggleView: () => void,
+  viewHandlers: ViewHandlers,
 ): Mode {
   const requestedName = params.get("name")?.trim();
   const name = requestedName ? requestedName.slice(0, MAX_NAME_LENGTH) : DEFAULT_NAME;
@@ -121,7 +127,7 @@ function localMode(
     onDigest: () => {
       hud.showDigests(sim.state.name, sim.digests);
     },
-    onToggleView,
+    ...viewHandlers,
     onSpeed: (speed) => {
       sim.setSpeed(speed);
     },
@@ -146,15 +152,24 @@ async function main() {
   // The HUD is built before the scene exists, so its view button calls through this, which
   // is filled in once the scene is ready.
   let toggleView: () => void = () => undefined;
-  const onToggleView = () => {
-    toggleView();
+  let follow: () => void = () => undefined;
+  const viewHandlers: ViewHandlers = {
+    onToggleView: () => {
+      toggleView();
+    },
+    onFollow: () => {
+      follow();
+    },
   };
   const mode = params.has("local")
-    ? localMode(hudElement, params, onToggleView)
-    : await serverMode(hudElement, onToggleView);
+    ? localMode(hudElement, params, viewHandlers)
+    : await serverMode(hudElement, viewHandlers);
   const { view, hud } = mode;
 
   const scene = await createGardenScene(worldElement, view.world);
+  follow = () => {
+    scene.follow();
+  };
   toggleView = () => {
     scene.setView(scene.view === "walk" ? "birdseye" : "walk");
     hud.setView(scene.view);
@@ -176,6 +191,7 @@ async function main() {
     mode.advance(dt);
     scene.update(view.state, view.world, dt, view.nowMs);
     hud.update(view);
+    hud.setFollowOffer(scene.view === "birdseye" && !scene.following ? view.state.name : null);
   });
 }
 

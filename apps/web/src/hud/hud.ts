@@ -21,6 +21,8 @@ export interface HudHandlers {
   readonly onDigest: () => void;
   /** Switch between watching from above and walking around. */
   readonly onToggleView: () => void;
+  /** Go back to following the pet in bird's-eye view. */
+  readonly onFollow: () => void;
   /** Leave out to hide the speed buttons (the server's pet runs in real time). */
   readonly onSpeed?: (speed: Speed) => void;
 }
@@ -34,6 +36,8 @@ export interface Hud {
   notify(message: string, durationMs?: number): void;
   /** Shows which view the garden is in, so the button offers the other one. */
   setView(view: "birdseye" | "walk"): void;
+  /** Shows the "Follow" button (named for the pet) while the view isn't following it. */
+  setFollowOffer(petName: string | null): void;
   /** Opens the Daily Digest panel with these digests (newest first). */
   showDigests(petName: string, digests: readonly DigestEntry[]): void;
 }
@@ -117,6 +121,7 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
         <button type="button" data-action="throw">⚽ Throw ball</button>
         <button type="button" data-action="digest">📰 Daily Digest</button>
         <button type="button" data-action="view" title="Switch view (V)">🚶 Walk</button>
+        <button type="button" data-action="follow" title="Follow again (F)" hidden></button>
         <button type="button" data-action="hide-hud" title="Hide all this and just watch (H)">🙈 Hide</button>
       </div>
       ${
@@ -169,6 +174,11 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
   throwButton.addEventListener("click", handlers.onThrowBall);
   find(root, '[data-action="digest"]').addEventListener("click", handlers.onDigest);
   const viewButton = findButton(root, '[data-action="view"]');
+  const followButton = findButton(root, '[data-action="follow"]');
+  followButton.addEventListener("click", () => {
+    followButton.blur();
+    handlers.onFollow();
+  });
   viewButton.addEventListener("click", () => {
     // Don't leave the button focused: in walk mode Space is jump, not "click this again".
     viewButton.blur();
@@ -236,6 +246,7 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
     const key = event.key.toLowerCase();
     if (key === "h") changePrefs({ hidden: !prefs.hidden });
     if (key === "v") handlers.onToggleView();
+    if (key === "f") handlers.onFollow();
   });
   applyPrefs();
 
@@ -327,6 +338,12 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
       noticeTimer = setTimeout(() => {
         notice.textContent = "";
       }, durationMs);
+    },
+
+    setFollowOffer(petName) {
+      const label = petName ? `📍 Follow ${petName}` : "";
+      if (followButton.textContent !== label) followButton.textContent = label;
+      followButton.hidden = petName === null;
     },
 
     setView(view) {
