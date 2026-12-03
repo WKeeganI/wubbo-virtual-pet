@@ -29,6 +29,11 @@ function statesFromADay(): PetState[] {
   return states;
 }
 
+/** A copy of an object without some of its keys, like an older save that lacked them. */
+function without(value: object, ...keys: string[]): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(value).filter(([key]) => !keys.includes(key)));
+}
+
 /** A round trip through JSON, which is what the wire and the database actually carry. */
 const viaJson = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
 
@@ -46,6 +51,32 @@ describe("brain schemas", () => {
   it("accept the starter world", () => {
     const world = createStarterWorld();
     expect(worldSchema.parse(viaJson(world))).toEqual(world);
+  });
+
+  it("load a pet saved before M4, filling in the fields it didn't have yet", () => {
+    const current = createPet({ name: "Pebble" });
+    const decided = tick(current, {
+      world: createStarterWorld(),
+      dtSeconds: 1,
+      nowMs: 0,
+      rng: createRng(1),
+    }).state;
+    const { lastDecision } = decided;
+    if (!lastDecision) throw new Error("the pet should have decided something");
+    // What M3 saved: no boredom history, memory or day, and a shorter score breakdown.
+    const saved = {
+      ...without(decided, "recent", "memory", "today"),
+      lastDecision: {
+        ...without(lastDecision, "boredOf"),
+        breakdown: without(lastDecision.breakdown, "enjoyment", "boredom"),
+      },
+    };
+
+    const loaded = petStateSchema.parse(viaJson(saved));
+    expect(loaded.recent).toEqual([]);
+    expect(loaded.memory).toEqual({ shortTerm: [], longTerm: [], likes: [] });
+    expect(loaded.today).toEqual({ startedMs: null });
+    expect(loaded.lastDecision?.breakdown.enjoyment).toBe(0);
   });
 
   it("reject a pet with a field the brain doesn't have", () => {

@@ -1,5 +1,7 @@
 import { rememberChoice } from "./boredom.ts";
+import { observe } from "./day.ts";
 import type { BrainEvent } from "./events.ts";
+import { feelingAbout } from "./memory.ts";
 import { applyNeedChanges, decayNeeds, NEED_NAMES, type Needs } from "./needs.ts";
 import type { PetState } from "./pet.ts";
 import type { Rng } from "./rng.ts";
@@ -111,13 +113,20 @@ export function tick(state: PetState, input: TickInput): TickResult {
 
         if (remainingSeconds <= EPSILON) {
           pet = { ...pet, needs, activity: { kind: "idle" } };
+          // The last decision is the one that started this action: nothing decides mid-action.
+          const decision = pet.lastDecision;
+          const sameAction =
+            decision?.actionId === action.id && decision.objectId === commitment.objectId;
           events.push({
             type: "finished",
             atMs: endMs,
             actionId: action.id,
             label: action.label,
             objectId: commitment.objectId,
+            key: actionKey(commitment.objectId, action.id),
+            tags: action.tags,
             durationSeconds: action.durationSeconds,
+            feeling: sameAction ? feelingAbout(decision, tuning) : 0,
           });
         } else {
           pet = { ...pet, needs, activity: { kind: "performing", commitment, remainingSeconds } };
@@ -127,7 +136,7 @@ export function tick(state: PetState, input: TickInput): TickResult {
     }
   }
 
-  return { state: pet, events };
+  return observe(pet, events, input.nowMs + input.dtSeconds * 1000, tuning);
 }
 
 /** Events for needs that just crossed the "low" line or hit zero. */

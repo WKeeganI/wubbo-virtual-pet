@@ -1,6 +1,8 @@
+import { observe } from "./day.ts";
 import type { BrainEvent } from "./events.ts";
 import { applyNeedChanges, type NeedChanges } from "./needs.ts";
 import type { PetState } from "./pet.ts";
+import { DEFAULT_TUNING, type Tuning } from "./tuning.ts";
 import type { Vec2 } from "./vec.ts";
 import type { World } from "./world.ts";
 
@@ -23,12 +25,13 @@ export function interact(
   state: PetState,
   kind: InteractionKind,
   nowMs: number,
+  tuning: Tuning = DEFAULT_TUNING,
 ): { readonly state: PetState; readonly event: BrainEvent } {
   const interaction = INTERACTIONS[kind];
-  return {
-    state: { ...state, needs: applyNeedChanges(state.needs, interaction.effects, 1) },
-    event: { type: "interacted", atMs: nowMs, kind, label: interaction.label },
-  };
+  const event: BrainEvent = { type: "interacted", atMs: nowMs, kind, label: interaction.label };
+  const fed = { ...state, needs: applyNeedChanges(state.needs, interaction.effects, 1) };
+  // A visit is memorable. (It can't end the day: only sleep or the next tick can.)
+  return { state: observe(fed, [event], nowMs, tuning).state, event };
 }
 
 /** A copy of the world with one object moved, e.g. after the ball is thrown. */

@@ -9,6 +9,8 @@ import { parseArgs } from "node:util";
 import {
   createPet,
   createStarterWorld,
+  describeEvent,
+  describeMoment,
   explainDecision,
   formatSimTime,
   NEED_NAMES,
@@ -82,8 +84,24 @@ if (!values.quiet) {
       console.log(
         `${formatSimTime(event.atMs)}  ! ${event.need} ${event.type === "needEmpty" ? "ran out" : "is low"}`,
       );
+    } else if (event.type === "dayEnded") {
+      console.log(`${formatSimTime(event.atMs)}  ☾ ${describeEvent(event, pet.name) ?? ""}`);
+      for (const moment of event.kept) {
+        console.log(`             remembers: ${describeMoment(moment)}`);
+      }
     }
   }
+}
+
+// One line per day: what it remembered and its favourite, even in --quiet mode.
+console.log("Days");
+for (const event of result.events) {
+  if (event.type !== "dayEnded") continue;
+  const favourite = event.favourite
+    ? `favourite: ${event.favourite.label} (${event.favourite.like.toFixed(2)})${event.newFavourite ? " NEW" : ""}`
+    : "no favourite yet";
+  const kept = event.kept.map(describeMoment).join("; ") || "nothing memorable";
+  console.log(`  ${formatSimTime(event.atMs)}  ${favourite}  ·  ${kept}`);
 }
 
 console.log("\nTime spent");
@@ -101,3 +119,8 @@ console.log(
   `\nLowest hourly reading: ${NEED_NAMES.map((n) => `${n} ${round(lowest[n] ?? 0)}`).join("  ")}`,
 );
 console.log(`Final: ${needRow(result.state.needs)}`);
+
+const { likes } = result.state.memory;
+console.log(
+  `Likes: ${likes.length > 0 ? likes.map((l) => `${l.label} ${l.like.toFixed(2)}`).join(", ") : "none yet"}`,
+);

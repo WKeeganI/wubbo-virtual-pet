@@ -3,6 +3,7 @@ export * from "./boredom.ts";
 export * from "./describe.ts";
 export type * from "./events.ts";
 export * from "./interactions.ts";
+export * from "./memory.ts";
 export * from "./needs.ts";
 export * from "./personality.ts";
 export * from "./pet.ts";

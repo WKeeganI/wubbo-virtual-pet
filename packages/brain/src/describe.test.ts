@@ -53,7 +53,10 @@ describe("describing the pet", () => {
       actionId: label,
       label,
       objectId: null,
+      key: label,
+      tags: [],
       durationSeconds,
+      feeling: 0,
     });
     const summary = summarizeActivities([
       finished("eating", 300),

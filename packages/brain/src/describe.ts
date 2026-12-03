@@ -55,6 +55,15 @@ export function describeEvent(event: BrainEvent, petName: string): string | null
       return `${petName} is desperately ${NEED_FEELINGS[event.need]}!`;
     case "interacted":
       return `${petName} ${event.label}`;
+    case "dayEnded": {
+      const fell =
+        event.reason === "sleep"
+          ? `${petName} drifted off to sleep`
+          : `${petName}'s long day is over`;
+      return event.newFavourite && event.favourite
+        ? `${fell}. New favourite thing: ${event.favourite.label}!`
+        : `${fell}, sorting through today's memories`;
+    }
     case "started":
     case "finished":
       return null;

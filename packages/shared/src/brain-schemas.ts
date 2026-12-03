@@ -7,9 +7,13 @@ import {
   type Commitment,
   type Decision,
   type FreeActionDef,
+  type Like,
+  type Memory,
+  type Moment,
   type Needs,
   type PetState,
   type Personality,
+  type Today,
   type Vec2,
   type World,
   type WorldObject,
@@ -142,6 +146,30 @@ const decisionSchema: z.ZodType<Decision> = z.strictObject({
   decidedAtMs: z.number(),
 });
 
+export const momentSchema: z.ZodType<Moment> = z.strictObject({
+  atMs: z.number(),
+  kind: z.enum(["activity", "visitor", "needLow", "needEmpty"]),
+  key: z.string().nullable(),
+  label: z.string(),
+  feeling: z.number(),
+});
+
+export const likeSchema: z.ZodType<Like> = z.strictObject({
+  key: z.string(),
+  label: z.string(),
+  like: z.number(),
+});
+
+const memorySchema: z.ZodType<Memory> = z.strictObject({
+  shortTerm: z.array(momentSchema),
+  longTerm: z.array(momentSchema),
+  likes: z.array(likeSchema),
+});
+
+const todaySchema: z.ZodType<Today> = z.strictObject({
+  startedMs: z.number().nullable(),
+});
+
 export const petStateSchema: z.ZodType<PetState> = z.strictObject({
   name: z.string(),
   personality: personalitySchema,
@@ -152,4 +180,6 @@ export const petStateSchema: z.ZodType<PetState> = z.strictObject({
   recent: z
     .array(z.strictObject({ key: z.string(), atMs: z.number(), seconds: z.number() }))
     .default([]), // added in M4
+  memory: memorySchema.default({ shortTerm: [], longTerm: [], likes: [] }), // added in M4
+  today: todaySchema.default({ startedMs: null }), // added in M4
 });

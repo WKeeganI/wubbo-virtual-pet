@@ -30,6 +30,32 @@ export interface Tuning {
   readonly boredomWindowSeconds: number;
   /** Boredom above this gets a mention in the "why" ("bored of sitting"). */
   readonly boredomMention: number;
+
+  // Memory
+  /** Relief (need benefit) that feels as good as it gets. */
+  readonly reliefForFullFeeling: number;
+  /** Moments that felt weaker than this aren't remembered at all. */
+  readonly minFeeling: number;
+  /** How a visitor's attention feels. */
+  readonly visitorFeeling: number;
+  /** The most moments held in short-term memory between sleeps. */
+  readonly shortTermLimit: number;
+  /** The most moments kept in long-term memory. */
+  readonly longTermLimit: number;
+  /** How many of the day's moments sleep keeps for good. */
+  readonly keepPerNight: number;
+  /** Moments less remarkable than this (feeling × novelty) are forgotten at night. */
+  readonly minSalience: number;
+  /** Each night, how far a like moves towards how that action felt today (0 to 1). */
+  readonly likeLearningRate: number;
+  /** How much of a like survives a night without doing it, so tastes can change. */
+  readonly likeRetention: number;
+  /** A like this strong counts as a favourite thing. */
+  readonly favouriteAt: number;
+  /** Starting one of these actions ends the pet's day: it sorts its memories and gets a digest. */
+  readonly sleepActionIds: readonly string[];
+  /** A pet that hasn't slept for this long gets its day ended anyway. */
+  readonly longestDaySeconds: number;
 }
 
 export const DEFAULT_TUNING: Tuning = {
@@ -44,4 +70,16 @@ export const DEFAULT_TUNING: Tuning = {
   boredomHalfLifeSeconds: 1800,
   boredomWindowSeconds: 4 * 3600,
   boredomMention: 0.015,
+  reliefForFullFeeling: 0.4,
+  minFeeling: 0.2,
+  visitorFeeling: 0.5,
+  shortTermLimit: 40,
+  longTermLimit: 60,
+  keepPerNight: 3,
+  minSalience: 0.2,
+  likeLearningRate: 0.25,
+  likeRetention: 0.97,
+  favouriteAt: 0.2,
+  sleepActionIds: ["sleep"],
+  longestDaySeconds: 36 * 3600,
 };

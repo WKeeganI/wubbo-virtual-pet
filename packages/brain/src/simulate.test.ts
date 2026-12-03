@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { summarizeActivities } from "./describe.ts";
+import { favourite } from "./memory.ts";
 import type { BrainEvent } from "./events.ts";
 import { createPet } from "./pet.ts";
 import type { Personality } from "./personality.ts";
 import { simulate } from "./simulate.ts";
 import { createStarterWorld } from "./starter-world.ts";
+import { DEFAULT_TUNING } from "./tuning.ts";
 
 const world = createStarterWorld();
 const DAY = 24 * 3600;
@@ -73,5 +75,56 @@ describe("a simulated day", () => {
 
   it("records a snapshot of the needs every hour", () => {
     expect(runDay(1).snapshots).toHaveLength(25);
+  });
+});
+
+describe("a simulated week", () => {
+  const WEEK = 7 * DAY;
+
+  /** Time spent on an action on one day of the week (0 is the first). */
+  function secondsOnDay(events: readonly BrainEvent[], key: string, day: number): number {
+    const from = (7 * 3600 + day * DAY) * 1000;
+    const to = from + DAY * 1000;
+    return events.reduce(
+      (sum, e) =>
+        e.type === "finished" && e.key === key && e.atMs >= from && e.atMs < to
+          ? sum + e.durationSeconds
+          : sum,
+      0,
+    );
+  }
+
+  it.each(SEEDS)(
+    "the pet develops a favourite thing and does it more by the end (seed %i)",
+    (seed) => {
+      const { state, events } = simulate({
+        pet: createPet({ name: "Testy" }),
+        world,
+        seed,
+        durationSeconds: WEEK,
+        startMs: 7 * 3600 * 1000,
+      });
+      const top = favourite(state.memory, DEFAULT_TUNING);
+      expect(top).not.toBeNull();
+      const key = top?.key ?? "";
+      expect(secondsOnDay(events, key, 6)).toBeGreaterThan(secondsOnDay(events, key, 0));
+    },
+  );
+
+  it("a pet's personality decides what becomes its favourite", () => {
+    const favouriteOf = (personality: Partial<Personality>) =>
+      favourite(
+        simulate({
+          pet: createPet({ name: "Testy", personality }),
+          world,
+          seed: 42,
+          durationSeconds: WEEK,
+        }).state.memory,
+        DEFAULT_TUNING,
+      )?.key;
+    expect(favouriteOf({ playful: 1 })).toBe("ball.play");
+    expect(favouriteOf({ sociable: 1 })).toBe("tree.chat");
+    expect(favouriteOf({ curious: 1 })).toBe("wander");
+    expect(favouriteOf({ tidy: 1 })).toBe("pond.bathe");
   });
 });

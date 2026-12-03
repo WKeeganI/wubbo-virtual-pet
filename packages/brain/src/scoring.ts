@@ -1,4 +1,5 @@
 import { boredomFor } from "./boredom.ts";
+import { likeOf } from "./memory.ts";
 import { NEED_MAX, NEED_NAMES, urgency, type NeedName } from "./needs.ts";
 import type { Commitment, PetState } from "./pet.ts";
 import { personalityMultiplier, traitAffinity } from "./personality.ts";
@@ -33,7 +34,7 @@ export interface ScoreBreakdown {
   readonly opportunity: number;
   /** Cost of getting up to go and use an object (zero for free actions). */
   readonly effort: number;
-  /** How much the pet enjoys it for its own sake (personality), up to `tuning.enjoyment`. */
+  /** How much the pet enjoys it for its own sake (personality and likes), up to `tuning.enjoyment`. */
   readonly enjoyment: number;
   /** How bored the pet is of it from doing it lately. */
   readonly boredom: number;
@@ -147,13 +148,11 @@ export function scoreOption(
   const effort = commitment.objectId === null ? 0 : tuning.effort;
   const benefit = helps.reduce((sum, help) => sum + help.utility, 0);
   const personality = personalityMultiplier(state.personality, action.tags);
-  const enjoyment = tuning.enjoyment * traitAffinity(state.personality, action.tags);
-  const boredom = boredomFor(
-    state.recent,
-    actionKey(commitment.objectId, action.id),
-    nowMs,
-    tuning,
-  );
+  const key = actionKey(commitment.objectId, action.id);
+  // Enjoyment comes from the personality and from what the pet has learned to like.
+  const fondness = traitAffinity(state.personality, action.tags) + likeOf(state.memory, key);
+  const enjoyment = tuning.enjoyment * Math.min(1, Math.max(-1, fondness));
+  const boredom = boredomFor(state.recent, key, nowMs, tuning);
   const jitter = rng.next() * tuning.jitter;
   const score =
     benefit * personality - sideEffects - opportunity - effort + enjoyment - boredom + jitter;
