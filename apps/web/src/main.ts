@@ -26,7 +26,8 @@ interface Mode {
   readonly hud: Hud;
   /** Advances by a frame's worth of real time. */
   advance(dtSeconds: number): void;
-  readonly footer: (backend: string) => string;
+  /** The small print in the corner: the connection to the server, or the local seed. */
+  readonly footer: () => string;
 }
 
 /** The real pet, which lives on the server. Everyone who opens the page sees the same one. */
@@ -55,9 +56,8 @@ async function serverMode(hudElement: HTMLElement, viewHandlers: ViewHandlers): 
     live: "live",
     reconnecting: "reconnecting…",
   };
-  let backend = "";
   pet.onStatusChange((status) => {
-    hud.setFooter(`${backend} · ${statusText[status]}`);
+    hud.setFooter(statusText[status]);
   });
   return {
     view: pet,
@@ -65,10 +65,7 @@ async function serverMode(hudElement: HTMLElement, viewHandlers: ViewHandlers): 
     advance: (dt) => {
       pet.advance(dt);
     },
-    footer: (name) => {
-      backend = name;
-      return `${name} · ${statusText[pet.status]}`;
-    },
+    footer: () => statusText[pet.status],
   };
 }
 
@@ -139,7 +136,7 @@ function localMode(
     advance: (dt) => {
       sim.advance(dt);
     },
-    footer: (backend) => `${backend} · local · seed ${seed.toString()}`,
+    footer: () => `local · seed ${seed.toString()}`,
   };
 }
 
@@ -182,7 +179,10 @@ async function main() {
       );
     }
   };
-  hud.setFooter(mode.footer(scene.backend));
+  hud.setFooter(mode.footer());
+  // Which graphics API the garden ended up on (WebGPU, or the WebGL 2 fallback): for
+  // whoever's debugging, not for visitors.
+  console.info(`[wubbo] 3D garden drawn with ${scene.backend}`);
   // "Wubbo" is the species; only add it when the pet has a name of its own.
   const name = view.state.name;
   document.title = name === DEFAULT_NAME ? "Wubbo" : `${name} · a wubbo`;
