@@ -1,14 +1,29 @@
 import type { PetState, Vec2, World } from "@wubbo/brain";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import * as THREE from "three/webgpu";
-import { createIsland, createObjectMesh } from "./objects.ts";
+import { createDesktopControls } from "../player/desktop-controls.ts";
+import {
+  PLAYER,
+  standingAt,
+  stepPlayer,
+  yawTowards,
+  type PlayerState,
+} from "../player/movement.ts";
+import { createIsland, createObjectMesh, islandRadius } from "./objects.ts";
+import { obstaclesFor } from "./obstacles.ts";
 import { createPetMesh } from "./pet-mesh.ts";
 import { placePet } from "./placement.ts";
 import { createSky } from "./sky.ts";
 
+/** Watching from above (following the pet), or walking around in first person. */
+export type View = "birdseye" | "walk";
+
 export interface GardenScene {
   /** Which graphics API the renderer ended up using. */
   readonly backend: "WebGPU" | "WebGL 2";
+  readonly view: View;
+  /** Switches view, gliding the camera from one to the other. */
+  setView(view: View): void;
   /** Calls `onFrame` before drawing every frame, with seconds since the last frame. */
   start(onFrame: (dtSeconds: number) => void): void;
   /** Moves everything to match the pet and world, and sets the sky for the pet's clock. */
@@ -36,13 +51,20 @@ export async function createGardenScene(
   // A page loaded in a hidden tab can report a 0×0 container; 0/0 would make the camera NaN.
   const startAspect =
     container.clientHeight > 0 ? container.clientWidth / container.clientHeight : 4 / 3;
+  /** The camera you see through. It takes its place from one of the two views below. */
   const camera = new THREE.PerspectiveCamera(45, startAspect, 0.1, 200);
-  /** Where the camera sits relative to what it's looking at. */
+  /**
+   * The bird's-eye view: an invisible camera the orbit controls drive, which keeps
+   * following the pet even while you're walking, so switching back is seamless.
+   */
+  const birdseye = new THREE.PerspectiveCamera(45, startAspect, 0.1, 200);
+  /** Where the bird's-eye camera sits relative to what it's looking at. */
   const CAMERA_OFFSET = new THREE.Vector3(0, 9, 14);
+  birdseye.position.copy(CAMERA_OFFSET);
   camera.position.copy(CAMERA_OFFSET);
 
   // Orbit controls: drag to circle the pet, scroll to zoom, right-drag disabled.
-  const controls = new OrbitControls(camera, renderer.domElement);
+  const controls = new OrbitControls(birdseye, renderer.domElement);
   controls.enableDamping = true;
   controls.enablePan = false;
   controls.minDistance = 5;
@@ -84,17 +106,90 @@ export async function createGardenScene(
     const width = container.clientWidth;
     const height = container.clientHeight;
     if (width === 0 || height === 0) return;
-    camera.aspect = width / height;
-    camera.updateProjectionMatrix();
+    for (const each of [camera, birdseye]) {
+      each.aspect = width / height;
+      each.updateProjectionMatrix();
+    }
     renderer.setSize(width, height);
   };
   new ResizeObserver(fit).observe(container);
+
+  // Walking. The player only moves in walk view; the camera glides between views.
+  let view: View = "birdseye";
+  let player: PlayerState = standingAt(0, 0, 0);
+  let petSpot: Vec2 = { x: 0, z: 0 };
+  let lastDt = 0;
+  const walkControls = createDesktopControls(renderer.domElement, () => view === "walk");
+  /** How long the camera takes to glide from one view to the other. */
+  const GLIDE_SECONDS = 0.8;
+  let glide = 1;
+  const glideFrom = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() };
+  const eye = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() };
+  const look = new THREE.Euler(0, 0, 0, "YXZ");
+  const islandEdge = islandRadius(world);
+
+  /** Starting a walk: a few steps from the pet, on the side you were watching from, facing it. */
+  function startWalking() {
+    const away = new THREE.Vector2(
+      birdseye.position.x - petSpot.x,
+      birdseye.position.z - petSpot.z,
+    );
+    if (away.lengthSq() < 1e-6) away.set(0, 1);
+    away.normalize().multiplyScalar(6);
+    let x = petSpot.x + away.x;
+    let z = petSpot.z + away.y;
+    const fromCentre = Math.hypot(x, z);
+    const edge = islandEdge - 1;
+    if (fromCentre > edge) {
+      x = (x / fromCentre) * edge;
+      z = (z / fromCentre) * edge;
+    }
+    player = { ...standingAt(x, z, yawTowards({ x, z }, petSpot)), pitch: -0.15 };
+  }
+
+  /** Sets the camera you see through from the active view, gliding after a switch. */
+  function placeCamera(dt: number) {
+    look.set(player.pitch, player.yaw, 0);
+    eye.position.set(player.x, player.y + PLAYER.eyeHeight, player.z);
+    eye.quaternion.setFromEuler(look);
+    const target =
+      view === "walk" ? eye : { position: birdseye.position, quaternion: birdseye.quaternion };
+    if (glide < 1) {
+      glide = Math.min(1, glide + dt / GLIDE_SECONDS);
+      // Ease in and out, so the glide starts and ends gently.
+      const t = glide * glide * (3 - 2 * glide);
+      camera.position.lerpVectors(glideFrom.position, target.position, t);
+      camera.quaternion.slerpQuaternions(glideFrom.quaternion, target.quaternion, t);
+    } else {
+      camera.position.copy(target.position);
+      camera.quaternion.copy(target.quaternion);
+    }
+  }
 
   // `isWebGPUBackend` exists on the backend at runtime but isn't in the type definitions.
   const backendInfo = renderer.backend as unknown as { isWebGPUBackend?: boolean };
 
   return {
     backend: backendInfo.isWebGPUBackend ? "WebGPU" : "WebGL 2",
+
+    get view() {
+      return view;
+    },
+
+    setView(next) {
+      if (next === view) return;
+      glideFrom.position.copy(camera.position);
+      glideFrom.quaternion.copy(camera.quaternion);
+      glide = 0;
+      view = next;
+      if (view === "walk") {
+        startWalking();
+        controls.enabled = false;
+      } else {
+        walkControls.release();
+        controls.enabled = true;
+      }
+    },
 
     start(onFrame) {
       let last = performance.now();
@@ -107,6 +202,7 @@ export async function createGardenScene(
         last = time;
         onFrame(dt);
         controls.update();
+        placeCamera(lastDt);
         renderer.render(scene, camera);
       });
     },
@@ -114,6 +210,7 @@ export async function createGardenScene(
     update(state, currentWorld, frameSeconds, nowMs) {
       // A long gap would make animations jump; cap the step they see.
       const dt = Number.isFinite(frameSeconds) ? Math.min(frameSeconds, 0.1) : 0;
+      lastDt = dt;
       elapsed += dt;
       sky.update(nowMs);
 
@@ -128,6 +225,7 @@ export async function createGardenScene(
       const turn = Math.atan2(Math.sin(targetYaw - yaw), Math.cos(targetYaw - yaw));
       yaw += turn * (1 - Math.exp(-dt * 10));
       pet.group.position.set(placement.position.x, placement.lift, placement.position.z);
+      petSpot = placement.position;
       pet.group.rotation.y = yaw;
       pet.animate(state, elapsed, dt);
 
@@ -158,21 +256,35 @@ export async function createGardenScene(
           bird.position.set(Math.cos(angle) * 1.7, 3.1 + hop + i * 0.4, Math.sin(angle) * 1.7);
         });
 
-      // If the camera ever ends up somewhere impossible (NaN), nothing can be drawn and every
+      // If a camera ever ends up somewhere impossible (NaN), nothing can be drawn and every
       // later step keeps it there: put it back behind the pet instead.
       if (
-        !Number.isFinite(camera.position.lengthSq()) ||
+        !Number.isFinite(birdseye.position.lengthSq()) ||
         !Number.isFinite(controls.target.lengthSq())
       ) {
         controls.target.set(placement.position.x, 0.6, placement.position.z);
-        camera.position.copy(controls.target).add(CAMERA_OFFSET);
+        birdseye.position.copy(controls.target).add(CAMERA_OFFSET);
+      }
+      if (!Number.isFinite(player.x + player.y + player.z + player.yaw + player.pitch)) {
+        startWalking();
       }
 
-      // Keep the camera following the pet: move its target and the camera by the same step.
+      // Keep the bird's-eye camera following the pet: move its target and it by the same step.
       const follow = new THREE.Vector3(placement.position.x, 0.6, placement.position.z);
       const step = follow.sub(controls.target).multiplyScalar(1 - Math.exp(-dt * 3));
       controls.target.add(step);
-      camera.position.add(step);
+      birdseye.position.add(step);
+
+      // Walking: step the player, bumping into the objects and the pet.
+      if (view === "walk") {
+        player = stepPlayer(player, walkControls.read(), dt, {
+          edgeRadius: islandEdge,
+          obstacles: obstaclesFor(currentWorld, placement.position),
+        });
+      } else {
+        // Drop anything that piled up while not walking.
+        walkControls.read();
+      }
     },
   };
 }

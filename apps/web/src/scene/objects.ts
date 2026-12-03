@@ -113,11 +113,16 @@ export function createObjectMesh(object: WorldObject): THREE.Group {
   return group;
 }
 
+/** How far the island reaches from the centre: far enough that the corners of the square
+ * the pet can wander in stay on the grass. */
+export function islandRadius(world: World): number {
+  return world.halfSize * Math.SQRT2 + 1.5;
+}
+
 /** The island the garden sits on: grass on top, earth underneath. */
 export function createIsland(world: World): THREE.Group {
   const group = new THREE.Group();
-  // Big enough that the corners of the square the pet can wander in stay on the grass.
-  const radius = world.halfSize * Math.SQRT2 + 1.5;
+  const radius = islandRadius(world);
   const grass = new THREE.Mesh(
     new THREE.CylinderGeometry(radius, radius, 0.6, 64),
     material("#7ec86a"),

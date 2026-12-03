@@ -19,6 +19,8 @@ export interface HudHandlers {
   readonly onPat: () => void;
   readonly onThrowBall: () => void;
   readonly onDigest: () => void;
+  /** Switch between watching from above and walking around. */
+  readonly onToggleView: () => void;
   /** Leave out to hide the speed buttons (the server's pet runs in real time). */
   readonly onSpeed?: (speed: Speed) => void;
 }
@@ -29,7 +31,9 @@ export interface Hud {
   /** Small print in the corner (renderer, seed, connection). */
   setFooter(text: string): void;
   /** A short message under the buttons that fades after a few seconds. */
-  notify(message: string): void;
+  notify(message: string, durationMs?: number): void;
+  /** Shows which view the garden is in, so the button offers the other one. */
+  setView(view: "birdseye" | "walk"): void;
   /** Opens the Daily Digest panel with these digests (newest first). */
   showDigests(petName: string, digests: readonly DigestEntry[]): void;
 }
@@ -112,6 +116,7 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
         <button type="button" data-action="pat">🤚 Pat</button>
         <button type="button" data-action="throw">⚽ Throw ball</button>
         <button type="button" data-action="digest">📰 Daily Digest</button>
+        <button type="button" data-action="view" title="Switch view (V)">🚶 Walk</button>
         <button type="button" data-action="hide-hud" title="Hide all this and just watch (H)">🙈 Hide</button>
       </div>
       ${
@@ -163,6 +168,12 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
   find(root, '[data-action="pat"]').addEventListener("click", handlers.onPat);
   throwButton.addEventListener("click", handlers.onThrowBall);
   find(root, '[data-action="digest"]').addEventListener("click", handlers.onDigest);
+  const viewButton = findButton(root, '[data-action="view"]');
+  viewButton.addEventListener("click", () => {
+    // Don't leave the button focused: in walk mode Space is jump, not "click this again".
+    viewButton.blur();
+    handlers.onToggleView();
+  });
   find(root, '[data-action="close-digest"]').addEventListener("click", () => {
     digestPanel.close();
   });
@@ -218,11 +229,13 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
   showButton.addEventListener("click", () => {
     changePrefs({ hidden: false });
   });
-  // "H" hides or shows everything, unless the digest is open or a modifier key is held.
+  // "H" hides or shows everything and "V" switches view, unless the digest is open or a
+  // modifier key is held.
   window.addEventListener("keydown", (event) => {
-    if (event.key.toLowerCase() !== "h" || event.ctrlKey || event.metaKey || event.altKey) return;
-    if (digestPanel.open) return;
-    changePrefs({ hidden: !prefs.hidden });
+    if (event.ctrlKey || event.metaKey || event.altKey || event.repeat || digestPanel.open) return;
+    const key = event.key.toLowerCase();
+    if (key === "h") changePrefs({ hidden: !prefs.hidden });
+    if (key === "v") handlers.onToggleView();
   });
   applyPrefs();
 
@@ -308,12 +321,16 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
       if (!digestPanel.open) digestPanel.showModal();
     },
 
-    notify(message) {
+    notify(message, durationMs = NOTICE_MS) {
       notice.textContent = message;
       clearTimeout(noticeTimer);
       noticeTimer = setTimeout(() => {
         notice.textContent = "";
-      }, NOTICE_MS);
+      }, durationMs);
+    },
+
+    setView(view) {
+      viewButton.textContent = view === "walk" ? "🦅 Bird's eye" : "🚶 Walk";
     },
   };
 }

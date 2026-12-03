@@ -23,7 +23,7 @@ interface Mode {
 }
 
 /** The real pet, which lives on the server. Everyone who opens the page sees the same one. */
-async function serverMode(hudElement: HTMLElement): Promise<Mode> {
+async function serverMode(hudElement: HTMLElement, onToggleView: () => void): Promise<Mode> {
   const pet = await connectToServer();
   const report = (message: string | null) => {
     if (message) hud.notify(message);
@@ -42,6 +42,7 @@ async function serverMode(hudElement: HTMLElement): Promise<Mode> {
           hud.notify("Couldn't load the Daily Digest");
         });
     },
+    onToggleView,
   });
   const statusText: Record<ConnectionStatus, string> = {
     live: "live",
@@ -68,7 +69,11 @@ async function serverMode(hudElement: HTMLElement): Promise<Mode> {
  * `?local`: the brain runs in this tab, with a speed control, and nothing is saved. For
  * trying things out: `?local&seed=42&hour=21` (a fixed seed, starting at 9pm).
  */
-function localMode(hudElement: HTMLElement, params: URLSearchParams): Mode {
+function localMode(
+  hudElement: HTMLElement,
+  params: URLSearchParams,
+  onToggleView: () => void,
+): Mode {
   const requestedName = params.get("name")?.trim();
   const name = requestedName ? requestedName.slice(0, MAX_NAME_LENGTH) : DEFAULT_NAME;
   const requestedSeed = Number(params.get("seed"));
@@ -115,6 +120,7 @@ function localMode(hudElement: HTMLElement, params: URLSearchParams): Mode {
     onDigest: () => {
       hud.showDigests(sim.state.name, sim.digests);
     },
+    onToggleView,
     onSpeed: (speed) => {
       sim.setSpeed(speed);
     },
@@ -136,10 +142,28 @@ async function main() {
   if (!worldElement || !hudElement) throw new Error("index.html is missing #world or #hud");
 
   const params = new URLSearchParams(window.location.search);
-  const mode = params.has("local") ? localMode(hudElement, params) : await serverMode(hudElement);
+  // The HUD is built before the scene exists, so its view button calls through this, which
+  // is filled in once the scene is ready.
+  let toggleView: () => void = () => undefined;
+  const onToggleView = () => {
+    toggleView();
+  };
+  const mode = params.has("local")
+    ? localMode(hudElement, params, onToggleView)
+    : await serverMode(hudElement, onToggleView);
   const { view, hud } = mode;
 
   const scene = await createGardenScene(worldElement, view.world);
+  toggleView = () => {
+    scene.setView(scene.view === "walk" ? "birdseye" : "walk");
+    hud.setView(scene.view);
+    if (scene.view === "walk") {
+      hud.notify(
+        "Click the garden to look around (Esc lets go) · WASD to walk · Shift to run · Space to jump · V for bird's eye",
+        8000,
+      );
+    }
+  };
   hud.setFooter(mode.footer(scene.backend));
   // "Wubbo" is the species; only add it when the pet has a name of its own.
   const name = view.state.name;
