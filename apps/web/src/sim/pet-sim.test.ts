@@ -88,6 +88,15 @@ describe("the browser simulation", () => {
     expect(isUsingObject(sim.state, "ball")).toBe(true);
   });
 
+  it("collects a Daily Digest, titled with the pet's name, each time the pet goes to sleep", () => {
+    const sim = newSim({ energy: 30 });
+    sim.setSpeed(300);
+    sim.advance(30 * 12); // 30 hours of pet time at 300×
+    expect(sim.digests.length).toBeGreaterThan(0);
+    expect(sim.digests[0]?.title).toBe("Pebble's Daily Digest");
+    expect(sim.digests[0]?.text.startsWith("Pebble ")).toBe(true);
+  });
+
   it("the same seed gives the same pet in two browsers", () => {
     const a = newSim();
     const b = newSim();

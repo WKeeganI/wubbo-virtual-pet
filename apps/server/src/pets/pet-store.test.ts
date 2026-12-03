@@ -75,6 +75,67 @@ describe("pet store", () => {
   });
 });
 
+describe("Daily Digests", () => {
+  it("a day that ended becomes a digest, written with the pet's own name", () => {
+    const store = freshStore();
+    const pet = store.create(
+      createNewPet({ name: "Pebble", personality: {}, seed: 1, nowMs: NOW }),
+      NOW,
+    );
+    const dayEnded: BrainEvent = {
+      type: "dayEnded",
+      atMs: pet.simNowMs,
+      reason: "sleep",
+      digest: {
+        fromMs: pet.simNowMs - 3_600_000,
+        toMs: pet.simNowMs,
+        meals: 2,
+        sleptSeconds: 0,
+        activities: [],
+        lowNeeds: [],
+        emptyNeeds: [],
+        visitors: { feed: 0, pet: 1, throwBall: 0 },
+        highlights: [],
+        favourite: null,
+        newFavourite: false,
+      },
+    };
+    store.save(pet, [dayEnded], NOW);
+    const [digest] = store.recentDigests(pet.id, 5);
+    expect(digest?.title).toBe("Pebble's Daily Digest");
+    expect(digest?.text).toBe("Pebble ate twice and didn't sleep. Visitors brought 1 pat.");
+    expect(digest?.facts.meals).toBe(2);
+  });
+
+  it("lists digests newest first", () => {
+    const store = freshStore();
+    const pet = store.create(
+      createNewPet({ name: "Pebble", personality: {}, seed: 1, nowMs: NOW }),
+      NOW,
+    );
+    const ended = (toMs: number): BrainEvent => ({
+      type: "dayEnded",
+      atMs: toMs,
+      reason: "sleep",
+      digest: {
+        fromMs: 0,
+        toMs,
+        meals: 0,
+        sleptSeconds: 0,
+        activities: [],
+        lowNeeds: [],
+        emptyNeeds: [],
+        visitors: { feed: 0, pet: 0, throwBall: 0 },
+        highlights: [],
+        favourite: null,
+        newFavourite: false,
+      },
+    });
+    store.save(pet, [ended(1000), ended(2000)], NOW);
+    expect(store.recentDigests(pet.id, 5).map((d) => d.facts.toMs)).toEqual([2000, 1000]);
+  });
+});
+
 describe("createNewPet", () => {
   it("starts the pet's clock at the real time of day", () => {
     const pet = createNewPet({ name: "Pebble", personality: {}, seed: 7, nowMs: NOW });

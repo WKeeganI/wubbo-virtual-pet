@@ -1,5 +1,5 @@
+import type { DigestFacts } from "./digest.ts";
 import type { InteractionKind } from "./interactions.ts";
-import type { Like, Moment } from "./memory.ts";
 import type { NeedName } from "./needs.ts";
 import type { Decision } from "./scoring.ts";
 import type { ActionTag } from "./world.ts";
@@ -48,8 +48,6 @@ export type BrainEvent =
       readonly type: "dayEnded";
       readonly atMs: number;
       readonly reason: "sleep" | "longDay";
-      /** The moments sleep kept in long-term memory. */
-      readonly kept: readonly Moment[];
-      readonly favourite: Like | null;
-      readonly newFavourite: boolean;
+      /** The facts of the day that just ended, for the Daily Digest. */
+      readonly digest: DigestFacts;
     };

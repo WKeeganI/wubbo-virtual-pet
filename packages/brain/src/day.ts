@@ -1,3 +1,4 @@
+import { buildDigest, newDay, tally } from "./digest.ts";
 import type { BrainEvent } from "./events.ts";
 import { consolidate, momentFor, remember } from "./memory.ts";
 import type { PetState } from "./pet.ts";
@@ -10,8 +11,9 @@ export interface ObserveResult {
 }
 
 /**
- * What the pet makes of what just happened: memorable events go into short-term memory,
- * and going to sleep ends its day (memories sorted, likes updated). A pet that goes too long
+ * What the pet makes of what just happened: memorable events go into short-term memory and
+ * everything is tallied for today's digest. Going to sleep ends its day: memories are sorted,
+ * likes updated, and the day's facts come out in a `dayEnded` event. A pet that goes too long
  * without sleep gets its day ended anyway, at `endMs`.
  */
 export function observe(
@@ -22,13 +24,18 @@ export function observe(
 ): ObserveResult {
   let pet = state;
   const out: BrainEvent[] = [];
-  if (pet.today.startedMs === null)
-    pet = { ...pet, today: { startedMs: events[0]?.atMs ?? endMs } };
+  if (pet.today.startedMs === null) {
+    pet = { ...pet, today: { ...pet.today, startedMs: events[0]?.atMs ?? endMs } };
+  }
 
   for (const event of events) {
     out.push(event);
     const moment = momentFor(event, tuning);
-    if (moment) pet = { ...pet, memory: remember(pet.memory, moment, tuning) };
+    pet = {
+      ...pet,
+      memory: moment ? remember(pet.memory, moment, tuning) : pet.memory,
+      today: tally(pet.today, event),
+    };
     if (event.type === "started" && tuning.sleepActionIds.includes(event.actionId)) {
       const ended = endDay(pet, event.atMs, "sleep", tuning);
       pet = ended.state;
@@ -53,14 +60,12 @@ function endDay(
 ): { readonly state: PetState; readonly event: BrainEvent } {
   const night = consolidate(state.memory, tuning);
   return {
-    state: { ...state, memory: night.memory, today: { startedMs: atMs } },
+    state: { ...state, memory: night.memory, today: newDay(atMs) },
     event: {
       type: "dayEnded",
       atMs,
       reason,
-      kept: night.kept,
-      favourite: night.favourite,
-      newFavourite: night.newFavourite,
+      digest: buildDigest(state.today, atMs, night, tuning),
     },
   };
 }

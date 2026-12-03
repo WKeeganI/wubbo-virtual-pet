@@ -53,6 +53,8 @@ export interface LivePet {
   applySettings(name: string, personality: Personality): void;
   /** The pet as it should be saved, plus the events since the last call. */
   takeUnsaved(): { readonly pet: StoredPet; readonly events: readonly BrainEvent[] };
+  /** Whether a day has ended since the last save (its digest should be saved soon). */
+  hasUnsavedDigest(): boolean;
 }
 
 const DEFAULT_LOG_LIMIT = 50;
@@ -158,6 +160,10 @@ export function createLivePet(options: LivePetOptions): LivePet {
 
     applySettings(name, personality) {
       state = { ...state, name, personality };
+    },
+
+    hasUnsavedDigest() {
+      return unsaved.some((event) => event.type === "dayEnded");
     },
 
     takeUnsaved() {

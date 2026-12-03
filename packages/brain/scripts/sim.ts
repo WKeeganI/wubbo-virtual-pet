@@ -17,6 +17,7 @@ import {
   simulate,
   summarizeActivities,
   TRAIT_NAMES,
+  writeDigest,
   type Needs,
   type Personality,
   type TraitName,
@@ -86,9 +87,7 @@ if (!values.quiet) {
       );
     } else if (event.type === "dayEnded") {
       console.log(`${formatSimTime(event.atMs)}  ☾ ${describeEvent(event, pet.name) ?? ""}`);
-      for (const moment of event.kept) {
-        console.log(`             remembers: ${describeMoment(moment)}`);
-      }
+      console.log(`             ${writeDigest(event.digest, pet.name)}`);
     }
   }
 }
@@ -97,11 +96,12 @@ if (!values.quiet) {
 console.log("Days");
 for (const event of result.events) {
   if (event.type !== "dayEnded") continue;
-  const favourite = event.favourite
-    ? `favourite: ${event.favourite.label} (${event.favourite.like.toFixed(2)})${event.newFavourite ? " NEW" : ""}`
+  const { favourite, newFavourite, highlights } = event.digest;
+  const liked = favourite
+    ? `favourite: ${favourite.label} (${favourite.like.toFixed(2)})${newFavourite ? " NEW" : ""}`
     : "no favourite yet";
-  const kept = event.kept.map(describeMoment).join("; ") || "nothing memorable";
-  console.log(`  ${formatSimTime(event.atMs)}  ${favourite}  ·  ${kept}`);
+  const kept = highlights.map(describeMoment).join("; ") || "nothing memorable";
+  console.log(`  ${formatSimTime(event.atMs)}  ${liked}  ·  ${kept}`);
 }
 
 console.log("\nTime spent");

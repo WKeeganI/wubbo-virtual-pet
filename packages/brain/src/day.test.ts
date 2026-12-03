@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { observe } from "./day.ts";
+import { newDay } from "./digest.ts";
 import type { BrainEvent } from "./events.ts";
 import { interact } from "./interactions.ts";
 import { createPet } from "./pet.ts";
@@ -42,7 +43,7 @@ describe("the pet's day", () => {
   });
 
   it("a pet that goes too long without sleep gets its day ended anyway", () => {
-    const pet = { ...createPet({ name: "Pebble" }), today: { startedMs: 0 } };
+    const pet = { ...createPet({ name: "Pebble" }), today: newDay(0) };
     const endMs = tuning.longestDaySeconds * 1000;
     const { events } = observe(pet, [], endMs, tuning);
     expect(events).toEqual([expect.objectContaining({ type: "dayEnded", reason: "longDay" })]);

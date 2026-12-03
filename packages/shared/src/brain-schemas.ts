@@ -6,6 +6,7 @@ import {
   type ActionDef,
   type Commitment,
   type Decision,
+  type DigestFacts,
   type FreeActionDef,
   type Like,
   type Memory,
@@ -166,8 +167,46 @@ const memorySchema: z.ZodType<Memory> = z.strictObject({
   likes: z.array(likeSchema),
 });
 
+const needMomentSchema = z.strictObject({ need: needNameSchema, atMs: z.number() });
+const visitorsSchema = z.strictObject({
+  feed: z.number(),
+  pet: z.number(),
+  throwBall: z.number(),
+});
+
 const todaySchema: z.ZodType<Today> = z.strictObject({
   startedMs: z.number().nullable(),
+  activities: z
+    .array(
+      z.strictObject({
+        key: z.string(),
+        label: z.string(),
+        tags: z.array(z.enum(ACTION_TAGS)),
+        count: z.number(),
+        seconds: z.number(),
+      }),
+    )
+    .default([]),
+  lowNeeds: z.array(needMomentSchema).default([]),
+  emptyNeeds: z.array(needMomentSchema).default([]),
+  visitors: visitorsSchema.default({ feed: 0, pet: 0, throwBall: 0 }),
+});
+
+/** The facts of one day, as the brain gathered them for the Daily Digest. */
+export const digestFactsSchema: z.ZodType<DigestFacts> = z.strictObject({
+  fromMs: z.number(),
+  toMs: z.number(),
+  meals: z.number(),
+  sleptSeconds: z.number(),
+  activities: z.array(
+    z.strictObject({ label: z.string(), count: z.number(), seconds: z.number() }),
+  ),
+  lowNeeds: z.array(needMomentSchema),
+  emptyNeeds: z.array(needMomentSchema),
+  visitors: visitorsSchema,
+  highlights: z.array(momentSchema),
+  favourite: likeSchema.nullable(),
+  newFavourite: z.boolean(),
 });
 
 export const petStateSchema: z.ZodType<PetState> = z.strictObject({
@@ -181,5 +220,11 @@ export const petStateSchema: z.ZodType<PetState> = z.strictObject({
     .array(z.strictObject({ key: z.string(), atMs: z.number(), seconds: z.number() }))
     .default([]), // added in M4
   memory: memorySchema.default({ shortTerm: [], longTerm: [], likes: [] }), // added in M4
-  today: todaySchema.default({ startedMs: null }), // added in M4
+  today: todaySchema.default({
+    startedMs: null,
+    activities: [],
+    lowNeeds: [],
+    emptyNeeds: [],
+    visitors: { feed: 0, pet: 0, throwBall: 0 },
+  }), // added in M4
 });

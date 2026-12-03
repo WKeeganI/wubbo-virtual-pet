@@ -1,10 +1,13 @@
 import { serveStatic } from "@hono/node-server/serve-static";
 import { getConnInfo } from "@hono/node-server/conninfo";
+import { DEFAULT_TUNING, favourite } from "@wubbo/brain";
 import {
   API_PREFIX,
   interactionRequestSchema,
+  type DigestsResponse,
   type ErrorResponse,
   type FeedResponse,
+  type MemoriesResponse,
   type StreamMessage,
 } from "@wubbo/shared";
 import { Hono, type Context } from "hono";
@@ -27,6 +30,14 @@ export interface AppOptions {
 
 const FEED_DEFAULT = 20;
 const FEED_MAX = 50;
+const DIGESTS_DEFAULT = 7;
+const DIGESTS_MAX = 30;
+
+/** A `?limit=` query value, clamped to 1…max, or the default if it isn't a whole number. */
+function limitFrom(query: string | undefined, fallback: number, max: number): number {
+  const requested = Number(query ?? fallback);
+  return Number.isInteger(requested) ? Math.min(max, Math.max(1, requested)) : fallback;
+}
 
 /**
  * Vite puts a hash of each file's contents in its name (index-BWGiHqV7.js), so those can be
@@ -69,11 +80,22 @@ export function createApp(options: AppOptions): Hono {
   api.get("/now", (c) => c.json(loop.snapshot()));
 
   api.get("/feed", (c) => {
-    const requested = Number(c.req.query("limit") ?? FEED_DEFAULT);
-    const limit = Number.isInteger(requested)
-      ? Math.min(FEED_MAX, Math.max(1, requested))
-      : FEED_DEFAULT;
+    const limit = limitFrom(c.req.query("limit"), FEED_DEFAULT, FEED_MAX);
     return c.json({ lines: loop.feed(limit) } satisfies FeedResponse);
+  });
+
+  api.get("/memories", (c) => {
+    const { memory } = loop.snapshot().pet;
+    return c.json({
+      favourite: favourite(memory, DEFAULT_TUNING),
+      likes: [...memory.likes],
+      longTerm: [...memory.longTerm].reverse(),
+    } satisfies MemoriesResponse);
+  });
+
+  api.get("/digests", (c) => {
+    const limit = limitFrom(c.req.query("limit"), DIGESTS_DEFAULT, DIGESTS_MAX);
+    return c.json({ digests: loop.digests(limit) } satisfies DigestsResponse);
   });
 
   api.get("/stream", (c) =>

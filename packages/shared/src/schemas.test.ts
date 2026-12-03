@@ -3,6 +3,7 @@ import {
   createStarterWorld,
   createRng,
   INTERACTIONS,
+  newDay,
   tick,
   type PetState,
 } from "@wubbo/brain";
@@ -75,7 +76,7 @@ describe("brain schemas", () => {
     const loaded = petStateSchema.parse(viaJson(saved));
     expect(loaded.recent).toEqual([]);
     expect(loaded.memory).toEqual({ shortTerm: [], longTerm: [], likes: [] });
-    expect(loaded.today).toEqual({ startedMs: null });
+    expect(loaded.today).toEqual(newDay(null));
     expect(loaded.lastDecision?.breakdown.enjoyment).toBe(0);
   });
 

@@ -4,11 +4,12 @@
 
 An autonomous virtual pet that lives on a website, 24/7. A wubbo has needs (hunger, energy, fun, social, hygiene), a personality, gets bored of doing the same thing, and remembers what happened to it. It decides what to do on its own. An optional AI model can advise its brain and help it learn new things, like painting or building a house, but the pet always makes its own choices and runs fine without AI. Once a day you can catch up on everything it got up to in its **Daily Digest**.
 
-> **Status:** early development. The pet lives 24/7 on a small server that saves it to SQLite, and you watch it live in a 3D garden in the browser (placeholder art). Every open page shows the same pet. Next: personality, boredom and memory.
+> **Status:** early development. The pet lives 24/7 on a small server that saves it to SQLite, and you watch it live in a 3D garden in the browser (placeholder art). It has a personality, gets bored, remembers its days, grows a favourite thing, and gets a plain Daily Digest each time it sleeps. Next: the optional AI advisor.
 
 ## How it works
 
-- **The brain decides.** Every tick, each possible action gets a utility score from the pet's needs, personality, memories and boredom. The best one wins.
+- **The brain decides.** Every tick, each possible action gets a utility score from the pet's needs, personality, what it has learned to enjoy, and how bored it is of it. The best one wins, and the pet can always say why ("hunger was 31; bored of sitting").
+- **It remembers.** Moments that felt like something (a game when bored, a pat, going hungry) go into short-term memory. When it sleeps it keeps the few that stood out and nudges how much it likes each thing it did, so over a week it grows a favourite. A playful wubbo comes to love the ball; a sociable one, the birds.
 - **The AI advises and teaches, never decides.** If enabled, an AI model looks at what's going on in the brain and suggests small nudges ("in the mood to explore"), and from time to time proposes something new to learn or make, like a painting skill or a house to build. Every suggestion is checked against the rules and the world's building blocks, and the brain still makes every choice: a hungry pet eats, whatever the AI says. If the AI is offline or out of credits, the pet keeps living and keeps everything it has learned.
 - **A Daily Digest of its day.** Once a day each pet gets its own digest ("Wubbo's Daily Digest"): what it ate, how it slept, what it played, what it learned or built. Code gathers the facts, so there's always a plain version; with AI on, the facts are written up as a friendly short read. The digest only reports, it never changes what the pet does.
 - **The brain is pure.** No clock, no randomness and no I/O inside it: time and a seeded random number generator are passed in. The same seed and inputs always give the same pet, which makes it easy to test and replay.
@@ -51,6 +52,8 @@ Your pet is saved in `data/wubbo.db`. To name it or give it a personality, copy 
 | --------------------------- | --------------------------------------------------------------------- |
 | `GET /api/v1/now`           | The pet, the world, the pet's clock and recent log lines              |
 | `GET /api/v1/feed?limit=20` | Recent log lines                                                      |
+| `GET /api/v1/memories`      | Favourite thing, likes and long-term memories                         |
+| `GET /api/v1/digests`       | Recent Daily Digests (`?limit=7`)                                     |
 | `GET /api/v1/stream`        | Live updates (Server-Sent Events): a snapshot, then ticks and changes |
 | `POST /api/v1/interactions` | `{ "kind": "feed" \| "pet" \| "throwBall" }`, rate-limited            |
 | `GET /api/v1/health`        | `{ "ok": true }`                                                      |

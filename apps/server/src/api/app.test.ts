@@ -1,6 +1,8 @@
 import {
+  digestsResponseSchema,
   errorResponseSchema,
   feedResponseSchema,
+  memoriesResponseSchema,
   snapshotSchema,
   streamMessageSchemas,
 } from "@wubbo/shared";
@@ -76,6 +78,32 @@ describe("API", () => {
     const response = await app.request("/api/v1/feed?limit=2");
     const feed = feedResponseSchema.parse(await response.json());
     expect(feed.lines).toHaveLength(2);
+  });
+
+  it("GET /memories says what the pet remembers and likes", async () => {
+    const { app, loop } = setUp();
+    loop.interact("pet");
+    const memories = memoriesResponseSchema.parse(
+      await (await app.request("/api/v1/memories")).json(),
+    );
+    expect(memories.favourite).toBeNull();
+    expect(memories.likes).toEqual([]);
+  });
+
+  it("GET /digests has a Daily Digest once the pet has slept, saved straight away", async () => {
+    const { app, store, advance } = setUp();
+    const empty = digestsResponseSchema.parse(await (await app.request("/api/v1/digests")).json());
+    expect(empty.digests).toEqual([]);
+
+    // A long gap: the catch-up runs a day and more, so the pet goes to sleep at least once.
+    advance(30 * 3_600_000);
+    const { digests } = digestsResponseSchema.parse(
+      await (await app.request("/api/v1/digests?limit=3")).json(),
+    );
+    expect(digests.length).toBeGreaterThan(0);
+    expect(digests[0]?.title).toBe("Pebble's Daily Digest");
+    expect(digests[0]?.text.startsWith("Pebble ")).toBe(true);
+    expect(store.recentDigests(1, 10).length).toBe(digests.length);
   });
 
   it("POST /interactions feeds the pet", async () => {

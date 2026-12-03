@@ -1,4 +1,5 @@
 import type { RecentAction } from "./boredom.ts";
+import { newDay, type Today } from "./digest.ts";
 import { EMPTY_MEMORY, type Memory } from "./memory.ts";
 import { needsFrom, type Needs } from "./needs.ts";
 import { createPersonality, type Personality } from "./personality.ts";
@@ -44,12 +45,6 @@ export interface PetState {
   readonly today: Today;
 }
 
-/** The pet's current day, from waking (or birth) until it next goes to sleep. */
-export interface Today {
-  /** When the day began, on the pet's clock. Null until its first tick. */
-  readonly startedMs: number | null;
-}
-
 export interface CreatePetOptions {
   readonly name: string;
   readonly personality?: Partial<Personality>;
@@ -69,6 +64,6 @@ export function createPet(options: CreatePetOptions): PetState {
     lastDecision: null,
     recent: [],
     memory: EMPTY_MEMORY,
-    today: { startedMs: null },
+    today: newDay(null),
   };
 }

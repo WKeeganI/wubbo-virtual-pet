@@ -1,5 +1,5 @@
 import type { BrainEvent, InteractionKind } from "@wubbo/brain";
-import type { LogLine, PetSnapshot, StreamMessage } from "@wubbo/shared";
+import type { DigestEntry, LogLine, PetSnapshot, StreamMessage } from "@wubbo/shared";
 import type { InteractResult, LivePet } from "./live-pet.ts";
 import type { PetStore } from "./pet-store.ts";
 
@@ -27,6 +27,8 @@ export interface PetLoop {
   snapshot(): PetSnapshot;
   /** The latest log lines, newest first. */
   feed(limit: number): LogLine[];
+  /** The latest Daily Digests, newest first. */
+  digests(limit: number): DigestEntry[];
   interact(kind: InteractionKind): InteractResult;
   /** Calls `listener` with every update until the returned function is called. */
   subscribe(listener: StreamListener): () => void;
@@ -90,10 +92,12 @@ export function createPetLoop(options: PetLoopOptions): PetLoop {
       );
       // After a long gap, pages should redraw everything rather than replay it.
       broadcast({ event: "snapshot", data: live.snapshot() });
-      return;
+    } else {
+      broadcastLines(live.advanceTo(target, 1));
+      broadcastTick();
     }
-    broadcastLines(live.advanceTo(target, 1));
-    broadcastTick();
+    // A finished day is worth saving straight away, so its digest can be read.
+    if (live.hasUnsavedDigest()) save();
   }
 
   function save() {
@@ -111,6 +115,7 @@ export function createPetLoop(options: PetLoopOptions): PetLoop {
   return {
     snapshot: () => live.snapshot(),
     feed: (limit) => live.log(limit),
+    digests: (limit) => store.recentDigests(live.id, limit),
 
     interact(kind) {
       const result = live.interact(kind);

@@ -60,9 +60,10 @@ export function describeEvent(event: BrainEvent, petName: string): string | null
         event.reason === "sleep"
           ? `${petName} drifted off to sleep`
           : `${petName}'s long day is over`;
-      return event.newFavourite && event.favourite
-        ? `${fell}. New favourite thing: ${event.favourite.label}!`
-        : `${fell}, sorting through today's memories`;
+      const { favourite, newFavourite } = event.digest;
+      return newFavourite && favourite
+        ? `${fell}. New favourite thing: ${favourite.label}!`
+        : `${fell}. ${petName}'s Daily Digest is ready`;
     }
     case "started":
     case "finished":

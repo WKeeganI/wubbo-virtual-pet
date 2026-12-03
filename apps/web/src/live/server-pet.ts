@@ -1,9 +1,11 @@
 import { DEFAULT_TUNING, type InteractionKind, type PetState, type World } from "@wubbo/brain";
 import {
   API_PREFIX,
+  digestsResponseSchema,
   errorResponseSchema,
   STREAM_EVENT_NAMES,
   streamMessageSchemas,
+  type DigestEntry,
   type InteractionRequest,
   type LogLine,
   type PetSnapshot,
@@ -21,6 +23,8 @@ export interface ServerPet extends PetView {
   advance(dtSeconds: number): void;
   /** Asks the server to do something for the pet. Resolves to an error message, or null. */
   interact(kind: InteractionKind): Promise<string | null>;
+  /** The latest Daily Digests from the server, newest first. */
+  loadDigests(): Promise<DigestEntry[]>;
   onStatusChange(listener: (status: ConnectionStatus) => void): void;
 }
 
@@ -185,6 +189,12 @@ export function connectToServer(timeoutMs = 8000): Promise<ServerPet> {
         } catch {
           return "Couldn't reach the server";
         }
+      },
+
+      async loadDigests() {
+        const response = await fetch(`${API_PREFIX}/digests?limit=14`);
+        if (!response.ok) throw new Error(`The server said no (${response.status.toString()})`);
+        return digestsResponseSchema.parse(await response.json()).digests;
       },
 
       onStatusChange(listener) {

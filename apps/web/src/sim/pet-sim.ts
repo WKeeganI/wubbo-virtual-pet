@@ -1,5 +1,6 @@
 import {
   createRng,
+  digestTitle,
   interact,
   moveObject,
   tick,
@@ -8,8 +9,9 @@ import {
   type PetState,
   type Vec2,
   type World,
+  writeDigest,
 } from "@wubbo/brain";
-import { logLinesFor, type LogLine } from "@wubbo/shared";
+import { logLinesFor, type DigestEntry, type LogLine } from "@wubbo/shared";
 
 export interface PetSimOptions {
   readonly pet: PetState;
@@ -36,6 +38,8 @@ export interface PetSim {
   readonly speed: Speed;
   /** Newest first. */
   readonly log: readonly LogLine[];
+  /** Daily Digests so far, newest first. Gone when the tab closes, like the rest of it. */
+  readonly digests: readonly DigestEntry[];
   /** Advances by `realSeconds` of wall-clock time, scaled by the speed. */
   advance(realSeconds: number): void;
   setSpeed(speed: Speed): void;
@@ -58,9 +62,19 @@ export function createPetSim(options: PetSimOptions): PetSim {
   let nowMs = options.startMs;
   let speed: Speed = 1;
   let log: LogLine[] = [];
+  let digests: DigestEntry[] = [];
   let lastLoggedAction: string | null = null;
 
   function record(events: readonly BrainEvent[]) {
+    for (const event of events) {
+      if (event.type !== "dayEnded") continue;
+      const entry = {
+        title: digestTitle(state.name),
+        text: writeDigest(event.digest, state.name),
+        facts: event.digest,
+      };
+      digests = [entry, ...digests];
+    }
     const result = logLinesFor(events, state.name, lastLoggedAction);
     lastLoggedAction = result.lastActionId;
     if (result.lines.length > 0) log = [...[...result.lines].reverse(), ...log].slice(0, logLimit);
@@ -81,6 +95,9 @@ export function createPetSim(options: PetSimOptions): PetSim {
     },
     get log() {
       return log;
+    },
+    get digests() {
+      return digests;
     },
 
     advance(realSeconds) {

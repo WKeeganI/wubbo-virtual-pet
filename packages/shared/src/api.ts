@@ -1,6 +1,12 @@
 import type { InteractionKind } from "@wubbo/brain";
 import { z } from "zod";
-import { petStateSchema, worldSchema } from "./brain-schemas.ts";
+import {
+  digestFactsSchema,
+  likeSchema,
+  momentSchema,
+  petStateSchema,
+  worldSchema,
+} from "./brain-schemas.ts";
 
 /** Every route lives under this prefix, so a breaking change can move to /api/v2. */
 export const API_PREFIX = "/api/v1";
@@ -29,6 +35,30 @@ export type PetSnapshot = z.infer<typeof snapshotSchema>;
 /** `GET /api/v1/feed`: recent log lines, newest first. */
 export const feedResponseSchema = z.strictObject({ lines: z.array(logLineSchema) });
 export type FeedResponse = z.infer<typeof feedResponseSchema>;
+
+/** `GET /api/v1/memories`: what the pet remembers and what it has come to like. */
+export const memoriesResponseSchema = z.strictObject({
+  favourite: likeSchema.nullable(),
+  /** Most liked first. */
+  likes: z.array(likeSchema),
+  /** Newest first. */
+  longTerm: z.array(momentSchema),
+});
+export type MemoriesResponse = z.infer<typeof memoriesResponseSchema>;
+
+/** One Daily Digest: the facts, and the words written from them. */
+export const digestEntrySchema = z.strictObject({
+  /** "Pebble's Daily Digest" */
+  title: z.string(),
+  /** The write-up: plain sentences written by code (an AI write-up from M5). */
+  text: z.string(),
+  facts: digestFactsSchema,
+});
+export type DigestEntry = z.infer<typeof digestEntrySchema>;
+
+/** `GET /api/v1/digests`: the latest digests, newest first. */
+export const digestsResponseSchema = z.strictObject({ digests: z.array(digestEntrySchema) });
+export type DigestsResponse = z.infer<typeof digestsResponseSchema>;
 
 /*
  * The live stream (`GET /api/v1/stream`, Server-Sent Events). Each message has an event

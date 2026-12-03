@@ -225,6 +225,54 @@ button:focus-visible {
   outline-offset: 2px;
 }
 
+.favourite {
+  margin: -4px 0 10px;
+  font-size: 0.85rem;
+  color: #c2417a;
+}
+
+.digest-panel {
+  width: min(560px, calc(100vw - 32px));
+  max-height: min(70vh, 640px);
+  overflow: auto;
+  border: 0;
+  color: var(--ink);
+  background: rgb(255 255 255 / 0.96);
+}
+
+.digest-panel::backdrop {
+  background: rgb(31 41 55 / 0.25);
+}
+
+.digest-panel header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.digest-panel h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.digest-panel h3 {
+  margin: 14px 0 4px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.digest-panel p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.muted {
+  color: var(--muted);
+}
+
 .footer {
   position: fixed;
   right: 16px;

@@ -1,11 +1,13 @@
 import {
+  DEFAULT_TUNING,
   describeActivity,
   explainDecision,
+  favourite,
   formatSimTime,
   NEED_NAMES,
   type NeedName,
 } from "@wubbo/brain";
-import { isUsingObject } from "@wubbo/shared";
+import { isUsingObject, type DigestEntry } from "@wubbo/shared";
 import type { PetView } from "../pet-view.ts";
 import { SPEEDS, type Speed } from "../sim/pet-sim.ts";
 
@@ -13,6 +15,7 @@ export interface HudHandlers {
   readonly onFeed: () => void;
   readonly onPat: () => void;
   readonly onThrowBall: () => void;
+  readonly onDigest: () => void;
   /** Leave out to hide the speed buttons (the server's pet runs in real time). */
   readonly onSpeed?: (speed: Speed) => void;
 }
@@ -24,6 +27,8 @@ export interface Hud {
   setFooter(text: string): void;
   /** A short message under the buttons that fades after a few seconds. */
   notify(message: string): void;
+  /** Opens the Daily Digest panel with these digests (newest first). */
+  showDigests(petName: string, digests: readonly DigestEntry[]): void;
 }
 
 const NOTICE_MS = 4000;
@@ -62,6 +67,7 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
       <div class="title"><span class="name"></span><span class="clock"></span></div>
       <p class="activity"></p>
       <p class="why"></p>
+      <p class="favourite" hidden></p>
       <ul class="needs">
         ${NEED_NAMES.map(
           (need) => `
@@ -82,6 +88,7 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
         <button type="button" data-action="feed">🍎 Feed</button>
         <button type="button" data-action="pat">🤚 Pat</button>
         <button type="button" data-action="throw">⚽ Throw ball</button>
+        <button type="button" data-action="digest">📰 Daily Digest</button>
       </div>
       ${
         handlers.onSpeed
@@ -93,6 +100,13 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
       <p class="notice" role="status"></p>
     </section>
     <footer class="footer"></footer>
+    <dialog class="card digest-panel" aria-labelledby="digest-heading">
+      <header>
+        <h2 id="digest-heading">Daily Digest</h2>
+        <button type="button" data-action="close-digest" aria-label="Close">✕</button>
+      </header>
+      <div class="digests"></div>
+    </dialog>
   `;
 
   const name = find(root, ".name");
@@ -102,6 +116,11 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
   const logList = find(root, ".log");
   const footer = find(root, ".footer");
   const notice = find(root, ".notice");
+  const favouriteLine = find(root, ".favourite");
+  const digestPanel = root.querySelector("dialog");
+  if (!(digestPanel instanceof HTMLDialogElement)) throw new Error("HUD digest panel is missing");
+  const digestList = find(root, ".digests");
+  const digestHeading = find(root, "#digest-heading");
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
   const throwButton = findButton(root, '[data-action="throw"]');
   const needRows = NEED_NAMES.map((need) => {
@@ -118,6 +137,10 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
   find(root, '[data-action="feed"]').addEventListener("click", handlers.onFeed);
   find(root, '[data-action="pat"]').addEventListener("click", handlers.onPat);
   throwButton.addEventListener("click", handlers.onThrowBall);
+  find(root, '[data-action="digest"]').addEventListener("click", handlers.onDigest);
+  find(root, '[data-action="close-digest"]').addEventListener("click", () => {
+    digestPanel.close();
+  });
   const { onSpeed } = handlers;
   for (const button of speedButtons) {
     button.addEventListener("click", () => {
@@ -134,6 +157,9 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
       clock.textContent = formatSimTime(view.nowMs);
       activity.textContent = describeActivity(state);
       why.textContent = state.lastDecision ? `Why: ${explainDecision(state.lastDecision)}` : "";
+      const loves = favourite(state.memory, DEFAULT_TUNING);
+      favouriteLine.hidden = loves === null;
+      favouriteLine.textContent = loves ? `♥ Favourite thing: ${loves.label}` : "";
 
       for (const row of needRows) {
         const value = Math.round(state.needs[row.need]);
@@ -168,6 +194,30 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
 
     setFooter(text) {
       footer.textContent = text;
+    },
+
+    showDigests(petName, digests) {
+      digestHeading.textContent = `${petName}'s Daily Digest`;
+      if (digests.length === 0) {
+        const empty = document.createElement("p");
+        empty.className = "muted";
+        empty.textContent = `Nothing yet. ${petName}'s first digest arrives when it next goes to sleep.`;
+        digestList.replaceChildren(empty);
+      } else {
+        digestList.replaceChildren(
+          ...digests.map((digest) => {
+            const article = document.createElement("article");
+            const when = document.createElement("h3");
+            when.textContent = `${formatSimTime(digest.facts.fromMs)} – ${formatSimTime(digest.facts.toMs)}`;
+            const text = document.createElement("p");
+            text.textContent = digest.text;
+            article.append(when, text);
+            return article;
+          }),
+        );
+      }
+      // showModal(): the browser's own dialog handles focus, Escape and the backdrop.
+      if (!digestPanel.open) digestPanel.showModal();
     },
 
     notify(message) {

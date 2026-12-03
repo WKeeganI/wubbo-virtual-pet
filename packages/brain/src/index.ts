@@ -1,6 +1,8 @@
 // The brain's public API. Everything outside this package imports from here.
 export * from "./boredom.ts";
+export * from "./day.ts";
 export * from "./describe.ts";
+export * from "./digest.ts";
 export type * from "./events.ts";
 export * from "./interactions.ts";
 export * from "./memory.ts";

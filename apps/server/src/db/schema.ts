@@ -1,4 +1,4 @@
-import type { BrainEvent, PetState, World } from "@wubbo/brain";
+import type { BrainEvent, DigestFacts, PetState, World } from "@wubbo/brain";
 import { index, integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 /*
@@ -48,4 +48,27 @@ export const events = sqliteTable(
   },
   // Most queries are "the latest events for this pet".
   (table) => [index("events_pet_id_id_idx").on(table.petId, table.id)],
+);
+
+/**
+ * Each pet's Daily Digests, one per time it went to sleep. In their own table because they
+ * pile up for as long as the pet lives, and get listed newest first.
+ */
+export const digests = sqliteTable(
+  "digests",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    petId: integer("pet_id")
+      .notNull()
+      .references(() => pets.id),
+    /** On the pet's clock: from waking until it fell asleep. */
+    fromMs: real("from_ms").notNull(),
+    toMs: real("to_ms").notNull(),
+    title: text("title").notNull(),
+    /** The write-up (plain, by code, for now). */
+    text: text("text").notNull(),
+    facts: text("facts", { mode: "json" }).$type<DigestFacts>().notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [index("digests_pet_id_id_idx").on(table.petId, table.id)],
 );

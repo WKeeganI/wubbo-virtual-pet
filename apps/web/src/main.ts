@@ -32,6 +32,16 @@ async function serverMode(hudElement: HTMLElement): Promise<Mode> {
     onFeed: () => void pet.interact("feed").then(report),
     onPat: () => void pet.interact("pet").then(report),
     onThrowBall: () => void pet.interact("throwBall").then(report),
+    onDigest: () => {
+      pet
+        .loadDigests()
+        .then((digests) => {
+          hud.showDigests(pet.state.name, digests);
+        })
+        .catch(() => {
+          hud.notify("Couldn't load the Daily Digest");
+        });
+    },
   });
   const statusText: Record<ConnectionStatus, string> = {
     live: "live",
@@ -94,6 +104,9 @@ function localMode(hudElement: HTMLElement, params: URLSearchParams): Mode {
         x: randomBetween(throwRng, -reach, reach),
         z: randomBetween(throwRng, -reach, reach),
       });
+    },
+    onDigest: () => {
+      hud.showDigests(sim.state.name, sim.digests);
     },
     onSpeed: (speed) => {
       sim.setSpeed(speed);

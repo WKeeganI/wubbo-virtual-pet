@@ -1,8 +1,8 @@
-import type { BrainEvent, PetState, World } from "@wubbo/brain";
-import { petStateSchema, worldSchema } from "@wubbo/shared";
+import { digestTitle, writeDigest, type BrainEvent, type PetState, type World } from "@wubbo/brain";
+import { digestFactsSchema, petStateSchema, worldSchema, type DigestEntry } from "@wubbo/shared";
 import { asc, desc, eq } from "drizzle-orm";
 import type { Database } from "../db/database.ts";
-import { events, pets } from "../db/schema.ts";
+import { digests, events, pets } from "../db/schema.ts";
 
 /** A pet as saved: its state plus everything needed to carry on exactly where it left off. */
 export interface StoredPet {
@@ -21,10 +21,15 @@ export interface PetStore {
   /** The first pet, or null if there isn't one yet. */
   loadFirst(): StoredPet | null;
   create(pet: NewPet, nowMs: number): StoredPet;
-  /** Saves the pet and appends its new events, all or nothing. */
+  /**
+   * Saves the pet and appends its new events, all or nothing. A day that ended among them
+   * becomes a Daily Digest.
+   */
   save(pet: StoredPet, newEvents: readonly BrainEvent[], nowMs: number): void;
   /** The pet's latest events, oldest first. */
   recentEvents(petId: number, limit: number): BrainEvent[];
+  /** The pet's latest Daily Digests, newest first. */
+  recentDigests(petId: number, limit: number): DigestEntry[];
 }
 
 /**
@@ -92,6 +97,21 @@ export function createPetStore(db: Database): PetStore {
             )
             .run();
         }
+        for (const event of newEvents) {
+          if (event.type !== "dayEnded") continue;
+          // Written with the name the pet had when the day ended.
+          tx.insert(digests)
+            .values({
+              petId: pet.id,
+              fromMs: event.digest.fromMs,
+              toMs: event.digest.toMs,
+              title: digestTitle(pet.state.name),
+              text: writeDigest(event.digest, pet.state.name),
+              facts: event.digest,
+              createdAt: new Date(nowMs),
+            })
+            .run();
+        }
       });
     },
 
@@ -104,8 +124,19 @@ export function createPetStore(db: Database): PetStore {
         .limit(limit)
         .all();
       // Events are only written by this server, from the brain's own types, so they're
-      // trusted here; they're display-only until M4 gives them a schema and a purpose.
+      // trusted here. They're only used to refill the log (memory lives in the pet's state).
       return rows.map((row) => row.data).reverse();
+    },
+
+    recentDigests(petId, limit) {
+      return db
+        .select({ title: digests.title, text: digests.text, facts: digests.facts })
+        .from(digests)
+        .where(eq(digests.petId, petId))
+        .orderBy(desc(digests.id))
+        .limit(limit)
+        .all()
+        .map((row) => ({ ...row, facts: digestFactsSchema.parse(row.facts) }));
     },
   };
 }
