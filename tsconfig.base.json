@@ -1,0 +1,31 @@
+{
+  // Shared compiler settings. Every package's tsconfig.json extends this file.
+  // Nothing is compiled to JavaScript: Node runs .ts files directly (type stripping)
+  // and Vite bundles the web app, so tsc is only used as a type checker.
+  "compilerOptions": {
+    "target": "ES2024",
+    "lib": ["ES2024"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "types": [],
+
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+
+    // Only syntax that can be erased (no enums, namespaces or constructor parameter
+    // properties), so Node can run the source as-is. `import type` is required for types.
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+
+    "resolveJsonModule": true,
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true
+  }
+}

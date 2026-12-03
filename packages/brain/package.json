@@ -1,0 +1,15 @@
+{
+  "name": "@wubbo/brain",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The pet's mind: needs, utility scoring, personality and memory. Pure, deterministic TypeScript with no dependencies and no I/O.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

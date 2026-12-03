@@ -1,0 +1,6 @@
+pnpm-lock.yaml
+
+# Local-only files that aren't part of the repo
+CLAUDE.md
+CLAUDE.local.md
+PLAN.md

@@ -1,0 +1,10 @@
+{
+  // No DOM and no Node types: browser and Node APIs (setTimeout, fetch, process, console...)
+  // don't exist here, so using one is a compile error. See docs/decisions/0001-pure-brain.md.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2024"],
+    "types": []
+  },
+  "include": ["src", "*.ts"]
+}
