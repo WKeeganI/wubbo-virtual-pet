@@ -22,7 +22,7 @@ Obstacles raise two problems: the pet has to get round them, and visitors walkin
 - Scoring only needs a route's _length_: a lookup on the map (`travelDistance`), about 7 µs. The full route (walk downhill on the map, then straighten into a few direct legs) is worked out only for the option the pet picks.
 - A commitment carries its remaining waypoints (`path`); `tick` walks waypoint to waypoint. Wandering picks random spots the pet can walk straight to.
 
-**Buildings**: the pet's object for a building (the `house`, the `shed`) is just outside its door. Using it means going in: the scene hides the pet and floats a marker over the roof. The bed moved into the house.
+**Buildings**: the pet's object for a building (the `house`, the `shed`) is just outside its door. Using it means going in. To the brain a building stays one solid box (the pet doesn't route around inside). The web app works out the rest from that box in one pure module (`apps/web/src/scene/buildings.ts`): which way the door faces, five walls with a doorway, and where the pet sits inside (on its bed in the house, at the workbench in the shed). The scenery draws those walls, walk-mode collisions use them, and the pet is placed at that spot, so all three agree. From above, the roof of the building the pet is in lifts off so you can watch it sleep; with the roof on (first person), a marker floats over it instead. A warm lamp in the house glows at night; only its brightness changes, never whether it's on, so the renderer doesn't rebuild its shaders.
 
 **Saved pets** carry their world, so `World.version` was added: a pet in an older layout is moved into the current starter world when the server starts (`world-upgrade.ts`), keeping its needs, memories and clock.
 

@@ -1,5 +1,7 @@
 import { createRng, randomBetween, type Obstacle, type Rng, type World } from "@wubbo/brain";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import * as THREE from "three/webgpu";
+import { buildingsOf, DOORWAY, WALL, type BuildingLayout } from "./buildings.ts";
 
 /*
  * Everything in the world that isn't an object the pet uses: trees, bushes, rocks and the
@@ -27,10 +29,11 @@ export interface Scenery {
   readonly group: THREE.Group;
   /** Windows glow at night: 0 (day) to 1 (night). */
   setNight(nightness: number): void;
-  /** Shows the "the pet's in here" marker over a building (by its kind), or hides it. */
-  showMarker(buildingKind: string | null, elapsedSeconds: number): void;
-  /** The centre of a building's roof, for the marker. */
-  roofOf(kind: string): THREE.Vector3 | null;
+  /**
+   * The pet is inside this building (by its kind), or none. With `lookIn` the roof lifts
+   * away so you can see in from above; otherwise a marker floats over the roof.
+   */
+  setInside(buildingKind: string | null, lookIn: boolean, elapsedSeconds: number): void;
 }
 
 function shade(rng: Rng, base: string, spread: number): THREE.Color {
@@ -148,37 +151,101 @@ function rocks(circles: readonly Circle[]): THREE.Object3D {
   );
 }
 
-/** Which way a building's door faces: towards its doormat object, along the nearest axis. */
-function doorSide(box: Box, world: World): "north" | "south" | "east" | "west" {
-  const door = world.objects.find((o) => o.id === box.kind)?.position ?? { x: box.x, z: box.z + 1 };
-  const dx = door.x - box.x;
-  const dz = door.z - box.z;
-  if (Math.abs(dx) > Math.abs(dz)) return dx > 0 ? "east" : "west";
-  return dz > 0 ? "south" : "north";
+/** Shared interior furniture materials. */
+const bedRim = new THREE.MeshStandardMaterial({ color: "#9b7fd1", roughness: 0.8 });
+const bedCushion = new THREE.MeshStandardMaterial({ color: "#d9ccf5", roughness: 0.9 });
+const wood = new THREE.MeshStandardMaterial({ color: "#8b6a4e", roughness: 0.85 });
+
+/** The pet's bed (the same one as ever): a soft rim around a cushion. */
+function bed(): THREE.Group {
+  const group = new THREE.Group();
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.24, 10, 24), bedRim);
+  rim.rotation.x = -Math.PI / 2;
+  rim.position.y = 0.24;
+  const cushion = new THREE.Mesh(new THREE.CylinderGeometry(0.82, 0.82, 0.2, 24), bedCushion);
+  cushion.position.y = 0.1;
+  group.add(rim, cushion);
+  return group;
 }
 
-/** A little building: walls, a pitched roof, a door and glowing windows. A few meshes each. */
-function building(box: Box, world: World, colours: { walls: string; roof: string }): THREE.Group {
-  const group = new THREE.Group();
-  group.position.set(box.x, 0, box.z);
-  // Build it facing south (+z), then turn it to face its door.
-  const side = doorSide(box, world);
-  const turned = side === "east" || side === "west";
-  const width = (turned ? box.halfDepth : box.halfWidth) * 2;
-  const depth = (turned ? box.halfWidth : box.halfDepth) * 2;
-  group.rotation.y = { south: 0, north: Math.PI, east: Math.PI / 2, west: -Math.PI / 2 }[side];
+/** A workbench for the shed: a top on four legs, merged into one mesh. */
+function workbench(): THREE.Mesh {
+  const parts = [new THREE.BoxGeometry(1.6, 0.1, 0.7).translate(0, 0.85, 0)];
+  for (const [x, z] of [
+    [-0.7, -0.28],
+    [0.7, -0.28],
+    [-0.7, 0.28],
+    [0.7, 0.28],
+  ] as const) {
+    parts.push(new THREE.BoxGeometry(0.1, 0.85, 0.1).translate(x, 0.425, z));
+  }
+  return new THREE.Mesh(mergeGeometries(parts), wood);
+}
 
-  const wallHeight = box.height * 0.62;
+interface BuildingMeshes {
+  readonly group: THREE.Group;
+  /** Lifted away so you can look in from above. */
+  readonly roof: THREE.Object3D;
+  /** A warm lamp inside that comes on at night (the house only). */
+  readonly lamp: THREE.PointLight | null;
+}
+
+/**
+ * A little building you can see into: walls with an open doorway (merged into one mesh), a
+ * pitched roof that can be lifted off, windows that glow at night, and what's inside (the
+ * bed in the house, a workbench in the shed). Drawn facing south, then turned to its door.
+ */
+function building(
+  layout: BuildingLayout,
+  height: number,
+  colours: { walls: string; roof: string },
+): BuildingMeshes {
+  const group = new THREE.Group();
+  group.position.set(layout.centre.x, 0, layout.centre.z);
+  group.rotation.y = layout.turn;
+  const { width, depth, wallHeight } = layout;
+  const halfW = width / 2;
+  const halfD = depth / 2;
+  const t = WALL / 2;
+  const frontPiece = (halfW - DOORWAY / 2) / 2;
+  const doorHeight = Math.min(1.9, wallHeight - 0.15);
+
+  // Walls in the building's own frame, the same pieces as layOutBuilding's, plus the bit
+  // over the doorway. One merged mesh: a single draw call for the whole shell.
+  const y = wallHeight / 2;
+  const pieces = [
+    new THREE.BoxGeometry(width, wallHeight, WALL).translate(0, y, -halfD + t),
+    new THREE.BoxGeometry(WALL, wallHeight, depth).translate(-halfW + t, y, 0),
+    new THREE.BoxGeometry(WALL, wallHeight, depth).translate(halfW - t, y, 0),
+    new THREE.BoxGeometry(frontPiece * 2, wallHeight, WALL).translate(
+      -halfW + frontPiece,
+      y,
+      halfD - t,
+    ),
+    new THREE.BoxGeometry(frontPiece * 2, wallHeight, WALL).translate(
+      halfW - frontPiece,
+      y,
+      halfD - t,
+    ),
+    new THREE.BoxGeometry(DOORWAY, wallHeight - doorHeight, WALL).translate(
+      0,
+      (wallHeight + doorHeight) / 2,
+      halfD - t,
+    ),
+  ];
   const walls = new THREE.Mesh(
-    new THREE.BoxGeometry(width, wallHeight, depth),
+    mergeGeometries(pieces),
     new THREE.MeshStandardMaterial({ color: colours.walls, roughness: 0.85 }),
   );
-  walls.position.y = wallHeight / 2;
+  const floor = new THREE.Mesh(
+    new THREE.BoxGeometry(width - WALL, 0.04, depth - WALL).translate(0, 0.02, 0),
+    wood,
+  );
 
   // A triangular prism for the roof: a three-sided cylinder laid along the building's width.
   // Starting the triangle a quarter turn round puts its point on top; its base is then half a
   // unit below the middle, and its point one unit above.
-  const roofHeight = box.height - wallHeight;
+  const roofHeight = height - wallHeight;
   const roof = new THREE.Mesh(
     new THREE.CylinderGeometry(1, 1, width + 0.5, 3, 1, false, Math.PI / 2),
     new THREE.MeshStandardMaterial({ color: colours.roof, roughness: 0.8 }),
@@ -188,26 +255,38 @@ function building(box: Box, world: World, colours: { walls: string; roof: string
   roof.scale.set(rise, 1, (depth / 2 + 0.3) / Math.cos(Math.PI / 6));
   roof.position.y = wallHeight + rise * 0.5;
 
-  const door = new THREE.Mesh(
-    new THREE.BoxGeometry(0.9, 1.6, 0.08),
-    new THREE.MeshStandardMaterial({ color: "#6b4a32", roughness: 0.8 }),
-  );
-  door.position.set(0, 0.8, depth / 2 + 0.02);
+  // The door, standing open against the front wall beside the doorway.
+  const door = new THREE.Mesh(new THREE.BoxGeometry(0.06, doorHeight, DOORWAY * 0.9), wood);
+  door.position.set(-DOORWAY / 2 - 0.05, doorHeight / 2, halfD + DOORWAY * 0.45);
 
   const windowGeometry = new THREE.BoxGeometry(0.6, 0.55, 0.06);
   const windows = [-1, 1].map((x) => {
     const pane = new THREE.Mesh(windowGeometry, windowMaterial);
-    pane.position.set(x * width * 0.3, wallHeight * 0.6, depth / 2 + 0.02);
+    pane.position.set(x * (halfW - frontPiece), wallHeight * 0.6, halfD + 0.01);
     return pane;
   });
-  group.add(walls, roof, door, ...windows);
+
+  // What's inside, against the back wall.
+  const furniture = layout.kind === "house" ? bed() : workbench();
+  furniture.position.set(0, 0, -halfD + (layout.kind === "house" ? 1.3 : 0.6));
+
+  group.add(walls, floor, roof, door, ...windows, furniture);
+
+  // A warm lamp in the house, so you can see the pet asleep at night. One light, no shadows:
+  // cheap. It's switched on and off with the night (setNight).
+  let lamp: THREE.PointLight | null = null;
+  if (layout.kind === "house") {
+    lamp = new THREE.PointLight("#ffc98a", 0, 7, 2);
+    lamp.position.set(0, wallHeight - 0.3, -halfD + 1.6);
+    group.add(lamp);
+  }
   group.traverse((child) => {
     if (child instanceof THREE.Mesh) {
       child.castShadow = true;
       child.receiveShadow = true;
     }
   });
-  return group;
+  return { group, roof, lamp };
 }
 
 /** A floating pin in the pet's colour: "it's in here". */
@@ -234,14 +313,22 @@ export function createScenery(world: World): Scenery {
   group.add(bushes(circles.filter((c) => c.kind === "bush")));
   group.add(rocks(circles.filter((c) => c.kind === "rock")));
 
-  const roofs = new Map<string, THREE.Vector3>();
-  for (const box of boxes) {
+  const roofs = new Map<string, { top: THREE.Vector3; roof: THREE.Object3D }>();
+  const lamps: THREE.PointLight[] = [];
+  for (const layout of buildingsOf(world)) {
+    const box = boxes.find((b) => b.kind === layout.kind);
+    if (!box) continue;
     const colours =
-      box.kind === "shed"
+      layout.kind === "shed"
         ? { walls: "#a9774f", roof: "#5b6b7a" }
         : { walls: "#f3e3c3", roof: "#c0504d" };
-    group.add(building(box, world, colours));
-    roofs.set(box.kind, new THREE.Vector3(box.x, box.height + 0.6, box.z));
+    const meshes = building(layout, box.height, colours);
+    group.add(meshes.group);
+    if (meshes.lamp) lamps.push(meshes.lamp);
+    roofs.set(layout.kind, {
+      top: new THREE.Vector3(box.x, box.height + 0.6, box.z),
+      roof: meshes.roof,
+    });
   }
 
   const pin = marker();
@@ -252,18 +339,19 @@ export function createScenery(world: World): Scenery {
 
     setNight(nightness) {
       windowMaterial.emissiveIntensity = nightness * 1.4;
+      // Only the brightness changes: adding or removing a light would make the renderer
+      // rebuild its shaders, a stutter at every dusk and dawn.
+      for (const lamp of lamps) lamp.intensity = nightness * 6;
     },
 
-    showMarker(kind, elapsed) {
-      const roof = kind ? roofs.get(kind) : undefined;
-      pin.visible = roof !== undefined;
-      if (!roof) return;
-      pin.position.set(roof.x, roof.y + Math.sin(elapsed * 2) * 0.25, roof.z);
+    setInside(kind, lookIn, elapsed) {
+      for (const [k, { roof }] of roofs) roof.visible = !(lookIn && k === kind);
+      const inside = kind ? roofs.get(kind) : undefined;
+      // With the roof lifted the pet's in plain view: the marker would only get in the way.
+      pin.visible = inside !== undefined && !lookIn;
+      if (!inside) return;
+      pin.position.set(inside.top.x, inside.top.y + Math.sin(elapsed * 2) * 0.25, inside.top.z);
       pin.rotation.y = elapsed * 1.2;
-    },
-
-    roofOf(kind) {
-      return roofs.get(kind)?.clone() ?? null;
     },
   };
 }

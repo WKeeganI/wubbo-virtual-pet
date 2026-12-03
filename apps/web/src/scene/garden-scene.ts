@@ -24,6 +24,7 @@ import { createTouchControls } from "../player/touch-controls.ts";
 import { obstaclesFor } from "./obstacles.ts";
 import { createPetMesh } from "./pet-mesh.ts";
 import { placePet } from "./placement.ts";
+import { buildingsOf } from "./buildings.ts";
 import { createScenery } from "./scenery.ts";
 import { createSky } from "./sky.ts";
 
@@ -112,6 +113,7 @@ export async function createGardenScene(
   scene.add(createIsland(world));
   const scenery = createScenery(world);
   scene.add(scenery.group);
+  const buildings = buildingsOf(world);
   const objectMeshes = new Map<string, THREE.Group>();
   for (const object of world.objects) {
     const mesh = createObjectMesh(object);
@@ -294,7 +296,17 @@ export async function createGardenScene(
         objectMeshes.get(object.id)?.position.set(object.position.x, 0, object.position.z);
       }
 
-      const placement = placePet(state, facing);
+      // Inside a building, the pet is drawn in there (on its bed, at the workbench) rather
+      // than at the door, where the brain has it.
+      const { activity } = state;
+      const insideKind =
+        activity.kind === "performing" && activity.commitment.objectId !== null
+          ? activity.commitment.objectId
+          : null;
+      const building = insideKind ? buildings.find((b) => b.kind === insideKind) : undefined;
+      const placement = building
+        ? { ...building.inside, facing: building.inside.facing }
+        : placePet(state, facing);
       facing = placement.facing;
       const targetYaw = Math.atan2(facing.x, facing.z);
       // Turn the short way round, eased.
@@ -305,18 +317,9 @@ export async function createGardenScene(
       pet.group.rotation.y = yaw;
       pet.animate(state, elapsed, dt);
 
-      // Inside a building, the pet is out of sight: a marker floats over the roof instead.
-      const { activity } = state;
-      const inside =
-        activity.kind === "performing" &&
-        activity.commitment.objectId !== null &&
-        currentWorld.obstacles.some(
-          (o) => o.shape === "box" && o.kind === activity.commitment.objectId,
-        )
-          ? activity.commitment.objectId
-          : null;
-      pet.group.visible = inside === null;
-      scenery.showMarker(inside, elapsed);
+      // A marker floats over the building the pet's in, and from above the roof lifts away
+      // so you can see it curled up inside.
+      scenery.setInside(building ? building.kind : null, view === "birdseye", elapsed);
 
       // While playing, the ball bounces around in front of the pet.
       const ball = objectMeshes.get("ball");

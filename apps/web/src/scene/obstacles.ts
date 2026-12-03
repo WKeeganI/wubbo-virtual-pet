@@ -1,5 +1,6 @@
 import type { Vec2, World } from "@wubbo/brain";
 import type { Obstacle } from "../player/movement.ts";
+import { buildingsOf } from "./buildings.ts";
 
 /**
  * Things you bump into that aren't in the brain's obstacle list because the pet walks right
@@ -14,12 +15,25 @@ const OBJECT_SHAPES: Readonly<Record<string, { radius: number; height: number }>
 /** The pet: about as wide and tall as its blob. */
 const PET = { radius: 0.6, height: 1.2 };
 
+/** The bed in the house: low enough to hop onto... well, over. */
+const BED = { radius: 1, height: 0.45 };
+
 /**
- * Everything solid for someone walking in first person: the world's trees, bushes, rocks and
- * buildings (the same list the pet finds its way around), the objects above, and the pet.
+ * Everything solid for someone walking in first person: the world's trees, bushes and rocks
+ * (the same list the pet finds its way around), the objects above, and the pet. Buildings
+ * are their walls rather than solid boxes, so you can walk in through the door.
  */
 export function obstaclesFor(world: World, pet: Vec2 | null): Obstacle[] {
-  const obstacles: Obstacle[] = [...world.obstacles];
+  const buildings = buildingsOf(world);
+  const obstacles: Obstacle[] = world.obstacles.filter(
+    (o) => !buildings.some((b) => o.shape === "box" && o.kind === b.kind),
+  );
+  for (const building of buildings) {
+    obstacles.push(...building.walls);
+    if (building.kind === "house") {
+      obstacles.push({ shape: "circle", ...building.inside.position, ...BED });
+    }
+  }
   for (const object of world.objects) {
     const shape = OBJECT_SHAPES[object.id];
     if (shape) obstacles.push({ shape: "circle", ...object.position, ...shape });
