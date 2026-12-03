@@ -14,7 +14,7 @@ An autonomous virtual pet that lives on a website, 24/7. A wubbo has needs (hung
 
 ## Tech
 
-TypeScript (strict) · Node.js · pnpm workspaces · Vitest · ESLint + Prettier · GitHub Actions. Coming next: Hono, Zod, SQLite + Drizzle, Server-Sent Events, Vite + Phaser 4, Vercel AI SDK, Docker.
+TypeScript (strict) · Node.js · pnpm workspaces · Vitest · ESLint + Prettier · GitHub Actions. Coming next: Hono, Zod, SQLite + Drizzle, Server-Sent Events, Vite + Three.js, Vercel AI SDK, Docker.
 
 ## Repo layout
 

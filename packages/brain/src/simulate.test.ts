@@ -1,0 +1,65 @@
+import { describe, expect, it } from "vitest";
+import { summarizeActivities } from "./describe.ts";
+import type { BrainEvent } from "./events.ts";
+import { createPet } from "./pet.ts";
+import type { Personality } from "./personality.ts";
+import { simulate } from "./simulate.ts";
+import { createStarterWorld } from "./starter-world.ts";
+
+const world = createStarterWorld();
+const DAY = 24 * 3600;
+const SEEDS = [1, 2, 3, 42, 1234];
+
+function runDay(seed: number, personality: Partial<Personality> = {}) {
+  return simulate({
+    pet: createPet({ name: "Testy", personality }),
+    world,
+    seed,
+    durationSeconds: DAY,
+    startMs: 7 * 3600 * 1000,
+  });
+}
+
+function secondsOf(events: readonly BrainEvent[], actionIds: readonly string[]): number {
+  return events.reduce(
+    (sum, e) =>
+      e.type === "finished" && actionIds.includes(e.actionId) ? sum + e.durationSeconds : sum,
+    0,
+  );
+}
+
+describe("a simulated day", () => {
+  it.each(SEEDS)("looks believable (seed %i): eats, sleeps, and no need ever runs out", (seed) => {
+    const { events } = runDay(seed);
+    const meals = events.filter((e) => e.type === "finished" && e.actionId === "eat").length;
+    expect(meals).toBeGreaterThanOrEqual(3);
+    expect(secondsOf(events, ["sleep", "nap"])).toBeGreaterThanOrEqual(4 * 3600);
+    expect(events.filter((e) => e.type === "needEmpty")).toEqual([]);
+  });
+
+  it.each(SEEDS)("does a bit of everything (seed %i)", (seed) => {
+    const done = new Set(summarizeActivities(runDay(seed).events).map((a) => a.label));
+    for (const label of [
+      "eating from the bowl",
+      "sleeping in the bed",
+      "playing with the ball",
+      "splashing in the pond",
+      "chirping with the birds in the tree",
+    ]) {
+      expect(done).toContain(label);
+    }
+  });
+
+  it("a lazy pet spends more of its day in bed than an average one", () => {
+    const inBed = ["sleep", "nap"];
+    for (const seed of SEEDS) {
+      const average = secondsOf(runDay(seed).events, inBed);
+      const lazy = secondsOf(runDay(seed, { lazy: 1 }).events, inBed);
+      expect(lazy).toBeGreaterThan(average);
+    }
+  });
+
+  it("records a snapshot of the needs every hour", () => {
+    expect(runDay(1).snapshots).toHaveLength(25);
+  });
+});

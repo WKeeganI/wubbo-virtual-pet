@@ -1,0 +1,8 @@
+{
+  // Scripts run in Node (console, process.argv), so unlike src/ they get Node's types.
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": ["*.ts"]
+}

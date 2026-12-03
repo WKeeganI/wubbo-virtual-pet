@@ -1,0 +1,60 @@
+import type { BrainEvent } from "./events.ts";
+import type { PetState } from "./pet.ts";
+import type { Decision } from "./scoring.ts";
+
+/** One line about what the pet is doing, e.g. "Wubbo is eating from the bowl". */
+export function describeActivity(state: PetState): string {
+  const { activity } = state;
+  switch (activity.kind) {
+    case "idle":
+      return `${state.name} is deciding what to do`;
+    case "moving":
+      return `${state.name} is on the way to start ${activity.commitment.action.label}`;
+    case "performing":
+      return `${state.name} is ${activity.commitment.action.label}`;
+  }
+}
+
+/** Why a decision was made, in plain words: "hunger was 31, fun was 44". */
+export function explainDecision(decision: Decision): string {
+  const reasons = decision.breakdown.helps
+    .filter((help) => help.utility > 0.005)
+    .slice(0, 2)
+    .map((help) => `${help.need} was ${Math.round(help.value).toString()}`);
+  const why = reasons.length > 0 ? reasons.join(", ") : "nothing pressing";
+  const runnerUp = decision.runnerUp ? `; next best: ${decision.runnerUp.label}` : "";
+  return `${why}${runnerUp}`;
+}
+
+/** Formats simulated time (milliseconds since day 1, 00:00) as "day 1 07:05". */
+export function formatSimTime(ms: number): string {
+  const totalMinutes = Math.floor(ms / 60_000);
+  const day = Math.floor(totalMinutes / 1440) + 1;
+  const hours = Math.floor((totalMinutes % 1440) / 60);
+  const minutes = totalMinutes % 60;
+  const pad = (n: number) => n.toString().padStart(2, "0");
+  return `day ${day.toString()} ${pad(hours)}:${pad(minutes)}`;
+}
+
+export interface ActivitySummary {
+  readonly label: string;
+  readonly count: number;
+  readonly seconds: number;
+}
+
+/** Total time spent on each action, from the `finished` events. Most time first. */
+export function summarizeActivities(events: readonly BrainEvent[]): ActivitySummary[] {
+  // Map ≈ Dictionary<TKey, TValue>; keeps insertion order.
+  const totals = new Map<string, { count: number; seconds: number }>();
+  for (const event of events) {
+    if (event.type !== "finished") continue;
+    const total = totals.get(event.label) ?? { count: 0, seconds: 0 };
+    totals.set(event.label, {
+      count: total.count + 1,
+      seconds: total.seconds + event.durationSeconds,
+    });
+  }
+  return [...totals]
+    .map(([label, total]) => ({ label, ...total }))
+    .sort((a, b) => b.seconds - a.seconds);
+}

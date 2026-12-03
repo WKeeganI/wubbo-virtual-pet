@@ -1,0 +1,59 @@
+import { needsFrom, type Needs } from "./needs.ts";
+import { createPersonality, type Personality } from "./personality.ts";
+import type { Decision } from "./scoring.ts";
+import type { Vec2 } from "./vec.ts";
+import type { ActionDef } from "./world.ts";
+
+/** An action the pet has committed to, and where it's doing it. */
+export interface Commitment {
+  /** A copy of the action, so a change to the world can't break an action in progress. */
+  readonly action: ActionDef;
+  /** The object it's using, or null for a free action. */
+  readonly objectId: string | null;
+  readonly target: Vec2;
+}
+
+/**
+ * What the pet is doing right now: Idle → Moving → Performing → Idle.
+ * A "discriminated union": `kind` says which shape it is, and TypeScript narrows the type
+ * in `switch (activity.kind)`, like pattern matching on a C# record hierarchy.
+ */
+export type Activity =
+  | { readonly kind: "idle" }
+  | { readonly kind: "moving"; readonly commitment: Commitment }
+  | {
+      readonly kind: "performing";
+      readonly commitment: Commitment;
+      readonly remainingSeconds: number;
+    };
+
+/** Everything about one pet. Plain data, so it can be saved, sent and compared. */
+export interface PetState {
+  readonly name: string;
+  readonly personality: Personality;
+  readonly needs: Needs;
+  readonly position: Vec2;
+  readonly activity: Activity;
+  /** The most recent decision, with its full score breakdown. */
+  readonly lastDecision: Decision | null;
+}
+
+export interface CreatePetOptions {
+  readonly name: string;
+  readonly personality?: Partial<Personality>;
+  readonly needs?: Partial<Needs>;
+  readonly position?: Vec2;
+}
+
+const STARTING_NEED = 80;
+
+export function createPet(options: CreatePetOptions): PetState {
+  return {
+    name: options.name,
+    personality: createPersonality(options.personality),
+    needs: needsFrom((need) => options.needs?.[need] ?? STARTING_NEED),
+    position: options.position ?? { x: 0, z: 0 },
+    activity: { kind: "idle" },
+    lastDecision: null,
+  };
+}

@@ -1,0 +1,52 @@
+import { describe, expect, it } from "vitest";
+import {
+  describeActivity,
+  explainDecision,
+  formatSimTime,
+  summarizeActivities,
+} from "./describe.ts";
+import type { BrainEvent } from "./events.ts";
+import { createPet } from "./pet.ts";
+import { createRng } from "./rng.ts";
+import { decide } from "./scoring.ts";
+import { createStarterWorld } from "./starter-world.ts";
+import { DEFAULT_TUNING } from "./tuning.ts";
+
+describe("describing the pet", () => {
+  it("uses the pet's own name", () => {
+    expect(describeActivity(createPet({ name: "Pebble" }))).toBe("Pebble is deciding what to do");
+  });
+
+  it("explains a decision by the needs behind it and the next best option", () => {
+    const pet = createPet({ name: "Pebble", needs: { hunger: 15 } });
+    const { decision } = decide(pet, createStarterWorld(), DEFAULT_TUNING, createRng(1), 0);
+    const explanation = explainDecision(decision);
+    expect(explanation).toMatch(/^hunger was 15/);
+    expect(explanation).toContain("next best:");
+  });
+
+  it("formats simulated time as day and clock", () => {
+    expect(formatSimTime(7 * 3600 * 1000)).toBe("day 1 07:00");
+    expect(formatSimTime((24 + 1) * 3600 * 1000 + 5 * 60 * 1000)).toBe("day 2 01:05");
+  });
+
+  it("totals the time spent on each action, most first", () => {
+    const finished = (label: string, durationSeconds: number): BrainEvent => ({
+      type: "finished",
+      atMs: 0,
+      actionId: label,
+      label,
+      objectId: null,
+      durationSeconds,
+    });
+    const summary = summarizeActivities([
+      finished("eating", 300),
+      finished("sleeping", 7200),
+      finished("eating", 300),
+    ]);
+    expect(summary).toEqual([
+      { label: "sleeping", count: 1, seconds: 7200 },
+      { label: "eating", count: 2, seconds: 600 },
+    ]);
+  });
+});
