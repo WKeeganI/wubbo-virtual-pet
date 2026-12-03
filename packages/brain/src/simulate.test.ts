@@ -83,6 +83,20 @@ describe("a simulated day", () => {
   });
 });
 
+describe("hiding in the long grass", () => {
+  it.each(SEEDS)("a playful pet hides in the long grass most days (seed %i)", (seed) => {
+    const { events } = runDay(seed, { playful: 1 });
+    expect(secondsOf(events, ["hide"])).toBeGreaterThan(0);
+  });
+
+  it("a playful pet spends longer hiding than a lazy one, and still plays with the ball", () => {
+    const total = (personality: Partial<Personality>, ids: string[]) =>
+      SEEDS.reduce((sum, seed) => sum + secondsOf(runDay(seed, personality).events, ids), 0);
+    expect(total({ playful: 1 }, ["hide"])).toBeGreaterThan(total({ lazy: 1 }, ["hide"]) * 3);
+    expect(total({ playful: 1 }, ["play"])).toBeGreaterThan(0);
+  });
+});
+
 describe("a simulated week", () => {
   const WEEK = 7 * DAY;
 

@@ -26,6 +26,7 @@ import { createPetMesh } from "./pet-mesh.ts";
 import { placePet } from "./placement.ts";
 import { buildingsOf } from "./buildings.ts";
 import { createScenery } from "./scenery.ts";
+import { createTallGrass } from "./tall-grass.ts";
 import { createSky } from "./sky.ts";
 
 /** Watching from above (following the pet), or walking around in first person. */
@@ -113,6 +114,8 @@ export async function createGardenScene(
   scene.add(createIsland(world));
   const scenery = createScenery(world);
   scene.add(scenery.group);
+  const grass = createTallGrass(world);
+  scene.add(grass.mesh);
   const buildings = buildingsOf(world);
   const objectMeshes = new Map<string, THREE.Group>();
   for (const object of world.objects) {
@@ -316,6 +319,12 @@ export async function createGardenScene(
       petSpot = placement.position;
       pet.group.rotation.y = yaw;
       pet.animate(state, elapsed, dt);
+      grass.update(
+        placement.position,
+        activity.kind === "moving",
+        activity.kind === "performing" && activity.commitment.action.id === "hide",
+        view === "walk" ? { x: player.x, z: player.z } : null,
+      );
 
       // A marker floats over the building the pet's in, and from above the roof lifts away
       // so you can see it curled up inside.

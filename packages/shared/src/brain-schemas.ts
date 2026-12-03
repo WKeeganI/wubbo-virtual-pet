@@ -12,6 +12,7 @@ import {
   type Memory,
   type Moment,
   type Needs,
+  type Meadow,
   type Obstacle,
   type PetState,
   type Personality,
@@ -78,7 +79,7 @@ export const actionDefSchema: z.ZodType<ActionDef> = z.strictObject(actionShape)
 
 const freeActionDefSchema: z.ZodType<FreeActionDef> = z.strictObject({
   ...actionShape,
-  where: z.enum(["here", "anywhere"]),
+  where: z.enum(["here", "anywhere", "long grass"]),
 });
 
 const worldObjectSchema: z.ZodType<WorldObject> = z.strictObject({
@@ -108,12 +109,19 @@ const obstacleSchema: z.ZodType<Obstacle> = z.discriminatedUnion("shape", [
   }),
 ]);
 
+const meadowSchema: z.ZodType<Meadow> = z.strictObject({
+  x: z.number(),
+  z: z.number(),
+  radius: z.number().positive(),
+});
+
 export const worldSchema: z.ZodType<World> = z.strictObject({
   version: z.number().default(1), // added with the bigger garden; older saves are version 1
   halfSize: z.number(),
   objects: z.array(worldObjectSchema),
   freeActions: z.array(freeActionDefSchema),
   obstacles: z.array(obstacleSchema).default([]), // added with the bigger garden
+  meadows: z.array(meadowSchema).default([]), // added with the long grass
 });
 
 const commitmentSchema: z.ZodType<Commitment> = z.strictObject({

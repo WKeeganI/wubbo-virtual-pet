@@ -91,6 +91,11 @@ export function createPetMesh(): PetMesh {
           lean: Math.sin(t * 3) * 0.15,
           eyesOpen: 0.3,
         };
+      case "hide": {
+        // Crouched low in the grass, peeking up for a moment every few seconds.
+        const peek = Math.max(0, Math.sin(t * 0.9) * 4 - 3);
+        return { hop: peek * 0.3, squash: 0.62 + peek * 0.2, lean: -0.1 * peek, eyesOpen: 1 };
+      }
       case "chat": {
         const phase = Math.max(0, Math.sin(t * 4));
         return { hop: phase * 0.12, squash: 1, lean: -0.35, eyesOpen: 1 };

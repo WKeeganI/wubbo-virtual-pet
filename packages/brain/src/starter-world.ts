@@ -1,12 +1,12 @@
 import { createRng, randomBetween, type Rng } from "./rng.ts";
 import type { Vec2 } from "./vec.ts";
-import { islandRadius, type Obstacle, type World, type WorldObject } from "./world.ts";
+import { islandRadius, type Meadow, type Obstacle, type World, type WorldObject } from "./world.ts";
 
 const MINUTE = 60;
 const HOUR = 60 * MINUTE;
 
 /** Bump this whenever the layout changes: saved pets in an older layout move to the new one. */
-export const STARTER_WORLD_VERSION = 2;
+export const STARTER_WORLD_VERSION = 3;
 
 /** The pet's square: 48 m across. */
 const HALF_SIZE = 24;
@@ -280,20 +280,55 @@ function layOutGarden(): Obstacle[] {
   return placed;
 }
 
+/** The long grass has its own seed, so adding it didn't move a single tree. */
+const MEADOW_SEED = 20261204;
+const MEADOWS = 5;
+
+/**
+ * Patches of long grass for the pet to hide in: in the open between the groves, clear of the
+ * things the pet uses (so they stay easy to see) and of each other. A tree or bush in one is
+ * fine; a patch that's mostly trees isn't.
+ */
+function layOutMeadows(placed: readonly Obstacle[]): Meadow[] {
+  const rng = createRng(MEADOW_SEED);
+  const meadows: Meadow[] = [];
+  for (let attempt = 0; attempt < 400 && meadows.length < MEADOWS; attempt++) {
+    const radius = randomBetween(rng, 3.5, 5.5);
+    const reach = HALF_SIZE - radius - 1;
+    const p = { x: randomBetween(rng, -reach, reach), z: randomBetween(rng, -reach, reach) };
+    const crowded =
+      placed.filter((o) => o.shape === "circle" && Math.hypot(p.x - o.x, p.z - o.z) < radius)
+        .length > 2;
+    if (
+      crowded ||
+      inClearing(p, radius * 0.8) ||
+      nearBuilding(p, radius + 1) ||
+      meadows.some((m) => Math.hypot(p.x - m.x, p.z - m.z) < m.radius + radius + 2)
+    ) {
+      continue;
+    }
+    meadows.push({ x: p.x, z: p.z, radius });
+  }
+  return meadows;
+}
+
 /** Computed once: the layout never changes. */
 let obstacles: readonly Obstacle[] | null = null;
+let meadows: readonly Meadow[] | null = null;
 
 /**
  * A natural garden with the basics: a house to sleep in, food, a ball, a pond, a tree full of
- * birds and a shed to potter about in, among groves, bushes and rocks.
+ * birds and a shed to potter about in, among groves, bushes, rocks and long grass to hide in.
  */
 export function createStarterWorld(): World {
   obstacles ??= layOutGarden();
+  meadows ??= layOutMeadows(obstacles);
   return {
     version: STARTER_WORLD_VERSION,
     halfSize: HALF_SIZE,
     objects: OBJECTS,
     obstacles,
+    meadows,
     freeActions: [
       {
         id: "wander",
@@ -313,6 +348,17 @@ export function createStarterWorld(): World {
         // Halves tiredness while sitting (decay is 4/h) but restores nothing; fun still drains.
         effects: { energy: 0.2 },
         tags: ["rest"],
+      },
+      {
+        id: "hide",
+        label: "hiding in the long grass",
+        where: "long grass",
+        durationSeconds: 20 * MINUTE,
+        // A game of hide and seek. Like wandering, it's a pastime: it restores nothing, so the
+        // pet hides when it feels like it (playful pets most), not to fix a need, and its fun
+        // still runs down so the ball gets played too. Grass seeds get in its fur.
+        effects: { hygiene: -3 },
+        tags: ["play", "explore"],
       },
     ],
   };

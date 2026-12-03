@@ -7,6 +7,7 @@ import { personalityMultiplier, traitAffinity } from "./personality.ts";
 import { randomBetween, type Rng } from "./rng.ts";
 import type { Tuning } from "./tuning.ts";
 import { isWalkable, lineIsClear, routeTo, travelDistance } from "./paths.ts";
+import type { Vec2 } from "./vec.ts";
 import { actionKey, type ActionDef, type World } from "./world.ts";
 
 /** How much one need contributes to an action's appeal. */
@@ -70,12 +71,15 @@ export interface Decision {
   readonly decidedAtMs: number;
 }
 
-/** Tries for a random spot to wander to before giving up on wandering this time. */
-const WANDER_TRIES = 8;
+/** Tries for a random spot to wander to (or hide in) before giving up on it this time. */
+const SPOT_TRIES = 8;
+/** How far from the middle of a patch of long grass the pet hides, as a share of its radius. */
+const HIDING_DEPTH = 0.45;
 
 /**
  * Every action the pet could start now, and where. Objects it can't get to are left out.
- * "Anywhere" actions get a random spot it can see and walk straight to.
+ * "Anywhere" actions get a random spot it can see and walk straight to; "long grass" ones a
+ * spot deep in a patch of long grass.
  */
 export function listOptions(state: PetState, world: World, rng: Rng): Commitment[] {
   const options: Commitment[] = [];
@@ -92,19 +96,58 @@ export function listOptions(state: PetState, world: World, rng: Rng): Commitment
       options.push({ action, objectId: null, target: state.position, path: [] });
       continue;
     }
-    const reach = world.halfSize - 1;
-    for (let attempt = 0; attempt < WANDER_TRIES; attempt++) {
-      const spot = {
-        x: randomBetween(rng, -reach, reach),
-        z: randomBetween(rng, -reach, reach),
-      };
-      if (isWalkable(world, spot) && lineIsClear(world, state.position, spot)) {
-        options.push({ action, objectId: null, target: spot, path: [] });
-        break;
-      }
-    }
+    const spot =
+      where === "anywhere" ? wanderSpot(state, world, rng) : hidingSpot(state, world, rng);
+    if (spot) options.push({ action, objectId: null, target: spot, path: [] });
   }
   return options;
+}
+
+/** A random spot the pet can see and walk straight to, or null if none turned up. */
+function wanderSpot(state: PetState, world: World, rng: Rng): Vec2 | null {
+  const reach = world.halfSize - 1;
+  for (let attempt = 0; attempt < SPOT_TRIES; attempt++) {
+    const spot = { x: randomBetween(rng, -reach, reach), z: randomBetween(rng, -reach, reach) };
+    if (isWalkable(world, spot) && lineIsClear(world, state.position, spot)) return spot;
+  }
+  return null;
+}
+
+/**
+ * A spot in a patch of long grass that the pet can get to (around things if need be), or null
+ * if the world has none.
+ */
+function hidingSpot(state: PetState, world: World, rng: Rng): Vec2 | null {
+  const spots = hidingSpots(world).filter((spot) =>
+    Number.isFinite(travelDistance(world, state.position, spot)),
+  );
+  return spots[Math.floor(rng.next() * spots.length)] ?? null;
+}
+
+/** Hiding spots per patch of long grass. */
+const SPOTS_PER_MEADOW = 3;
+const hidingSpotsCache = new WeakMap<World["meadows"], Vec2[]>();
+
+/**
+ * A few fixed spots deep in each patch of long grass, where the pet can stand. Fixed rather
+ * than random so each one's distance map (paths.ts) is worked out once and reused: a random
+ * spot would need a fresh one at every decision.
+ */
+export function hidingSpots(world: World): Vec2[] {
+  const cached = hidingSpotsCache.get(world.meadows);
+  if (cached) return cached;
+  const spots: Vec2[] = [];
+  world.meadows.forEach((meadow, m) => {
+    for (let i = 0; i < SPOTS_PER_MEADOW; i++) {
+      // Spread round the middle, at a different angle in each patch.
+      const angle = m * 1.3 + (i * Math.PI * 2) / SPOTS_PER_MEADOW;
+      const reach = meadow.radius * HIDING_DEPTH;
+      const spot = { x: meadow.x + Math.cos(angle) * reach, z: meadow.z + Math.sin(angle) * reach };
+      if (isWalkable(world, spot)) spots.push(spot);
+    }
+  });
+  hidingSpotsCache.set(world.meadows, spots);
+  return spots;
 }
 
 /**
@@ -172,7 +215,7 @@ export function scoreOption(
     opportunity += (drained / NEED_MAX) * urgency(felt[need]);
   }
 
-  // Only going to an object costs effort: wandering about is its own reward.
+  // Only going to an object costs effort: wandering about (or off to hide) is its own reward.
   const effort = commitment.objectId === null ? 0 : tuning.effort;
   const benefit = helps.reduce((sum, help) => sum + help.utility, 0);
   const personality = personalityMultiplier(state.personality, action.tags);

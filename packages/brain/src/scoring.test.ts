@@ -155,6 +155,23 @@ describe("enjoyment and boredom", () => {
     expect(choose({ curious: 1 })).toBe("wander");
   });
 
+  it("a playful pet enjoys hiding in the long grass; a lazy one doesn't", () => {
+    expect(option(petWith({ playful: 1 }), "hide").breakdown.enjoyment).toBeGreaterThan(0);
+    expect(option(petWith({ lazy: 1 }), "hide").breakdown.enjoyment).toBeLessThan(0);
+  });
+
+  it("the pet goes off to hide deep in a patch of long grass", () => {
+    const { target } = option(petWith({ playful: 1 }), "hide").commitment;
+    const meadow = world.meadows.find((m) => Math.hypot(target.x - m.x, target.z - m.z) < m.radius);
+    expect(meadow).toBeDefined();
+  });
+
+  it("with no long grass in the world, hiding isn't an option", () => {
+    const bare = { ...world, meadows: [] };
+    const options = rankOptions(petWith({ playful: 1 }), bare, noJitter, createRng(1), NOON);
+    expect(options.map((o) => o.commitment.action.id)).not.toContain("hide");
+  });
+
   it("a pet that has sat for an hour is bored of sitting and does something else", () => {
     const sat = Array.from({ length: 12 }, (_, i) => ({
       key: "sit",

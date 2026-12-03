@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { isWalkable, lineIsClear, routeTo, travelDistance } from "./paths.ts";
+import { hidingSpots } from "./scoring.ts";
 import { createStarterWorld } from "./starter-world.ts";
 import { distance } from "./vec.ts";
 import type { Obstacle, World } from "./world.ts";
 
 /** An empty 20 m square with whatever obstacles a test needs. */
 function worldWith(obstacles: Obstacle[]): World {
-  return { version: 1, halfSize: 10, objects: [], freeActions: [], obstacles };
+  return { version: 1, halfSize: 10, objects: [], freeActions: [], obstacles, meadows: [] };
 }
 
 const wall: Obstacle = {
@@ -88,6 +89,27 @@ describe("the starter garden", () => {
   it("has groves, bushes, rocks, a house and a shed", () => {
     const kinds = new Set(world.obstacles.map((o) => o.kind));
     for (const kind of ["tree", "bush", "rock", "house", "shed"]) expect(kinds).toContain(kind);
+  });
+
+  it("has patches of long grass, clear of everything the pet uses so it stays easy to see", () => {
+    expect(world.meadows.length).toBeGreaterThanOrEqual(4);
+    for (const meadow of world.meadows) {
+      for (const object of world.objects) {
+        expect(
+          Math.hypot(object.position.x - meadow.x, object.position.z - meadow.z),
+        ).toBeGreaterThan(meadow.radius);
+      }
+    }
+  });
+
+  it("every hiding spot in the long grass can be reached from everything the pet uses", () => {
+    const spots = hidingSpots(world);
+    expect(spots.length).toBeGreaterThanOrEqual(world.meadows.length);
+    for (const spot of spots) {
+      for (const object of world.objects) {
+        expect(travelDistance(world, object.position, spot)).toBeLessThan(Infinity);
+      }
+    }
   });
 
   it("everything the pet uses can be stood at, and reached from everything else", () => {

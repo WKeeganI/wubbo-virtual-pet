@@ -31,9 +31,22 @@ export interface WorldObject {
   readonly actions: readonly ActionDef[];
 }
 
-/** An action that doesn't need an object: done on the spot, or at a random spot. */
+/**
+ * An action that doesn't need an object: done on the spot (`here`), at a random spot the pet
+ * can walk straight to (`anywhere`), or somewhere in a patch of long grass (`long grass`).
+ */
 export interface FreeActionDef extends ActionDef {
-  readonly where: "here" | "anywhere";
+  readonly where: "here" | "anywhere" | "long grass";
+}
+
+/**
+ * A patch of long grass, roughly round. It isn't solid: the pet and visitors walk through it,
+ * and the pet can hide in it.
+ */
+export interface Meadow {
+  readonly x: number;
+  readonly z: number;
+  readonly radius: number;
 }
 
 /**
@@ -74,6 +87,8 @@ export interface World {
   readonly freeActions: readonly FreeActionDef[];
   /** Everything solid, inside the pet's square and out (the forest beyond its edge). */
   readonly obstacles: readonly Obstacle[];
+  /** Patches of long grass inside the pet's square. */
+  readonly meadows: readonly Meadow[];
 }
 
 /**

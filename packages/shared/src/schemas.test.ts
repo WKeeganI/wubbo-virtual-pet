@@ -54,6 +54,12 @@ describe("brain schemas", () => {
     expect(worldSchema.parse(viaJson(world))).toEqual(world);
   });
 
+  it("load a world saved before the long grass, with no patches of it", () => {
+    const { meadows, ...older } = createStarterWorld();
+    expect(meadows.length).toBeGreaterThan(0);
+    expect(worldSchema.parse(viaJson(older)).meadows).toEqual([]);
+  });
+
   it("load a pet saved before M4, filling in the fields it didn't have yet", () => {
     const current = createPet({ name: "Pebble" });
     const decided = tick(current, {
