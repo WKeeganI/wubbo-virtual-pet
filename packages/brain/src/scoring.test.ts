@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import type { RecentAction } from "./boredom.ts";
+import { explainDecision } from "./describe.ts";
 import type { Needs } from "./needs.ts";
-import { createPet } from "./pet.ts";
+import { createPet, type PetState } from "./pet.ts";
 import type { Personality } from "./personality.ts";
 import { createRng } from "./rng.ts";
 import { decide, rankOptions } from "./scoring.ts";
@@ -23,7 +25,7 @@ function choiceFor(needs: Partial<Needs>, personality: Partial<Personality> = {}
 
 function scoreOf(actionId: string, needs: Partial<Needs>, personality: Partial<Personality> = {}) {
   const pet = createPet({ name: "Testy", needs, personality });
-  const option = rankOptions(pet, world, noJitter, createRng(1)).find(
+  const option = rankOptions(pet, world, noJitter, createRng(1), 0).find(
     (o) => o.commitment.action.id === actionId,
   );
   if (!option) throw new Error(`no option ${actionId}`);
@@ -117,5 +119,66 @@ describe("explaining a decision", () => {
     for (let seed = 0; seed < 50; seed++) {
       expect(decide(pet, world, DEFAULT_TUNING, createRng(seed), 0).decision.actionId).toBe("eat");
     }
+  });
+});
+
+describe("enjoyment and boredom", () => {
+  const content = { hunger: 80, energy: 80, fun: 80, social: 80, hygiene: 80 };
+  const HOUR = 3600;
+
+  function petWith(personality: Partial<Personality>, recent: RecentAction[] = []): PetState {
+    return { ...createPet({ name: "Testy", needs: content, personality }), recent };
+  }
+
+  function option(pet: PetState, actionId: string, nowMs = 0) {
+    const found = rankOptions(pet, world, noJitter, createRng(1), nowMs).find(
+      (o) => o.commitment.action.id === actionId,
+    );
+    if (!found) throw new Error(`no option ${actionId}`);
+    return found;
+  }
+
+  it("a playful pet enjoys the ball for its own sake; an average pet doesn't", () => {
+    expect(option(petWith({ playful: 1 }), "play").breakdown.enjoyment).toBeCloseTo(
+      DEFAULT_TUNING.enjoyment,
+    );
+    expect(option(petWith({}), "play").breakdown.enjoyment).toBe(0);
+  });
+
+  it("with nothing pressing, each personality heads for its own favourite kind of thing", () => {
+    const choose = (personality: Partial<Personality>) =>
+      decide(petWith(personality), world, noJitter, createRng(1), 0).decision.actionId;
+    expect(choose({ sociable: 1 })).toBe("chat");
+    expect(choose({ tidy: 1 })).toBe("bathe");
+    expect(choose({ curious: 1 })).toBe("wander");
+  });
+
+  it("a pet that has sat for an hour is bored of sitting and does something else", () => {
+    const sat = Array.from({ length: 12 }, (_, i) => ({
+      key: "sit",
+      atMs: i * 300_000,
+      seconds: 300,
+    }));
+    const { decision } = decide(petWith({}, sat), world, noJitter, createRng(1), HOUR * 1000);
+    expect(decision.actionId).not.toBe("sit");
+    expect(decision.boredOf).toBe("sitting and watching the world");
+    expect(explainDecision(decision)).toContain("bored of sitting and watching the world");
+  });
+
+  it("a starving pet eats, even if it loves playing and is bored of eating", () => {
+    const pet: PetState = {
+      ...createPet({
+        name: "Testy",
+        needs: { ...content, hunger: 10 },
+        personality: { playful: 1 },
+      }),
+      recent: [{ key: "bowl.eat", atMs: 0, seconds: 2 * HOUR }],
+    };
+    expect(decide(pet, world, noJitter, createRng(1), 0).decision.actionId).toBe("eat");
+  });
+
+  it("the why says when the pet just enjoys what it's doing", () => {
+    const { decision } = decide(petWith({ sociable: 1 }), world, noJitter, createRng(1), 0);
+    expect(explainDecision(decision)).toContain("enjoys it");
   });
 });

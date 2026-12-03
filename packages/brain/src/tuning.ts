@@ -7,8 +7,8 @@ export interface Tuning {
   /** Walking speed in metres per second. */
   readonly walkSpeed: number;
   /**
-   * The cost of getting up and going to do something. It stops the pet topping up needs
-   * that are nearly full. Doing something on the spot (like sitting) is free.
+   * The cost of getting up and going to an object to use it. It stops the pet topping up
+   * needs that are nearly full. Free actions (sitting, wandering) don't pay it.
    */
   readonly effort: number;
   /** The largest random bonus added to a score, so near-ties don't always go the same way. */
@@ -17,6 +17,19 @@ export interface Tuning {
   readonly lowNeed: number;
   /** Safety limit on state changes within one tick. */
   readonly maxStepsPerTick: number;
+  /**
+   * The most that enjoying an action can add to its score (personality and likes together).
+   * Kept well below what a low need is worth, so fun never beats a real need.
+   */
+  readonly enjoyment: number;
+  /** How much an hour spent on an action lately takes off its score. */
+  readonly boredomPerHour: number;
+  /** Time spent on something counts half as much after this long. */
+  readonly boredomHalfLifeSeconds: number;
+  /** Choices older than this are forgotten. */
+  readonly boredomWindowSeconds: number;
+  /** Boredom above this gets a mention in the "why" ("bored of sitting"). */
+  readonly boredomMention: number;
 }
 
 export const DEFAULT_TUNING: Tuning = {
@@ -26,4 +39,9 @@ export const DEFAULT_TUNING: Tuning = {
   jitter: 0.005,
   lowNeed: 20,
   maxStepsPerTick: 100,
+  enjoyment: 0.04,
+  boredomPerHour: 0.04,
+  boredomHalfLifeSeconds: 1800,
+  boredomWindowSeconds: 4 * 3600,
+  boredomMention: 0.015,
 };

@@ -42,3 +42,11 @@ export interface World {
   readonly objects: readonly WorldObject[];
   readonly freeActions: readonly FreeActionDef[];
 }
+
+/**
+ * A name for "this action at this object" that's unique in the world, e.g. `"ball.play"`, or
+ * just `"wander"` for a free action. Used to remember what the pet has done and liked.
+ */
+export function actionKey(objectId: string | null, actionId: string): string {
+  return objectId === null ? actionId : `${objectId}.${actionId}`;
+}

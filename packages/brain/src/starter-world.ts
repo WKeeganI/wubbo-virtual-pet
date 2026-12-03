@@ -31,14 +31,19 @@ export function createStarterWorld(): World {
             id: "nap",
             label: "napping in the bed",
             durationSeconds: 45 * MINUTE,
-            effects: { energy: 15 },
+            // Only a little more than energy drains in that time: a nap slows the slide
+            // towards bedtime but doesn't replace a proper sleep.
+            effects: { energy: 8 },
             tags: ["rest"],
           },
           {
             id: "sleep",
             label: "sleeping in the bed",
-            durationSeconds: 4 * HOUR,
-            effects: { energy: 70 },
+            // A proper sleep restores energy much faster than napping (about 18 an hour
+            // against 11), so a tired pet goes to bed rather than napping all day. Energy
+            // still drains while asleep, so the net gain is about 80.
+            durationSeconds: 6 * HOUR,
+            effects: { energy: 110 },
             tags: ["rest"],
           },
         ],
@@ -66,7 +71,7 @@ export function createStarterWorld(): World {
             id: "bathe",
             label: "splashing in the pond",
             durationSeconds: 10 * MINUTE,
-            effects: { hygiene: 45, fun: 5, energy: -2 },
+            effects: { hygiene: 45, fun: 5, energy: -1 },
             tags: ["clean"],
           },
         ],
@@ -92,7 +97,8 @@ export function createStarterWorld(): World {
         label: "wandering around",
         where: "anywhere",
         durationSeconds: 10 * MINUTE,
-        effects: { fun: 10, energy: -2 },
+        // Light exercise: a gentle walk costs a little energy but wears a pet out slowly.
+        effects: { fun: 3, energy: -0.5 },
         tags: ["explore"],
       },
       {

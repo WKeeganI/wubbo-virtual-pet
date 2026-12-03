@@ -55,9 +55,12 @@ describe("the browser simulation", () => {
   it("logs a decision only when the pet switches to something different", () => {
     const sim = newSim({ hunger: 95, energy: 95, fun: 95, social: 95, hygiene: 95 });
     sim.setSpeed(60);
-    sim.advance(30); // 30 minutes of contented sitting
-    const sittingLines = sim.log.filter((line) => line.text.includes("sitting"));
-    expect(sittingLines.length).toBeLessThanOrEqual(1);
+    sim.advance(60); // an hour of contented pottering about
+    const starts = sim.log
+      .filter((line) => line.text.startsWith("Pebble starts"))
+      .map((line) => line.text.split(" (")[0]);
+    expect(starts.length).toBeGreaterThan(0);
+    for (let i = 1; i < starts.length; i++) expect(starts[i]).not.toBe(starts[i - 1]);
   });
 
   it("keeps only the most recent log lines", () => {

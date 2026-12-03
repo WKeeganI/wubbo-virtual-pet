@@ -28,6 +28,10 @@ import { z } from "zod";
  *
  * A Zod schema is roughly a C# DTO and its validator in one: `schema.parse(json)` returns a
  * typed value or throws.
+ *
+ * Saved pets outlive brain changes. A field added to the brain gets a `.default(...)` here,
+ * so a pet saved before it existed still loads, with the field filled in. (Defaults only
+ * apply to missing keys; unknown keys are still rejected.)
  */
 
 const needNameSchema = z.enum(NEED_NAMES);
@@ -121,6 +125,8 @@ const decisionSchema: z.ZodType<Decision> = z.strictObject({
     sideEffects: z.number(),
     opportunity: z.number(),
     effort: z.number(),
+    enjoyment: z.number().default(0), // added in M4
+    boredom: z.number().default(0), // added in M4
     jitter: z.number(),
     travelSeconds: z.number(),
   }),
@@ -132,6 +138,7 @@ const decisionSchema: z.ZodType<Decision> = z.strictObject({
       score: z.number(),
     })
     .nullable(),
+  boredOf: z.string().nullable().default(null), // added in M4
   decidedAtMs: z.number(),
 });
 
@@ -142,4 +149,7 @@ export const petStateSchema: z.ZodType<PetState> = z.strictObject({
   position: vec2Schema,
   activity: activitySchema,
   lastDecision: decisionSchema.nullable(),
+  recent: z
+    .array(z.strictObject({ key: z.string(), atMs: z.number(), seconds: z.number() }))
+    .default([]), // added in M4
 });

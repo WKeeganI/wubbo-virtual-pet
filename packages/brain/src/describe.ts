@@ -16,12 +16,17 @@ export function describeActivity(state: PetState): string {
   }
 }
 
-/** Why a decision was made, in plain words: "hunger was 31, fun was 44". */
+/** Enjoyment above this is worth a mention ("enjoys it"). */
+const ENJOYMENT_MENTION = 0.015;
+
+/** Why a decision was made, in plain words: "hunger was 31, enjoys it; bored of sitting". */
 export function explainDecision(decision: Decision): string {
   const reasons = decision.breakdown.helps
     .filter((help) => help.utility > 0.005)
     .slice(0, 2)
     .map((help) => `${help.need} was ${Math.round(help.value).toString()}`);
+  if (decision.breakdown.enjoyment > ENJOYMENT_MENTION) reasons.push("enjoys it");
+  if (decision.boredOf) reasons.push(`bored of ${decision.boredOf}`);
   const why = reasons.length > 0 ? reasons.join(", ") : "nothing pressing";
   const runnerUp = decision.runnerUp ? `; next best: ${decision.runnerUp.label}` : "";
   return `${why}${runnerUp}`;

@@ -1,3 +1,4 @@
+import type { RecentAction } from "./boredom.ts";
 import { needsFrom, type Needs } from "./needs.ts";
 import { createPersonality, type Personality } from "./personality.ts";
 import type { Decision } from "./scoring.ts";
@@ -36,6 +37,8 @@ export interface PetState {
   readonly activity: Activity;
   /** The most recent decision, with its full score breakdown. */
   readonly lastDecision: Decision | null;
+  /** What it chose lately, oldest first: the source of boredom. */
+  readonly recent: readonly RecentAction[];
 }
 
 export interface CreatePetOptions {
@@ -55,5 +58,6 @@ export function createPet(options: CreatePetOptions): PetState {
     position: options.position ?? { x: 0, z: 0 },
     activity: { kind: "idle" },
     lastDecision: null,
+    recent: [],
   };
 }

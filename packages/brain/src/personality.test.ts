@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { AVERAGE_PERSONALITY, createPersonality, personalityMultiplier } from "./personality.ts";
+import {
+  AVERAGE_PERSONALITY,
+  createPersonality,
+  personalityMultiplier,
+  traitAffinity,
+} from "./personality.ts";
 
 describe("personality", () => {
   it("an average personality doesn't change how appealing anything is", () => {
@@ -21,5 +26,17 @@ describe("personality", () => {
 
   it("traits you don't mention are average", () => {
     expect(createPersonality({ playful: 0.5 })).toEqual({ ...AVERAGE_PERSONALITY, playful: 0.5 });
+  });
+
+  it("affinity: a lazy pet enjoys resting and dislikes exploring, from -1 to 1", () => {
+    const lazy = createPersonality({ lazy: 1 });
+    expect(traitAffinity(lazy, ["rest"])).toBe(1);
+    expect(traitAffinity(lazy, ["explore"])).toBe(-0.5);
+    expect(traitAffinity(AVERAGE_PERSONALITY, ["play"])).toBe(0);
+  });
+
+  it("affinity stays within -1 and 1 however strongly traits pile up", () => {
+    const keen = createPersonality({ playful: 1, lazy: -1 });
+    expect(traitAffinity(keen, ["play"])).toBe(1);
   });
 });

@@ -50,14 +50,26 @@ describe("a simulated day", () => {
     }
   });
 
-  it("a lazy pet spends more of its day in bed than an average one", () => {
-    const inBed = ["sleep", "nap"];
+  it("a lazy pet spends more of its day resting and less on the move than an average one", () => {
+    const resting = ["sleep", "nap", "sit"];
+    const onTheMove = ["wander", "play"];
     for (const seed of SEEDS) {
-      const average = secondsOf(runDay(seed).events, inBed);
-      const lazy = secondsOf(runDay(seed, { lazy: 1 }).events, inBed);
-      expect(lazy).toBeGreaterThan(average);
+      const average = runDay(seed).events;
+      const lazy = runDay(seed, { lazy: 1 }).events;
+      expect(secondsOf(lazy, resting)).toBeGreaterThan(secondsOf(average, resting));
+      expect(secondsOf(lazy, onTheMove)).toBeLessThan(secondsOf(average, onTheMove));
     }
   });
+
+  it.each(SEEDS)(
+    "two pets with the same seed but opposite personalities spend their days differently (seed %i)",
+    (seed) => {
+      const sociable = runDay(seed, { sociable: 1, curious: -1 }).events;
+      const curious = runDay(seed, { curious: 1, sociable: -1 }).events;
+      expect(secondsOf(sociable, ["chat"])).toBeGreaterThan(2 * secondsOf(curious, ["chat"]));
+      expect(secondsOf(curious, ["wander"])).toBeGreaterThan(2 * secondsOf(sociable, ["wander"]));
+    },
+  );
 
   it("records a snapshot of the needs every hour", () => {
     expect(runDay(1).snapshots).toHaveLength(25);

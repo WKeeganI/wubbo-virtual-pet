@@ -1,10 +1,11 @@
+import { boredomFor } from "./boredom.ts";
 import { NEED_MAX, NEED_NAMES, urgency, type NeedName } from "./needs.ts";
 import type { Commitment, PetState } from "./pet.ts";
-import { personalityMultiplier } from "./personality.ts";
+import { personalityMultiplier, traitAffinity } from "./personality.ts";
 import { randomBetween, type Rng } from "./rng.ts";
 import type { Tuning } from "./tuning.ts";
 import { distance } from "./vec.ts";
-import type { World } from "./world.ts";
+import { actionKey, type World } from "./world.ts";
 
 /** How much one need contributes to an action's appeal. */
 export interface NeedContribution {
@@ -30,8 +31,12 @@ export interface ScoreBreakdown {
   readonly sideEffects: number;
   /** Cost of every need decaying while walking there and doing it. */
   readonly opportunity: number;
-  /** Cost of getting up to do it (zero for things done on the spot). */
+  /** Cost of getting up to go and use an object (zero for free actions). */
   readonly effort: number;
+  /** How much the pet enjoys it for its own sake (personality), up to `tuning.enjoyment`. */
+  readonly enjoyment: number;
+  /** How bored the pet is of it from doing it lately. */
+  readonly boredom: number;
   /** The small random bonus. */
   readonly jitter: number;
   readonly travelSeconds: number;
@@ -56,6 +61,8 @@ export interface Decision {
     readonly objectId: string | null;
     readonly score: number;
   } | null;
+  /** The label of something the pet was clearly bored of and didn't pick, if anything. */
+  readonly boredOf: string | null;
   readonly decidedAtMs: number;
 }
 
@@ -89,14 +96,20 @@ export function listOptions(state: PetState, world: World, rng: Rng): Commitment
  *           × personality
  *           − side effects                       (needs the action lowers)
  *           − opportunity cost                   (needs decaying while busy)
- *           − effort                             (getting up to go somewhere)
+ *           − effort                             (getting up to go and use something)
+ *           + enjoyment                          (likes doing it, needs or not)
+ *           − boredom                            (did it a lot lately)
  *           + small random jitter
+ *
+ * Enjoyment is added rather than multiplied in: a multiplier on the need benefit is zero when
+ * every need is full, so on its own personality could never make a pet do anything for fun.
  */
 export function scoreOption(
   state: PetState,
   commitment: Commitment,
   tuning: Tuning,
   rng: Rng,
+  nowMs: number,
 ): ScoredOption {
   const { action } = commitment;
   const helps: NeedContribution[] = [];
@@ -130,12 +143,20 @@ export function scoreOption(
       ((tuning.decayPerHour[need] * busyHours) / NEED_MAX) * urgency(state.needs[need]);
   }
 
-  const onTheSpot = commitment.objectId === null && travelSeconds === 0;
-  const effort = onTheSpot ? 0 : tuning.effort;
+  // Only going to an object costs effort: wandering about is its own reward.
+  const effort = commitment.objectId === null ? 0 : tuning.effort;
   const benefit = helps.reduce((sum, help) => sum + help.utility, 0);
   const personality = personalityMultiplier(state.personality, action.tags);
+  const enjoyment = tuning.enjoyment * traitAffinity(state.personality, action.tags);
+  const boredom = boredomFor(
+    state.recent,
+    actionKey(commitment.objectId, action.id),
+    nowMs,
+    tuning,
+  );
   const jitter = rng.next() * tuning.jitter;
-  const score = benefit * personality - sideEffects - opportunity - effort + jitter;
+  const score =
+    benefit * personality - sideEffects - opportunity - effort + enjoyment - boredom + jitter;
 
   return {
     commitment,
@@ -147,6 +168,8 @@ export function scoreOption(
       sideEffects,
       opportunity,
       effort,
+      enjoyment,
+      boredom,
       jitter,
       travelSeconds,
     },
@@ -159,9 +182,10 @@ export function rankOptions(
   world: World,
   tuning: Tuning,
   rng: Rng,
+  nowMs: number,
 ): ScoredOption[] {
   return listOptions(state, world, rng)
-    .map((option) => scoreOption(state, option, tuning, rng))
+    .map((option) => scoreOption(state, option, tuning, rng, nowMs))
     .sort((a, b) => b.score - a.score);
 }
 
@@ -173,7 +197,8 @@ export function decide(
   rng: Rng,
   nowMs: number,
 ): { readonly decision: Decision; readonly commitment: Commitment } {
-  const [best, second] = rankOptions(state, world, tuning, rng);
+  const ranked = rankOptions(state, world, tuning, rng, nowMs);
+  const [best, second] = ranked;
   if (!best) {
     throw new Error("The world offers nothing to do: add at least one free action.");
   }
@@ -191,7 +216,24 @@ export function decide(
           score: second.score,
         }
       : null,
+    boredOf: mostBoring(ranked, best, tuning),
     decidedAtMs: nowMs,
   };
   return { decision, commitment: best.commitment };
+}
+
+/** The option the pet is most bored of, if that's enough to mention and it wasn't picked. */
+function mostBoring(
+  ranked: readonly ScoredOption[],
+  chosen: ScoredOption,
+  tuning: Tuning,
+): string | null {
+  let worst: ScoredOption | null = null;
+  for (const option of ranked) {
+    if (option.breakdown.boredom > (worst?.breakdown.boredom ?? tuning.boredomMention)) {
+      worst = option;
+    }
+  }
+  if (!worst || worst.commitment.action.id === chosen.commitment.action.id) return null;
+  return worst.commitment.action.label;
 }

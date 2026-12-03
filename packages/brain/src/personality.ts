@@ -35,6 +35,15 @@ const TRAIT_EFFECTS: Readonly<Record<TraitName, Partial<Record<ActionTag, number
 const TRAIT_STRENGTH = 0.4;
 const MIN_MULTIPLIER = 0.2;
 
+/** How strongly the personality pushes one kind of action: -1 to 1 for single traits at ±1. */
+function traitPush(personality: Personality, tag: ActionTag): number {
+  let push = 0;
+  for (const trait of TRAIT_NAMES) {
+    push += personality[trait] * (TRAIT_EFFECTS[trait][tag] ?? 0);
+  }
+  return push;
+}
+
 /** How much this personality likes an action with these tags. 1 means no effect. */
 export function personalityMultiplier(
   personality: Personality,
@@ -42,11 +51,18 @@ export function personalityMultiplier(
 ): number {
   let multiplier = 1;
   for (const tag of tags) {
-    let push = 0;
-    for (const trait of TRAIT_NAMES) {
-      push += personality[trait] * (TRAIT_EFFECTS[trait][tag] ?? 0);
-    }
-    multiplier *= Math.max(MIN_MULTIPLIER, 1 + TRAIT_STRENGTH * push);
+    multiplier *= Math.max(MIN_MULTIPLIER, 1 + TRAIT_STRENGTH * traitPush(personality, tag));
   }
   return multiplier;
+}
+
+/**
+ * How much the pet enjoys this kind of action for its own sake, from -1 to 1: a playful pet
+ * likes playing even when it isn't bored. Separate from the multiplier above, which only
+ * scales how much it wants to fix a need.
+ */
+export function traitAffinity(personality: Personality, tags: readonly ActionTag[]): number {
+  if (tags.length === 0) return 0;
+  const total = tags.reduce((sum, tag) => sum + traitPush(personality, tag), 0);
+  return Math.min(1, Math.max(-1, total / tags.length));
 }

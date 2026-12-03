@@ -1,3 +1,4 @@
+import { rememberChoice } from "./boredom.ts";
 import type { BrainEvent } from "./events.ts";
 import { applyNeedChanges, decayNeeds, NEED_NAMES, type Needs } from "./needs.ts";
 import type { PetState } from "./pet.ts";
@@ -5,7 +6,7 @@ import type { Rng } from "./rng.ts";
 import { decide } from "./scoring.ts";
 import { DEFAULT_TUNING, type Tuning } from "./tuning.ts";
 import { distance, moveTowards } from "./vec.ts";
-import type { World } from "./world.ts";
+import { actionKey, type World } from "./world.ts";
 
 export interface TickInput {
   readonly world: World;
@@ -46,7 +47,20 @@ export function tick(state: PetState, input: TickInput): TickResult {
         // Deciding takes no time; the loop carries on with the new activity.
         const { decision, commitment } = decide(pet, input.world, tuning, input.rng, atMs);
         events.push({ type: "decided", atMs, decision });
-        pet = { ...pet, lastDecision: decision, activity: { kind: "moving", commitment } };
+        pet = {
+          ...pet,
+          lastDecision: decision,
+          activity: { kind: "moving", commitment },
+          recent: rememberChoice(
+            pet.recent,
+            {
+              key: actionKey(commitment.objectId, commitment.action.id),
+              atMs,
+              seconds: commitment.action.durationSeconds,
+            },
+            tuning,
+          ),
+        };
         break;
       }
 
