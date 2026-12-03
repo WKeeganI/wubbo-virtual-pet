@@ -1,6 +1,7 @@
 import { createPet, createStarterWorld } from "@wubbo/brain";
+import { isUsingObject } from "@wubbo/shared";
 import { describe, expect, it } from "vitest";
-import { createPetSim, isPlayingWithBall } from "./pet-sim.ts";
+import { createPetSim } from "./pet-sim.ts";
 
 const START = 9 * 3600 * 1000;
 
@@ -81,7 +82,7 @@ describe("the browser simulation", () => {
     const sim = newSim({ fun: 5 });
     sim.advance(1);
     expect(sim.state.lastDecision?.actionId).toBe("play");
-    expect(isPlayingWithBall(sim.state)).toBe(true);
+    expect(isUsingObject(sim.state, "ball")).toBe(true);
   });
 
   it("the same seed gives the same pet in two browsers", () => {

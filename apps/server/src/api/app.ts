@@ -1,0 +1,140 @@
+import { serveStatic } from "@hono/node-server/serve-static";
+import { getConnInfo } from "@hono/node-server/conninfo";
+import {
+  API_PREFIX,
+  interactionRequestSchema,
+  type ErrorResponse,
+  type FeedResponse,
+  type StreamMessage,
+} from "@wubbo/shared";
+import { Hono, type Context } from "hono";
+import { streamSSE } from "hono/streaming";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { PetLoop } from "../pets/pet-loop.ts";
+import { createRateLimiter } from "./rate-limit.ts";
+
+export interface AppOptions {
+  readonly loop: PetLoop;
+  /** The built web app (apps/web/dist) to serve, or null to serve only the API. */
+  readonly webRoot: string | null;
+  readonly now: () => number;
+  /** Who's asking, for rate limiting. Defaults to the connection's IP address. */
+  readonly clientKey?: (c: Context) => string;
+  /** Interactions allowed per visitor per minute. */
+  readonly interactionsPerMinute?: number;
+}
+
+const FEED_DEFAULT = 20;
+const FEED_MAX = 50;
+
+/**
+ * Vite puts a hash of each file's contents in its name (index-BWGiHqV7.js), so those can be
+ * cached forever: a new build has new names. index.html keeps its name, so browsers must
+ * check for a new one every time, or they'd keep loading an old build after a deploy.
+ */
+function cacheControlFor(path: string): string {
+  return path.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache";
+}
+
+/** The connection's IP address. (Behind a proxy like Cloudflare, M8 will trust its header.) */
+function connectionAddress(c: Context): string {
+  try {
+    return getConnInfo(c).remote.address ?? "unknown";
+  } catch {
+    // Requests made in tests have no real connection behind them.
+    return "unknown";
+  }
+}
+
+/**
+ * The HTTP API (≈ an ASP.NET minimal API: routes mapped to handlers). Built by a function
+ * rather than at import time, so tests can create one around a pet of their own and call it
+ * with `app.request(...)`, no network needed.
+ */
+export function createApp(options: AppOptions): Hono {
+  const { loop } = options;
+  const clientKey = options.clientKey ?? connectionAddress;
+  const limiter = createRateLimiter({
+    limit: options.interactionsPerMinute ?? 20,
+    windowMs: 60_000,
+    now: options.now,
+  });
+
+  const app = new Hono();
+  const api = new Hono();
+
+  api.get("/health", (c) => c.json({ ok: true }));
+
+  api.get("/now", (c) => c.json(loop.snapshot()));
+
+  api.get("/feed", (c) => {
+    const requested = Number(c.req.query("limit") ?? FEED_DEFAULT);
+    const limit = Number.isInteger(requested)
+      ? Math.min(FEED_MAX, Math.max(1, requested))
+      : FEED_DEFAULT;
+    return c.json({ lines: loop.feed(limit) } satisfies FeedResponse);
+  });
+
+  api.get("/stream", (c) =>
+    streamSSE(c, async (stream) => {
+      // Messages are queued and written one at a time: writes are async, and two at once
+      // could interleave on the wire.
+      let writing = Promise.resolve();
+      const send = (message: StreamMessage) => {
+        writing = writing
+          .then(() => stream.writeSSE({ event: message.event, data: JSON.stringify(message.data) }))
+          .catch(() => undefined);
+      };
+
+      send({ event: "snapshot", data: loop.snapshot() });
+      const unsubscribe = loop.subscribe(send);
+      stream.onAbort(unsubscribe);
+
+      // Hold the connection open until the page goes away. A tick goes out every second,
+      // so the stream is never idle long enough for a proxy to close it.
+      while (!stream.aborted) await stream.sleep(30_000);
+      unsubscribe();
+    }),
+  );
+
+  api.post("/interactions", async (c) => {
+    const body: unknown = await c.req.json().catch(() => null);
+    const request = interactionRequestSchema.safeParse(body);
+    if (!request.success) {
+      return c.json({ error: 'Send JSON like { "kind": "feed" }' } satisfies ErrorResponse, 400);
+    }
+    const waitSeconds = limiter.take(clientKey(c));
+    if (waitSeconds > 0) {
+      c.header("Retry-After", waitSeconds.toString());
+      return c.json(
+        { error: "That's a lot of attention! Try again in a moment." } satisfies ErrorResponse,
+        429,
+      );
+    }
+    const result = loop.interact(request.data.kind);
+    if (!result.ok) return c.json({ error: result.error } satisfies ErrorResponse, 409);
+    return c.json({ ok: true });
+  });
+
+  // Last, so it only catches what no route above matched (and before the web app's
+  // catch-all, so a mistyped API path gets JSON rather than index.html).
+  api.all("*", (c) => c.json({ error: "No such API route" } satisfies ErrorResponse, 404));
+
+  app.route(API_PREFIX, api);
+
+  if (options.webRoot) {
+    const webRoot = options.webRoot;
+    const indexHtml = readFileSync(join(webRoot, "index.html"), "utf8");
+    // Runs around everything below: once the response is ready, say how to cache it.
+    app.use("/*", async (c, next) => {
+      await next();
+      c.res.headers.set("Cache-Control", cacheControlFor(c.req.path));
+    });
+    app.use("/*", serveStatic({ root: webRoot }));
+    // Any other page path gets the app itself, which reads its settings from the URL.
+    app.get("*", (c) => c.html(indexHtml));
+  }
+
+  return app;
+}

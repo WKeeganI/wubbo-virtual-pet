@@ -5,21 +5,28 @@ import {
   NEED_NAMES,
   type NeedName,
 } from "@wubbo/brain";
-import { isPlayingWithBall, SPEEDS, type PetSim, type Speed } from "../sim/pet-sim.ts";
+import { isUsingObject } from "@wubbo/shared";
+import type { PetView } from "../pet-view.ts";
+import { SPEEDS, type Speed } from "../sim/pet-sim.ts";
 
 export interface HudHandlers {
   readonly onFeed: () => void;
   readonly onPat: () => void;
   readonly onThrowBall: () => void;
-  readonly onSpeed: (speed: Speed) => void;
+  /** Leave out to hide the speed buttons (the server's pet runs in real time). */
+  readonly onSpeed?: (speed: Speed) => void;
 }
 
 export interface Hud {
-  /** Refreshes everything from the simulation. Cheap enough to call every frame. */
-  update(sim: PetSim): void;
-  /** Small print in the corner (renderer, seed). */
+  /** Refreshes everything from the pet. Cheap enough to call every frame. */
+  update(view: PetView): void;
+  /** Small print in the corner (renderer, seed, connection). */
   setFooter(text: string): void;
+  /** A short message under the buttons that fades after a few seconds. */
+  notify(message: string): void;
 }
+
+const NOTICE_MS = 4000;
 
 const NEED_LABELS: Readonly<Record<NeedName, string>> = {
   hunger: "Hunger",
@@ -76,9 +83,14 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
         <button type="button" data-action="pat">🤚 Pat</button>
         <button type="button" data-action="throw">⚽ Throw ball</button>
       </div>
-      <div class="speeds" role="group" aria-label="Speed">
+      ${
+        handlers.onSpeed
+          ? `<div class="speeds" role="group" aria-label="Speed">
         ${SPEEDS.map((s) => `<button type="button" data-speed="${s.toString()}">${speedLabel(s)}</button>`).join("")}
-      </div>
+      </div>`
+          : ""
+      }
+      <p class="notice" role="status"></p>
     </section>
     <footer class="footer"></footer>
   `;
@@ -89,6 +101,8 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
   const why = find(root, ".why");
   const logList = find(root, ".log");
   const footer = find(root, ".footer");
+  const notice = find(root, ".notice");
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
   const throwButton = findButton(root, '[data-action="throw"]');
   const needRows = NEED_NAMES.map((need) => {
     const row = find(root, `[data-need="${need}"]`);
@@ -104,19 +118,20 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
   find(root, '[data-action="feed"]').addEventListener("click", handlers.onFeed);
   find(root, '[data-action="pat"]').addEventListener("click", handlers.onPat);
   throwButton.addEventListener("click", handlers.onThrowBall);
+  const { onSpeed } = handlers;
   for (const button of speedButtons) {
     button.addEventListener("click", () => {
-      handlers.onSpeed(Number(button.dataset.speed) as Speed);
+      onSpeed?.(Number(button.dataset.speed) as Speed);
     });
   }
 
-  let shownLog: PetSim["log"] | null = null;
+  let shownLog: PetView["log"] | null = null;
 
   return {
-    update(sim) {
-      const { state } = sim;
+    update(view) {
+      const { state } = view;
       name.textContent = state.name;
-      clock.textContent = formatSimTime(sim.nowMs);
+      clock.textContent = formatSimTime(view.nowMs);
       activity.textContent = describeActivity(state);
       why.textContent = state.lastDecision ? `Why: ${explainDecision(state.lastDecision)}` : "";
 
@@ -128,19 +143,19 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
         row.value.textContent = value.toString();
       }
 
-      const playing = isPlayingWithBall(state);
+      const playing = isUsingObject(state, "ball");
       throwButton.disabled = playing;
       throwButton.title = playing ? `${state.name} has the ball right now` : "";
       for (const button of speedButtons) {
-        button.setAttribute("aria-pressed", String(Number(button.dataset.speed) === sim.speed));
+        button.setAttribute("aria-pressed", String(Number(button.dataset.speed) === view.speed));
       }
 
       // The log array is replaced (never changed) when something happens, so a reference
       // check is enough to know when to redraw it.
-      if (sim.log !== shownLog) {
-        shownLog = sim.log;
+      if (view.log !== shownLog) {
+        shownLog = view.log;
         logList.replaceChildren(
-          ...sim.log.map((line) => {
+          ...view.log.map((line) => {
             const item = document.createElement("li");
             const time = document.createElement("time");
             time.textContent = formatSimTime(line.atMs).slice(-5);
@@ -153,6 +168,14 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
 
     setFooter(text) {
       footer.textContent = text;
+    },
+
+    notify(message) {
+      notice.textContent = message;
+      clearTimeout(noticeTimer);
+      noticeTimer = setTimeout(() => {
+        notice.textContent = "";
+      }, NOTICE_MS);
     },
   };
 }

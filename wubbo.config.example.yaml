@@ -1,0 +1,24 @@
+# Copy this file to wubbo.config.yaml (which git ignores) and change what you like.
+# Every setting is optional: anything left out uses the default shown here.
+# Environment variables win over this file: PORT, HOST, WUBBO_DB, and WUBBO_CONFIG
+# (to use a config file somewhere else).
+
+pet:
+  # Your wubbo's name. Used when it's born, and to rename it on a later start.
+  name: Wubbo
+  # Traits from -1 (not at all) to 1 (very). Any left out are average (0).
+  # lazy, playful, foodie, sociable, curious, tidy
+  personality:
+    playful: 0.5
+    lazy: -0.2
+  # The seed for its random choices. Only used when it's born; leave it out for a random one.
+  # seed: 42
+
+server:
+  # 127.0.0.1 = this computer only. 0.0.0.0 = reachable from your network (and needed in Docker).
+  host: 127.0.0.1
+  port: 3000
+
+database:
+  # The SQLite file that holds your pet. Relative paths start from this file's folder.
+  path: data/wubbo.db

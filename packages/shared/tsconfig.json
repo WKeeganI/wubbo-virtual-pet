@@ -1,0 +1,9 @@
+{
+  // Runs on both sides of the wire (server and browser), so neither Node nor DOM types.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2024"],
+    "types": []
+  },
+  "include": ["src", "*.ts"]
+}

@@ -1,0 +1,9 @@
+{
+  // Server code: Node types (process, node:sqlite, timers) but no DOM.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2024"],
+    "types": ["node"]
+  },
+  "include": ["src", "*.ts"]
+}

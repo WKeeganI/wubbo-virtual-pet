@@ -1,0 +1,195 @@
+import { DEFAULT_TUNING, type InteractionKind, type PetState, type World } from "@wubbo/brain";
+import {
+  API_PREFIX,
+  errorResponseSchema,
+  STREAM_EVENT_NAMES,
+  streamMessageSchemas,
+  type InteractionRequest,
+  type LogLine,
+  type PetSnapshot,
+} from "@wubbo/shared";
+import type { ZodType } from "zod";
+import type { PetView } from "../pet-view.ts";
+import { smoothPosition } from "./smoothing.ts";
+
+export type ConnectionStatus = "live" | "reconnecting";
+
+/** The server's pet, as this page sees it: a mirror kept up to date by the live stream. */
+export interface ServerPet extends PetView {
+  readonly status: ConnectionStatus;
+  /** Moves the drawn pet towards its latest position. Call once per frame. */
+  advance(dtSeconds: number): void;
+  /** Asks the server to do something for the pet. Resolves to an error message, or null. */
+  interact(kind: InteractionKind): Promise<string | null>;
+  onStatusChange(listener: (status: ConnectionStatus) => void): void;
+}
+
+/** How many log lines the HUD shows. */
+const LOG_LIMIT = 8;
+/**
+ * The server ticks every second. This long without a message and the connection is treated
+ * as dead and reopened: a proxy (Vite's in development, Cloudflare later) can keep a
+ * connection open after the server behind it has gone, so the browser never sees an error.
+ */
+const STALE_MS = 5000;
+
+/**
+ * Checks a stream message against the contract. A message that doesn't match is logged and
+ * ignored rather than trusted (e.g. an old page talking to a newer server).
+ */
+function parse<T>(schema: ZodType<T>, event: Event): T | null {
+  if (!(event instanceof MessageEvent) || typeof event.data !== "string") return null;
+  const result = schema.safeParse(JSON.parse(event.data));
+  if (!result.success) {
+    console.warn(`Ignoring a ${event.type} message that doesn't match the API`, result.error);
+    return null;
+  }
+  return result.data;
+}
+
+/**
+ * Connects to the server's live stream and resolves once the first snapshot arrives.
+ * EventSource (built into browsers) reconnects by itself if the connection drops; the
+ * server then sends a fresh snapshot.
+ */
+export function connectToServer(timeoutMs = 8000): Promise<ServerPet> {
+  return new Promise((resolve, reject) => {
+    let source = new EventSource(`${API_PREFIX}/stream`);
+    let lastMessageMs = Date.now();
+    let snapshot: PetSnapshot | null = null;
+    let state: PetState | null = null;
+    let world: World | null = null;
+    let nowMs = 0;
+    let log: LogLine[] = [];
+    let shownPosition = { x: 0, z: 0 };
+    let status: ConnectionStatus = "live";
+    const statusListeners: ((status: ConnectionStatus) => void)[] = [];
+
+    function setStatus(next: ConnectionStatus) {
+      if (next === status) return;
+      status = next;
+      for (const listener of statusListeners) listener(next);
+    }
+
+    const timeout = setTimeout(() => {
+      clearInterval(watchdog);
+      source.close();
+      reject(new Error("couldn't reach the Wubbo server"));
+    }, timeoutMs);
+
+    const watchdog = setInterval(() => {
+      if (!snapshot || Date.now() - lastMessageMs < STALE_MS) return;
+      setStatus("reconnecting");
+      source.close();
+      source = new EventSource(`${API_PREFIX}/stream`);
+      listen(source);
+      lastMessageMs = Date.now();
+    }, 1000);
+
+    /** Wires up a connection. Called again for each new one the watchdog opens. */
+    function listen(connection: EventSource) {
+      connection.addEventListener("snapshot", (event) => {
+        const data = parse(streamMessageSchemas.snapshot, event);
+        if (!data) return;
+        const first = snapshot === null;
+        snapshot = data;
+        state = data.pet;
+        world = data.world;
+        nowMs = data.nowMs;
+        log = data.log.slice(0, LOG_LIMIT);
+        shownPosition = data.pet.position;
+        setStatus("live");
+        if (first) {
+          clearTimeout(timeout);
+          resolve(view);
+        }
+      });
+
+      connection.addEventListener("tick", (event) => {
+        const data = parse(streamMessageSchemas.tick, event);
+        if (!data) return;
+        state = data.pet;
+        nowMs = data.nowMs;
+        setStatus("live");
+      });
+
+      connection.addEventListener("world", (event) => {
+        const data = parse(streamMessageSchemas.world, event);
+        if (data) world = data.world;
+      });
+
+      connection.addEventListener("log", (event) => {
+        const data = parse(streamMessageSchemas.log, event);
+        if (data) log = [...data.lines, ...log].slice(0, LOG_LIMIT);
+      });
+
+      connection.addEventListener("error", () => {
+        // Before the first snapshot, the timeout above decides when to give up.
+        if (snapshot) setStatus("reconnecting");
+      });
+
+      for (const name of STREAM_EVENT_NAMES) {
+        connection.addEventListener(name, () => {
+          lastMessageMs = Date.now();
+        });
+      }
+    }
+    listen(source);
+
+    /** Only handed out after the first snapshot, so state and world are always set. */
+    function current(): { state: PetState; world: World } {
+      if (!state || !world) throw new Error("No snapshot from the server yet");
+      return { state, world };
+    }
+
+    const view: ServerPet = {
+      get state() {
+        const latest = current().state;
+        return { ...latest, position: shownPosition };
+      },
+      get world() {
+        return current().world;
+      },
+      get nowMs() {
+        return nowMs;
+      },
+      get log() {
+        return log;
+      },
+      speed: null,
+      get status() {
+        return status;
+      },
+
+      advance(dtSeconds) {
+        shownPosition = smoothPosition(
+          shownPosition,
+          current().state.position,
+          DEFAULT_TUNING.walkSpeed,
+          dtSeconds,
+        );
+      },
+
+      async interact(kind) {
+        try {
+          const response = await fetch(`${API_PREFIX}/interactions`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ kind } satisfies InteractionRequest),
+          });
+          if (response.ok) return null;
+          const body = errorResponseSchema.safeParse(await response.json().catch(() => null));
+          return body.success
+            ? body.data.error
+            : `The server said no (${response.status.toString()})`;
+        } catch {
+          return "Couldn't reach the server";
+        }
+      },
+
+      onStatusChange(listener) {
+        statusListeners.push(listener);
+      },
+    };
+  });
+}

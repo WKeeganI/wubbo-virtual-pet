@@ -1,5 +1,7 @@
 import { createPet, createRng, createStarterWorld, needsFrom, randomBetween } from "@wubbo/brain";
-import { createHud } from "./hud/hud.ts";
+import { createHud, type Hud } from "./hud/hud.ts";
+import { connectToServer, type ConnectionStatus } from "./live/server-pet.ts";
+import type { PetView } from "./pet-view.ts";
 import { createGardenScene } from "./scene/garden-scene.ts";
 import { createPetSim } from "./sim/pet-sim.ts";
 
@@ -11,13 +13,52 @@ function msSinceMidnight(now: Date): number {
   return ((now.getHours() * 60 + now.getMinutes()) * 60 + now.getSeconds()) * 1000;
 }
 
-async function main() {
-  const worldElement = document.getElementById("world");
-  const hudElement = document.getElementById("hud");
-  if (!worldElement || !hudElement) throw new Error("index.html is missing #world or #hud");
+/** What the page runs: the pet itself plus what to do each frame. */
+interface Mode {
+  readonly view: PetView;
+  readonly hud: Hud;
+  /** Advances by a frame's worth of real time. */
+  advance(dtSeconds: number): void;
+  readonly footer: (backend: string) => string;
+}
 
-  // Optional URL settings: ?name=Pebble&seed=42
-  const params = new URLSearchParams(window.location.search);
+/** The real pet, which lives on the server. Everyone who opens the page sees the same one. */
+async function serverMode(hudElement: HTMLElement): Promise<Mode> {
+  const pet = await connectToServer();
+  const report = (message: string | null) => {
+    if (message) hud.notify(message);
+  };
+  const hud = createHud(hudElement, {
+    onFeed: () => void pet.interact("feed").then(report),
+    onPat: () => void pet.interact("pet").then(report),
+    onThrowBall: () => void pet.interact("throwBall").then(report),
+  });
+  const statusText: Record<ConnectionStatus, string> = {
+    live: "live",
+    reconnecting: "reconnecting…",
+  };
+  let backend = "";
+  pet.onStatusChange((status) => {
+    hud.setFooter(`${backend} · ${statusText[status]}`);
+  });
+  return {
+    view: pet,
+    hud,
+    advance: (dt) => {
+      pet.advance(dt);
+    },
+    footer: (name) => {
+      backend = name;
+      return `${name} · ${statusText[pet.status]}`;
+    },
+  };
+}
+
+/**
+ * `?local`: the brain runs in this tab, with a speed control, and nothing is saved. For
+ * trying out personalities and tuning (`?local&name=Pebble&seed=42`).
+ */
+function localMode(hudElement: HTMLElement, params: URLSearchParams): Mode {
   const requestedName = params.get("name")?.trim();
   const name = requestedName ? requestedName.slice(0, MAX_NAME_LENGTH) : DEFAULT_NAME;
   const requestedSeed = Number(params.get("seed"));
@@ -27,20 +68,18 @@ async function main() {
       ? requestedSeed
       : Math.floor(Math.random() * 2 ** 31);
 
-  // Until M3 saves the pet, every visit starts fresh: give it varied needs so something
-  // happens soon rather than an hour of contented sitting.
+  // Every visit starts fresh: give it varied needs so something happens soon rather than an
+  // hour of contented sitting.
   const startRng = createRng(seed ^ 0x57a7);
   const needs = needsFrom(() => Math.round(randomBetween(startRng, 35, 90)));
 
-  const world = createStarterWorld();
   const sim = createPetSim({
     pet: createPet({ name, needs }),
-    world,
+    world: createStarterWorld(),
     seed,
     startMs: msSinceMidnight(new Date()),
   });
 
-  const scene = await createGardenScene(worldElement, sim.world);
   const throwRng = createRng(seed ^ 0x5eed);
   const hud = createHud(hudElement, {
     onFeed: () => {
@@ -60,14 +99,36 @@ async function main() {
       sim.setSpeed(speed);
     },
   });
-  hud.setFooter(`${scene.backend} · seed ${seed.toString()}`);
+
+  return {
+    view: sim,
+    hud,
+    advance: (dt) => {
+      sim.advance(dt);
+    },
+    footer: (backend) => `${backend} · local · seed ${seed.toString()}`,
+  };
+}
+
+async function main() {
+  const worldElement = document.getElementById("world");
+  const hudElement = document.getElementById("hud");
+  if (!worldElement || !hudElement) throw new Error("index.html is missing #world or #hud");
+
+  const params = new URLSearchParams(window.location.search);
+  const mode = params.has("local") ? localMode(hudElement, params) : await serverMode(hudElement);
+  const { view, hud } = mode;
+
+  const scene = await createGardenScene(worldElement, view.world);
+  hud.setFooter(mode.footer(scene.backend));
   // "Wubbo" is the species; only add it when the pet has a name of its own.
+  const name = view.state.name;
   document.title = name === DEFAULT_NAME ? "Wubbo" : `${name} · a wubbo`;
 
   scene.start((dt) => {
-    sim.advance(dt);
-    scene.update(sim.state, sim.world, dt);
-    hud.update(sim);
+    mode.advance(dt);
+    scene.update(view.state, view.world, dt);
+    hud.update(view);
   });
 }
 
@@ -75,6 +136,7 @@ main().catch((error: unknown) => {
   console.error(error);
   const message = document.createElement("p");
   message.className = "fatal";
-  message.textContent = `Couldn't start the garden: ${error instanceof Error ? error.message : String(error)}`;
+  const reason = error instanceof Error ? error.message : String(error);
+  message.textContent = `Couldn't start the garden: ${reason}. Is the server running (pnpm dev)? Or add ?local to the address to run the pet in this tab.`;
   document.body.append(message);
 });

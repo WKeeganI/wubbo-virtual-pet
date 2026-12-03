@@ -1,0 +1,19 @@
+{
+  "name": "@wubbo/shared",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The API contract between the server and the web app: Zod schemas and the types they produce.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@wubbo/brain": "workspace:*",
+    "zod": "^4.6.7"
+  }
+}

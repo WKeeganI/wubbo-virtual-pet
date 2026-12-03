@@ -4,7 +4,7 @@
 
 An autonomous virtual pet that lives on a website, 24/7. A wubbo has needs (hunger, energy, fun, social, hygiene), a personality, gets bored of doing the same thing, and remembers what happened to it. It decides what to do on its own. An optional AI model can advise its brain and help it learn new things, like painting or building a house, but the pet always makes its own choices and runs fine without AI. Once a day you can catch up on everything it got up to in its **Daily Digest**.
 
-> **Status:** early development. The brain works and the pet lives in a small 3D garden in the browser (placeholder art). Next: a server so it lives 24/7 and remembers.
+> **Status:** early development. The pet lives 24/7 on a small server that saves it to SQLite, and you watch it live in a 3D garden in the browser (placeholder art). Every open page shows the same pet. Next: personality, boredom and memory.
 
 ## How it works
 
@@ -12,16 +12,19 @@ An autonomous virtual pet that lives on a website, 24/7. A wubbo has needs (hung
 - **The AI advises and teaches, never decides.** If enabled, an AI model looks at what's going on in the brain and suggests small nudges ("in the mood to explore"), and from time to time proposes something new to learn or make, like a painting skill or a house to build. Every suggestion is checked against the rules and the world's building blocks, and the brain still makes every choice: a hungry pet eats, whatever the AI says. If the AI is offline or out of credits, the pet keeps living and keeps everything it has learned.
 - **A Daily Digest of its day.** Once a day each pet gets its own digest ("Wubbo's Daily Digest"): what it ate, how it slept, what it played, what it learned or built. Code gathers the facts, so there's always a plain version; with AI on, the facts are written up as a friendly short read. The digest only reports, it never changes what the pet does.
 - **The brain is pure.** No clock, no randomness and no I/O inside it: time and a seeded random number generator are passed in. The same seed and inputs always give the same pet, which makes it easy to test and replay.
+- **The server keeps it alive.** It ticks the brain once a second, saves the pet (including where its random number generator is up to, so a restart carries on exactly where it stopped), catches up on time it was switched off, and streams every change to the browser with Server-Sent Events.
 
 ## Tech
 
-TypeScript (strict) · Node.js · pnpm workspaces · Vite · Three.js (WebGPU, with WebGL 2 fallback) · Vitest · ESLint + Prettier · GitHub Actions. Coming next: Hono, Zod, SQLite + Drizzle, Server-Sent Events, Vercel AI SDK, Docker.
+TypeScript (strict) · Node.js · pnpm workspaces · Hono · Zod · SQLite (`node:sqlite`) + Drizzle ORM · Server-Sent Events · Vite · Three.js (WebGPU, with WebGL 2 fallback) · Vitest · ESLint + Prettier · GitHub Actions. Coming next: Vercel AI SDK, Docker.
 
 ## Repo layout
 
 | Path              | What                                                                 |
 | ----------------- | -------------------------------------------------------------------- |
 | `packages/brain`  | The pet's mind. Pure TypeScript, zero dependencies, no I/O.          |
+| `packages/shared` | The API contract: Zod schemas shared by the server and the web app.  |
+| `apps/server`     | Hono server: tick loop, SQLite persistence, REST + SSE API.          |
 | `apps/web`        | The 3D garden (Vite + Three.js) and the HTML HUD.                    |
 | `docs/decisions/` | Short architecture decision records (ADRs): why things are this way. |
 
@@ -31,13 +34,26 @@ Requires Node.js 26+ and pnpm.
 
 ```bash
 pnpm install       # install dependencies
-pnpm dev           # the garden at http://localhost:5173 (try ?name=Pebble&seed=42)
+pnpm dev           # server + garden at http://localhost:5173 (hot reload)
+pnpm build         # build the web app; then `pnpm start` serves it all at http://localhost:3000
 pnpm brain:sim     # simulate a day in the terminal (--hours, --seed, --personality lazy=1)
 pnpm test          # run all tests
 pnpm lint          # ESLint
 pnpm format:check  # Prettier (pnpm format to fix)
 pnpm typecheck     # TypeScript
 ```
+
+Your pet is saved in `data/wubbo.db`. To name it or give it a personality, copy `wubbo.config.example.yaml` to `wubbo.config.yaml` and edit it. Add `?local` to the garden's address to run a throwaway pet in the browser instead, with a speed control (`?local&name=Pebble&seed=42`).
+
+### API
+
+| Route                       | What                                                                  |
+| --------------------------- | --------------------------------------------------------------------- |
+| `GET /api/v1/now`           | The pet, the world, the pet's clock and recent log lines              |
+| `GET /api/v1/feed?limit=20` | Recent log lines                                                      |
+| `GET /api/v1/stream`        | Live updates (Server-Sent Events): a snapshot, then ticks and changes |
+| `POST /api/v1/interactions` | `{ "kind": "feed" \| "pet" \| "throwBall" }`, rate-limited            |
+| `GET /api/v1/health`        | `{ "ok": true }`                                                      |
 
 ## How it was built
 

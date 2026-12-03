@@ -1,6 +1,5 @@
 import {
   createRng,
-  describeEvent,
   interact,
   moveObject,
   tick,
@@ -10,11 +9,7 @@ import {
   type Vec2,
   type World,
 } from "@wubbo/brain";
-
-export interface LogLine {
-  readonly atMs: number;
-  readonly text: string;
-}
+import { logLinesFor, type LogLine } from "@wubbo/shared";
 
 export interface PetSimOptions {
   readonly pet: PetState;
@@ -52,7 +47,8 @@ export interface PetSim {
 /**
  * Runs the brain in the browser: owns the pet's state, the world, the seeded RNG and the
  * simulated clock, and keeps a short log. The 3D scene and HUD only read from it.
- * (In M3 the server takes this job over and the browser just listens.)
+ * Since M3 the real pet lives on the server; this is the `?local` mode, handy for trying
+ * out the brain at up to 300× speed without touching it.
  */
 export function createPetSim(options: PetSimOptions): PetSim {
   const rng = createRng(options.seed);
@@ -65,15 +61,9 @@ export function createPetSim(options: PetSimOptions): PetSim {
   let lastLoggedAction: string | null = null;
 
   function record(events: readonly BrainEvent[]) {
-    for (const event of events) {
-      if (event.type === "decided") {
-        // "Starts sitting" five times in a row says nothing new: log only a change of action.
-        if (event.decision.actionId === lastLoggedAction) continue;
-        lastLoggedAction = event.decision.actionId;
-      }
-      const text = describeEvent(event, state.name);
-      if (text) log = [{ atMs: event.atMs, text }, ...log].slice(0, logLimit);
-    }
+    const result = logLinesFor(events, state.name, lastLoggedAction);
+    lastLoggedAction = result.lastActionId;
+    if (result.lines.length > 0) log = [...[...result.lines].reverse(), ...log].slice(0, logLimit);
   }
 
   return {
@@ -122,9 +112,4 @@ export function createPetSim(options: PetSimOptions): PetSim {
       record([result.event]);
     },
   };
-}
-
-/** Whether the pet is busy with the ball right now (the ball can't be thrown then). */
-export function isPlayingWithBall(state: PetState): boolean {
-  return state.activity.kind !== "idle" && state.activity.commitment.objectId === "ball";
 }

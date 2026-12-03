@@ -1,0 +1,228 @@
+import {
+  errorResponseSchema,
+  feedResponseSchema,
+  snapshotSchema,
+  streamMessageSchemas,
+} from "@wubbo/shared";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { openDatabase } from "../db/database.ts";
+import { createLivePet } from "../pets/live-pet.ts";
+import { createNewPet } from "../pets/new-pet.ts";
+import { createPetLoop } from "../pets/pet-loop.ts";
+import { createPetStore } from "../pets/pet-store.ts";
+import { createApp } from "./app.ts";
+
+const BORN = new Date(2026, 11, 3, 9, 0).getTime();
+
+/** A pet, its loop and the API around it, on a clock the test controls. */
+function setUp(options: { interactionsPerMinute?: number; webRoot?: string } = {}) {
+  let nowMs = BORN;
+  const store = createPetStore(openDatabase(":memory:"));
+  const stored = store.create(
+    createNewPet({ name: "Pebble", personality: {}, seed: 42, nowMs: BORN }),
+    BORN,
+  );
+  const live = createLivePet({ stored, recentEvents: [], random: () => 0.25 });
+  const loop = createPetLoop({
+    live,
+    store,
+    clockOriginMs: stored.clockOriginMs,
+    now: () => nowMs,
+    log: () => undefined,
+  });
+  const app = createApp({
+    loop,
+    now: () => nowMs,
+    webRoot: options.webRoot ?? null,
+    ...(options.interactionsPerMinute
+      ? { interactionsPerMinute: options.interactionsPerMinute }
+      : {}),
+  });
+  return {
+    app,
+    loop,
+    store,
+    // An arrow function, not a method, so it can be pulled out with `const { advance } = ...`.
+    advance: (ms: number) => {
+      nowMs += ms;
+      loop.update();
+    },
+  };
+}
+
+const post = (body: unknown) => ({
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+describe("API", () => {
+  it("GET /now returns a snapshot that matches the contract", async () => {
+    const { app, advance } = setUp();
+    advance(10 * 60_000);
+    const response = await app.request("/api/v1/now");
+    expect(response.status).toBe(200);
+    const snapshot = snapshotSchema.parse(await response.json());
+    expect(snapshot.pet.name).toBe("Pebble");
+    expect(snapshot.nowMs).toBe(9 * 3_600_000 + 10 * 60_000);
+  });
+
+  it("GET /feed returns the latest log lines, at most as many as asked", async () => {
+    const { app, advance } = setUp();
+    advance(3 * 3_600_000);
+    const response = await app.request("/api/v1/feed?limit=2");
+    const feed = feedResponseSchema.parse(await response.json());
+    expect(feed.lines).toHaveLength(2);
+  });
+
+  it("POST /interactions feeds the pet", async () => {
+    const { app, loop } = setUp();
+    const hungerBefore = loop.snapshot().pet.needs.hunger;
+    const response = await app.request("/api/v1/interactions", post({ kind: "feed" }));
+    expect(response.status).toBe(200);
+    expect(loop.snapshot().pet.needs.hunger).toBeGreaterThan(hungerBefore);
+  });
+
+  it("POST /interactions rejects something it doesn't understand", async () => {
+    const { app } = setUp();
+    for (const body of [{ kind: "tickle" }, {}, "feed"]) {
+      const response = await app.request("/api/v1/interactions", post(body));
+      expect(response.status).toBe(400);
+      errorResponseSchema.parse(await response.json());
+    }
+  });
+
+  it("POST /interactions is rate-limited per visitor", async () => {
+    const { app } = setUp({ interactionsPerMinute: 2 });
+    const statuses: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      statuses.push((await app.request("/api/v1/interactions", post({ kind: "pet" }))).status);
+    }
+    expect(statuses).toEqual([200, 200, 429]);
+  });
+
+  it("an unknown API route is a JSON 404", async () => {
+    const { app } = setUp();
+    const response = await app.request("/api/v1/nope");
+    expect(response.status).toBe(404);
+    errorResponseSchema.parse(await response.json());
+  });
+
+  it("GET /stream starts with a snapshot, then sends updates as they happen", async () => {
+    const { app, loop, advance } = setUp();
+    const response = await app.request("/api/v1/stream");
+    expect(response.headers.get("content-type")).toContain("text/event-stream");
+    const body = response.body;
+    if (!body) throw new Error("the stream has no body");
+    const reader = body.pipeThrough(new TextDecoderStream()).getReader();
+
+    advance(2000);
+    loop.interact("throwBall");
+
+    // Read until the world update arrives (the ball moved).
+    let text = "";
+    while (!text.includes("event: world")) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      text += value;
+    }
+    await reader.cancel();
+
+    const messages = text
+      .split("\n\n")
+      .filter((chunk) => chunk.startsWith("event: "))
+      .map((chunk) => {
+        const [eventLine = "", dataLine = ""] = chunk.split("\n");
+        return { event: eventLine.slice(7), data: JSON.parse(dataLine.slice(6)) as unknown };
+      });
+
+    expect(messages[0]?.event).toBe("snapshot");
+    streamMessageSchemas.snapshot.parse(messages[0]?.data);
+    const events = messages.map((m) => m.event);
+    expect(events).toContain("tick");
+    expect(events).toContain("world");
+    for (const message of messages.slice(1)) {
+      if (message.event === "tick") streamMessageSchemas.tick.parse(message.data);
+      if (message.event === "world") streamMessageSchemas.world.parse(message.data);
+      if (message.event === "log") streamMessageSchemas.log.parse(message.data);
+    }
+  });
+});
+
+describe("serving the web app", () => {
+  /** A stand-in for apps/web/dist. */
+  function fakeBuild(): string {
+    const root = mkdtempSync(join(tmpdir(), "wubbo-web-"));
+    mkdirSync(join(root, "assets"));
+    writeFileSync(join(root, "index.html"), "<!doctype html><title>Wubbo</title>");
+    writeFileSync(join(root, "assets", "index-abc123.js"), "console.log('hi')");
+    return root;
+  }
+
+  it("serves the page so browsers always check for a new build", async () => {
+    const { app } = setUp({ webRoot: fakeBuild() });
+    const response = await app.request("/");
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain("<title>Wubbo</title>");
+    expect(response.headers.get("cache-control")).toBe("no-cache");
+  });
+
+  it("lets browsers keep the hashed asset files forever", async () => {
+    const { app } = setUp({ webRoot: fakeBuild() });
+    const response = await app.request("/assets/index-abc123.js");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toContain("immutable");
+  });
+
+  it("answers any other page path with the app itself", async () => {
+    const { app } = setUp({ webRoot: fakeBuild() });
+    const response = await app.request("/garden");
+    expect(await response.text()).toContain("<title>Wubbo</title>");
+    expect(response.headers.get("cache-control")).toBe("no-cache");
+  });
+
+  it("still answers a mistyped API path with JSON, not the page", async () => {
+    const { app } = setUp({ webRoot: fakeBuild() });
+    const response = await app.request("/api/v1/nope");
+    expect(response.status).toBe(404);
+    errorResponseSchema.parse(await response.json());
+  });
+});
+
+describe("pet loop", () => {
+  it("saves the pet and its events, so a new loop picks up where it left off", () => {
+    const { loop, store, advance } = setUp();
+    advance(60 * 60_000);
+    loop.interact("pet");
+    loop.save();
+    const saved = store.loadFirst();
+    expect(saved?.simNowMs).toBe(loop.snapshot().nowMs);
+    expect(saved?.state).toEqual(loop.snapshot().pet);
+    expect(store.recentEvents(saved?.id ?? -1, 500).some((e) => e.type === "interacted")).toBe(
+      true,
+    );
+  });
+
+  it("after a long gap it catches up in big steps and sends a fresh snapshot", () => {
+    const { loop, advance } = setUp();
+    const messages: string[] = [];
+    loop.subscribe((message) => messages.push(message.event));
+    advance(8 * 3_600_000);
+    expect(messages).toEqual(["snapshot"]);
+    expect(loop.snapshot().nowMs).toBe(17 * 3_600_000);
+  });
+
+  it("a listener that throws doesn't stop the others", () => {
+    const { loop, advance } = setUp();
+    const received: string[] = [];
+    loop.subscribe(() => {
+      throw new Error("broken page");
+    });
+    loop.subscribe((message) => received.push(message.event));
+    advance(1000);
+    expect(received).toContain("tick");
+  });
+});

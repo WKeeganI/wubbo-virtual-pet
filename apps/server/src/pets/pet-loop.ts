@@ -1,0 +1,148 @@
+import type { BrainEvent, InteractionKind } from "@wubbo/brain";
+import type { LogLine, PetSnapshot, StreamMessage } from "@wubbo/shared";
+import type { InteractResult, LivePet } from "./live-pet.ts";
+import type { PetStore } from "./pet-store.ts";
+
+export interface PetLoopOptions {
+  readonly live: LivePet;
+  readonly store: PetStore;
+  /** Real time (Unix ms) of 00:00 on the pet's first day: its clock is `now() - this`. */
+  readonly clockOriginMs: number;
+  /** Real time, in Unix milliseconds. Passed in so tests can control it. */
+  readonly now: () => number;
+  readonly log: (message: string) => void;
+  /** How often the pet ticks, in real milliseconds. Each tick is one second of pet time. */
+  readonly tickMs?: number;
+  /** How often to write to the database. Rarely, to spare a Raspberry Pi's SD card. */
+  readonly saveEveryMs?: number;
+  /** Further behind than this (e.g. the computer slept) and it catches up in big steps. */
+  readonly maxBehindSeconds?: number;
+  /** The most missed time to simulate; beyond that the clock just jumps. */
+  readonly catchUpCapSeconds?: number;
+}
+
+export type StreamListener = (message: StreamMessage) => void;
+
+export interface PetLoop {
+  snapshot(): PetSnapshot;
+  /** The latest log lines, newest first. */
+  feed(limit: number): LogLine[];
+  interact(kind: InteractionKind): InteractResult;
+  /** Calls `listener` with every update until the returned function is called. */
+  subscribe(listener: StreamListener): () => void;
+  /** Brings the pet up to the current time. The timer calls this; so do the tests. */
+  update(): void;
+  /** Writes the pet and its new events to the database. */
+  save(): void;
+  start(): void;
+  /** Stops the timers and saves. */
+  stop(): void;
+}
+
+const DEFAULTS = {
+  tickMs: 1000,
+  saveEveryMs: 30_000,
+  maxBehindSeconds: 300,
+  catchUpCapSeconds: 24 * 3600,
+};
+
+/**
+ * Keeps one pet alive: ticks it on a timer, saves it now and then, and tells subscribers
+ * (the SSE stream) what changed. The live pet does the work; this adds time and I/O.
+ */
+export function createPetLoop(options: PetLoopOptions): PetLoop {
+  const { live, store, clockOriginMs, now, log } = options;
+  const settings = { ...DEFAULTS, ...options };
+  // `Set` ≈ HashSet<T>: subscribing twice with the same function is harmless.
+  const listeners = new Set<StreamListener>();
+  // Events from a save that failed, retried with the next one.
+  let unsavedEvents: BrainEvent[] = [];
+  let tickTimer: ReturnType<typeof setInterval> | null = null;
+  let saveTimer: ReturnType<typeof setInterval> | null = null;
+
+  function broadcast(message: StreamMessage) {
+    for (const listener of listeners) {
+      try {
+        listener(message);
+      } catch (error) {
+        log(`A stream listener failed: ${String(error)}`);
+      }
+    }
+  }
+
+  function broadcastLines(lines: readonly LogLine[]) {
+    if (lines.length > 0) broadcast({ event: "log", data: { lines: [...lines].reverse() } });
+  }
+
+  function broadcastTick() {
+    broadcast({ event: "tick", data: { nowMs: live.simNowMs, pet: live.state } });
+  }
+
+  function update() {
+    const target = now() - clockOriginMs;
+    const behindSeconds = (target - live.simNowMs) / 1000;
+    if (behindSeconds > settings.maxBehindSeconds) {
+      const result = live.catchUp(target, settings.catchUpCapSeconds);
+      const hours = (seconds: number) => (seconds / 3600).toFixed(1);
+      log(
+        `Caught up ${hours(result.simulatedSeconds)} h of missed time` +
+          (result.skippedSeconds > 0 ? ` (skipped ${hours(result.skippedSeconds)} h)` : ""),
+      );
+      // After a long gap, pages should redraw everything rather than replay it.
+      broadcast({ event: "snapshot", data: live.snapshot() });
+      return;
+    }
+    broadcastLines(live.advanceTo(target, 1));
+    broadcastTick();
+  }
+
+  function save() {
+    const { pet, events } = live.takeUnsaved();
+    const toSave = [...unsavedEvents, ...events];
+    try {
+      store.save(pet, toSave, now());
+      unsavedEvents = [];
+    } catch (error) {
+      unsavedEvents = toSave;
+      log(`Couldn't save the pet (will retry): ${String(error)}`);
+    }
+  }
+
+  return {
+    snapshot: () => live.snapshot(),
+    feed: (limit) => live.log(limit),
+
+    interact(kind) {
+      const result = live.interact(kind);
+      if (result.ok) {
+        broadcastLines(result.lines);
+        if (result.worldChanged)
+          broadcast({ event: "world", data: { world: live.snapshot().world } });
+        broadcastTick();
+      }
+      return result;
+    },
+
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+
+    update,
+    save,
+
+    start() {
+      if (tickTimer) return;
+      update();
+      tickTimer = setInterval(update, settings.tickMs);
+      saveTimer = setInterval(save, settings.saveEveryMs);
+    },
+
+    stop() {
+      if (tickTimer) clearInterval(tickTimer);
+      if (saveTimer) clearInterval(saveTimer);
+      tickTimer = saveTimer = null;
+      save();
+    },
+  };
+}
