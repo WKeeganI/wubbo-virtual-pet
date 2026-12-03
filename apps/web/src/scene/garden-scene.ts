@@ -33,13 +33,13 @@ export async function createGardenScene(
   scene.background = new THREE.Color("#bfe6f7");
   scene.fog = new THREE.Fog("#bfe6f7", 35, 80);
 
-  const camera = new THREE.PerspectiveCamera(
-    45,
-    container.clientWidth / container.clientHeight,
-    0.1,
-    200,
-  );
-  camera.position.set(0, 9, 14);
+  // A page loaded in a hidden tab can report a 0×0 container; 0/0 would make the camera NaN.
+  const startAspect =
+    container.clientHeight > 0 ? container.clientWidth / container.clientHeight : 4 / 3;
+  const camera = new THREE.PerspectiveCamera(45, startAspect, 0.1, 200);
+  /** Where the camera sits relative to what it's looking at. */
+  const CAMERA_OFFSET = new THREE.Vector3(0, 9, 14);
+  camera.position.copy(CAMERA_OFFSET);
 
   // Orbit controls: drag to circle the pet, scroll to zoom, right-drag disabled.
   const controls = new OrbitControls(camera, renderer.domElement);
@@ -100,9 +100,11 @@ export async function createGardenScene(
       let last = performance.now();
       void renderer.setAnimationLoop((now) => {
         // The full gap goes to the simulation (so no time is lost on slow frames or after the
-        // tab was hidden); `update` caps it for animation.
-        const dt = (now - last) / 1000;
-        last = now;
+        // tab was hidden); `update` caps it for animation. A frame without a usable timestamp
+        // (it happens in hidden tabs) counts as no time at all, never as NaN.
+        const time = Number.isFinite(now) ? now : performance.now();
+        const dt = Math.max(0, (time - last) / 1000);
+        last = time;
         onFrame(dt);
         controls.update();
         renderer.render(scene, camera);
@@ -111,7 +113,7 @@ export async function createGardenScene(
 
     update(state, currentWorld, frameSeconds, nowMs) {
       // A long gap would make animations jump; cap the step they see.
-      const dt = Math.min(frameSeconds, 0.1);
+      const dt = Number.isFinite(frameSeconds) ? Math.min(frameSeconds, 0.1) : 0;
       elapsed += dt;
       sky.update(nowMs);
 
@@ -155,6 +157,16 @@ export async function createGardenScene(
           const hop = chatting ? Math.abs(Math.sin(elapsed * 8 + i)) * 0.3 : 0;
           bird.position.set(Math.cos(angle) * 1.7, 3.1 + hop + i * 0.4, Math.sin(angle) * 1.7);
         });
+
+      // If the camera ever ends up somewhere impossible (NaN), nothing can be drawn and every
+      // later step keeps it there: put it back behind the pet instead.
+      if (
+        !Number.isFinite(camera.position.lengthSq()) ||
+        !Number.isFinite(controls.target.lengthSq())
+      ) {
+        controls.target.set(placement.position.x, 0.6, placement.position.z);
+        camera.position.copy(controls.target).add(CAMERA_OFFSET);
+      }
 
       // Keep the camera following the pet: move its target and the camera by the same step.
       const follow = new THREE.Vector3(placement.position.x, 0.6, placement.position.z);

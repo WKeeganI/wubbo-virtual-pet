@@ -18,6 +18,11 @@
   box-sizing: border-box;
 }
 
+/* The hidden attribute always wins, even over elements styled with display: grid or flex. */
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   margin: 0;
@@ -68,6 +73,45 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
+  gap: 8px;
+}
+
+.title-end,
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.card-head {
+  justify-content: space-between;
+}
+
+/* The ▾/▸ button that folds a card away. */
+.minimise {
+  padding: 0;
+  width: 26px;
+  height: 26px;
+  line-height: 1;
+  font-size: 0.85rem;
+  color: var(--muted);
+  background: transparent;
+  box-shadow: none;
+}
+
+/* Hidden HUD: every card and the footer go, leaving only the "Show" button (and dialogs). */
+.hud-hidden > section.card,
+.hud-hidden > .footer {
+  display: none;
+}
+
+.show-hud {
+  pointer-events: auto;
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  box-shadow: 0 6px 24px rgb(31 41 55 / 0.18);
 }
 
 .name {
@@ -149,8 +193,12 @@ body {
 }
 
 .log-card h2 {
-  margin: 0 0 8px;
+  margin: 0;
   font-size: 0.95rem;
+}
+
+.log-card .log {
+  margin-top: 8px;
 }
 
 .log {
@@ -295,13 +343,35 @@ button:focus-visible {
 
 @media (max-width: 760px) {
   #hud {
-    grid-template-columns: 1fr;
+    /* minmax(0, …) lets the column shrink to the screen; plain 1fr would grow to fit the
+       widest content (the row of buttons) and push every card off the right edge. */
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto 1fr auto;
+    /* Room below the buttons for the small print, and for a phone's home bar. */
+    padding-bottom: calc(24px + env(safe-area-inset-bottom));
   }
   .log-card {
-    display: none;
+    grid-column: 1;
+    grid-row: 2;
+    max-height: 40vh;
   }
   .controls {
     grid-column: 1;
+    justify-self: stretch;
+    padding: 10px;
+  }
+  .actions {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .controls button {
+    white-space: nowrap;
+    padding: 8px 12px;
+  }
+  /* A bigger target for fingers. */
+  .minimise {
+    width: 36px;
+    height: 36px;
+    font-size: 1rem;
   }
 }

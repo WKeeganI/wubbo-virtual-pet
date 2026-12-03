@@ -10,6 +10,7 @@ import {
   type NeedName,
 } from "@wubbo/brain";
 import { isUsingObject, type DigestEntry } from "@wubbo/shared";
+import { loadHudPrefs, saveHudPrefs, type HudPrefs, type PrefsStorage } from "./hud-prefs.ts";
 import type { PetView } from "../pet-view.ts";
 import { SPEEDS, type Speed } from "../sim/pet-sim.ts";
 
@@ -75,8 +76,15 @@ function findButton(root: ParentNode, selector: string): HTMLButtonElement {
 export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
   root.innerHTML = `
     <section class="card status" aria-live="polite">
-      <div class="title"><span class="name"></span><span class="clock"></span></div>
+      <div class="title">
+        <span class="name"></span>
+        <span class="title-end">
+          <span class="clock"></span>
+          <button type="button" class="minimise" data-minimise="status" aria-controls="status-details"></button>
+        </span>
+      </div>
       <p class="activity"></p>
+      <div class="details" id="status-details">
       <p class="why"></p>
       <p class="favourite" hidden></p>
       <ul class="needs">
@@ -89,10 +97,14 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
           </li>`,
         ).join("")}
       </ul>
+      </div>
     </section>
     <section class="card log-card">
-      <h2>What's been happening</h2>
-      <ol class="log"></ol>
+      <div class="card-head">
+        <h2>What's been happening</h2>
+        <button type="button" class="minimise" data-minimise="log" aria-controls="log-details"></button>
+      </div>
+      <ol class="log" id="log-details"></ol>
     </section>
     <section class="card controls">
       <div class="actions">
@@ -100,6 +112,7 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
         <button type="button" data-action="pat">🤚 Pat</button>
         <button type="button" data-action="throw">⚽ Throw ball</button>
         <button type="button" data-action="digest">📰 Daily Digest</button>
+        <button type="button" data-action="hide-hud" title="Hide all this and just watch (H)">🙈 Hide</button>
       </div>
       ${
         handlers.onSpeed
@@ -111,6 +124,7 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
       <p class="notice" role="status"></p>
     </section>
     <footer class="footer"></footer>
+    <button type="button" class="show-hud" data-action="show-hud" hidden title="Show the HUD again (H)">👀 Show</button>
     <dialog class="card digest-panel" aria-labelledby="digest-heading">
       <header>
         <h2 id="digest-heading">Daily Digest</h2>
@@ -152,6 +166,66 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
   find(root, '[data-action="close-digest"]').addEventListener("click", () => {
     digestPanel.close();
   });
+  // Minimising and hiding. Choices are remembered in this browser (localStorage). Reading
+  // localStorage can itself throw when storage is blocked, hence the try.
+  const storage: PrefsStorage | null = (() => {
+    try {
+      return window.localStorage;
+    } catch {
+      return null;
+    }
+  })();
+  const smallScreen = window.matchMedia("(max-width: 760px)").matches;
+  let prefs: HudPrefs = loadHudPrefs(storage, smallScreen);
+  const statusDetails = find(root, "#status-details");
+  const logDetails = find(root, "#log-details");
+  const statusToggle = findButton(root, '[data-minimise="status"]');
+  const logToggle = findButton(root, '[data-minimise="log"]');
+  const showButton = findButton(root, '[data-action="show-hud"]');
+
+  function setToggle(button: HTMLButtonElement, minimised: boolean, what: string) {
+    button.textContent = minimised ? "▸" : "▾";
+    button.setAttribute("aria-expanded", String(!minimised));
+    button.setAttribute("aria-label", `${minimised ? "Open" : "Minimise"} ${what}`);
+    button.title = minimised ? `Open ${what}` : `Minimise ${what}`;
+  }
+
+  function applyPrefs() {
+    statusDetails.hidden = prefs.statusMinimised;
+    logDetails.hidden = prefs.logMinimised;
+    setToggle(statusToggle, prefs.statusMinimised, "the status card");
+    setToggle(logToggle, prefs.logMinimised, "the log");
+    root.classList.toggle("hud-hidden", prefs.hidden);
+    showButton.hidden = !prefs.hidden;
+  }
+
+  function changePrefs(change: Partial<HudPrefs>) {
+    prefs = { ...prefs, ...change };
+    saveHudPrefs(storage, prefs);
+    applyPrefs();
+  }
+
+  statusToggle.addEventListener("click", () => {
+    changePrefs({ statusMinimised: !prefs.statusMinimised });
+  });
+  logToggle.addEventListener("click", () => {
+    changePrefs({ logMinimised: !prefs.logMinimised });
+  });
+  find(root, '[data-action="hide-hud"]').addEventListener("click", () => {
+    changePrefs({ hidden: true });
+    showButton.focus();
+  });
+  showButton.addEventListener("click", () => {
+    changePrefs({ hidden: false });
+  });
+  // "H" hides or shows everything, unless the digest is open or a modifier key is held.
+  window.addEventListener("keydown", (event) => {
+    if (event.key.toLowerCase() !== "h" || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (digestPanel.open) return;
+    changePrefs({ hidden: !prefs.hidden });
+  });
+  applyPrefs();
+
   const { onSpeed } = handlers;
   for (const button of speedButtons) {
     button.addEventListener("click", () => {
