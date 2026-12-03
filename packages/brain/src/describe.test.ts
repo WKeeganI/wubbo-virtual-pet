@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   describeActivity,
+  describeEvent,
   explainDecision,
   formatSimTime,
   summarizeActivities,
@@ -23,6 +24,21 @@ describe("describing the pet", () => {
     const explanation = explainDecision(decision);
     expect(explanation).toMatch(/^hunger was 15/);
     expect(explanation).toContain("next best:");
+  });
+
+  it("turns events into log lines in plain words, skipping the small ones", () => {
+    expect(describeEvent({ type: "needLow", atMs: 0, need: "social", value: 19 }, "Pebble")).toBe(
+      "Pebble is feeling lonely",
+    );
+    expect(describeEvent({ type: "needEmpty", atMs: 0, need: "hunger" }, "Pebble")).toBe(
+      "Pebble is desperately hungry!",
+    );
+    expect(
+      describeEvent(
+        { type: "started", atMs: 0, actionId: "eat", label: "eating", objectId: "bowl" },
+        "Pebble",
+      ),
+    ).toBeNull();
   });
 
   it("formats simulated time as day and clock", () => {

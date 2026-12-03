@@ -78,7 +78,7 @@ export function createStarterWorld(): World {
         actions: [
           {
             id: "chat",
-            label: "chirping with the birds in the tree",
+            label: "chatting with the birds in the tree",
             durationSeconds: 12 * MINUTE,
             effects: { social: 30, fun: 4 },
             tags: ["social"],

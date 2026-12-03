@@ -1,0 +1,12 @@
+{
+  // Browser code: gets the DOM types. Vite does the bundling, so modules resolve the way a
+  // bundler does rather than the way Node does.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "types": ["vite/client"]
+  },
+  "include": ["src", "*.ts"]
+}

@@ -44,7 +44,7 @@ describe("a simulated day", () => {
       "sleeping in the bed",
       "playing with the ball",
       "splashing in the pond",
-      "chirping with the birds in the tree",
+      "chatting with the birds in the tree",
     ]) {
       expect(done).toContain(label);
     }

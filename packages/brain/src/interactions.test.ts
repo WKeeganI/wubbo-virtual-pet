@@ -1,0 +1,54 @@
+import { describe, expect, it } from "vitest";
+import { describeEvent } from "./describe.ts";
+import { interact, moveObject } from "./interactions.ts";
+import { createPet } from "./pet.ts";
+import { createStarterWorld } from "./starter-world.ts";
+
+describe("visitor interactions", () => {
+  it("feeding a hungry pet fills it up a bit", () => {
+    const pet = createPet({ name: "Pebble", needs: { hunger: 30 } });
+    expect(interact(pet, "feed", 0).state.needs.hunger).toBe(50);
+  });
+
+  it("a pat helps with loneliness and boredom", () => {
+    const pet = createPet({ name: "Pebble", needs: { social: 40, fun: 40 } });
+    const { needs } = interact(pet, "pet", 0).state;
+    expect(needs.social).toBe(55);
+    expect(needs.fun).toBe(45);
+  });
+
+  it("doesn't interrupt what the pet is doing", () => {
+    const pet = createPet({ name: "Pebble" });
+    const busy = {
+      ...pet,
+      activity: {
+        kind: "performing" as const,
+        commitment: {
+          action: { id: "nap", label: "napping", durationSeconds: 60, effects: {}, tags: [] },
+          objectId: null,
+          target: pet.position,
+        },
+        remainingSeconds: 30,
+      },
+    };
+    expect(interact(busy, "pet", 0).state.activity).toBe(busy.activity);
+  });
+
+  it("reports what happened in the pet's own name", () => {
+    const { event } = interact(createPet({ name: "Pebble" }), "feed", 1000);
+    expect(event).toEqual({
+      type: "interacted",
+      atMs: 1000,
+      kind: "feed",
+      label: "was given a snack",
+    });
+    expect(describeEvent(event, "Pebble")).toBe("Pebble was given a snack");
+  });
+
+  it("throwing the ball moves it without changing the original world", () => {
+    const world = createStarterWorld();
+    const moved = moveObject(world, "ball", { x: -9, z: 9 });
+    expect(moved.objects.find((o) => o.id === "ball")?.position).toEqual({ x: -9, z: 9 });
+    expect(world.objects.find((o) => o.id === "ball")?.position).toEqual({ x: 5, z: -5 });
+  });
+});

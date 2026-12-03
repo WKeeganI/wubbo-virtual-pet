@@ -1,0 +1,155 @@
+import type { PetState, Vec2, World } from "@wubbo/brain";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import * as THREE from "three/webgpu";
+import { createIsland, createObjectMesh } from "./objects.ts";
+import { createPetMesh } from "./pet-mesh.ts";
+import { placePet } from "./placement.ts";
+
+export interface GardenScene {
+  /** Which graphics API the renderer ended up using. */
+  readonly backend: "WebGPU" | "WebGL 2";
+  /** Calls `onFrame` before drawing every frame, with seconds since the last frame. */
+  start(onFrame: (dtSeconds: number) => void): void;
+  /** Moves everything to match the pet and world. */
+  update(state: PetState, world: World, dtSeconds: number): void;
+}
+
+/** Sets up the 3D garden: renderer, camera, lights, island, objects and the pet. */
+export async function createGardenScene(
+  container: HTMLElement,
+  world: World,
+): Promise<GardenScene> {
+  // WebGPURenderer uses WebGPU where the browser supports it and falls back to WebGL 2.
+  const renderer = new THREE.WebGPURenderer({ antialias: true });
+  await renderer.init();
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(container.clientWidth, container.clientHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  container.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color("#bfe6f7");
+  scene.fog = new THREE.Fog("#bfe6f7", 35, 80);
+
+  const camera = new THREE.PerspectiveCamera(
+    45,
+    container.clientWidth / container.clientHeight,
+    0.1,
+    200,
+  );
+  camera.position.set(0, 9, 14);
+
+  // Orbit controls: drag to circle the pet, scroll to zoom, right-drag disabled.
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.enablePan = false;
+  controls.minDistance = 5;
+  controls.maxDistance = 32;
+  controls.maxPolarAngle = Math.PI * 0.45;
+
+  scene.add(new THREE.HemisphereLight("#e8f6ff", "#6b8f4e", 1.6));
+  const sun = new THREE.DirectionalLight("#fff4e0", 2.4);
+  sun.position.set(12, 20, 8);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  const shadowSize = world.halfSize * 1.6;
+  sun.shadow.camera.left = -shadowSize;
+  sun.shadow.camera.right = shadowSize;
+  sun.shadow.camera.top = shadowSize;
+  sun.shadow.camera.bottom = -shadowSize;
+  scene.add(sun);
+
+  scene.add(createIsland(world));
+  const objectMeshes = new Map<string, THREE.Group>();
+  for (const object of world.objects) {
+    const mesh = createObjectMesh(object);
+    objectMeshes.set(object.id, mesh);
+    scene.add(mesh);
+  }
+
+  const pet = createPetMesh();
+  scene.add(pet.group);
+  let facing: Vec2 = { x: 0, z: 1 };
+  let yaw = 0;
+  let elapsed = 0;
+
+  window.addEventListener("resize", () => {
+    camera.aspect = container.clientWidth / container.clientHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(container.clientWidth, container.clientHeight);
+  });
+
+  // `isWebGPUBackend` exists on the backend at runtime but isn't in the type definitions.
+  const backendInfo = renderer.backend as unknown as { isWebGPUBackend?: boolean };
+
+  return {
+    backend: backendInfo.isWebGPUBackend ? "WebGPU" : "WebGL 2",
+
+    start(onFrame) {
+      let last = performance.now();
+      void renderer.setAnimationLoop((now) => {
+        // The full gap goes to the simulation (so no time is lost on slow frames or after the
+        // tab was hidden); `update` caps it for animation.
+        const dt = (now - last) / 1000;
+        last = now;
+        onFrame(dt);
+        controls.update();
+        renderer.render(scene, camera);
+      });
+    },
+
+    update(state, currentWorld, frameSeconds) {
+      // A long gap would make animations jump; cap the step they see.
+      const dt = Math.min(frameSeconds, 0.1);
+      elapsed += dt;
+
+      for (const object of currentWorld.objects) {
+        objectMeshes.get(object.id)?.position.set(object.position.x, 0, object.position.z);
+      }
+
+      const placement = placePet(state, facing);
+      facing = placement.facing;
+      const targetYaw = Math.atan2(facing.x, facing.z);
+      // Turn the short way round, eased.
+      const turn = Math.atan2(Math.sin(targetYaw - yaw), Math.cos(targetYaw - yaw));
+      yaw += turn * (1 - Math.exp(-dt * 10));
+      pet.group.position.set(placement.position.x, placement.lift, placement.position.z);
+      pet.group.rotation.y = yaw;
+      pet.animate(state, elapsed, dt);
+
+      // While playing, the ball bounces around in front of the pet.
+      const ball = objectMeshes.get("ball");
+      if (
+        ball &&
+        state.activity.kind === "performing" &&
+        state.activity.commitment.objectId === "ball"
+      ) {
+        const bounce = Math.abs(Math.sin(elapsed * 6 + 1)) * 0.6;
+        ball.position.set(
+          placement.position.x + Math.sin(yaw) * 0.8,
+          bounce,
+          placement.position.z + Math.cos(yaw) * 0.8,
+        );
+      }
+
+      // The birds circle the tree, and hop about when the pet comes to chat.
+      const tree = objectMeshes.get("tree");
+      const chatting =
+        state.activity.kind === "performing" && state.activity.commitment.objectId === "tree";
+      tree?.children
+        .filter((child) => child.name === "bird")
+        .forEach((bird, i) => {
+          const angle = elapsed * (chatting ? 1.6 : 0.6) + i * Math.PI;
+          const hop = chatting ? Math.abs(Math.sin(elapsed * 8 + i)) * 0.3 : 0;
+          bird.position.set(Math.cos(angle) * 1.7, 3.1 + hop + i * 0.4, Math.sin(angle) * 1.7);
+        });
+
+      // Keep the camera following the pet: move its target and the camera by the same step.
+      const follow = new THREE.Vector3(placement.position.x, 0.6, placement.position.z);
+      const step = follow.sub(controls.target).multiplyScalar(1 - Math.exp(-dt * 3));
+      controls.target.add(step);
+      camera.position.add(step);
+    },
+  };
+}

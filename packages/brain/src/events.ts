@@ -1,3 +1,4 @@
+import type { InteractionKind } from "./interactions.ts";
 import type { NeedName } from "./needs.ts";
 import type { Decision } from "./scoring.ts";
 
@@ -28,4 +29,10 @@ export type BrainEvent =
       readonly need: NeedName;
       readonly value: number;
     }
-  | { readonly type: "needEmpty"; readonly atMs: number; readonly need: NeedName };
+  | { readonly type: "needEmpty"; readonly atMs: number; readonly need: NeedName }
+  | {
+      readonly type: "interacted";
+      readonly atMs: number;
+      readonly kind: InteractionKind;
+      readonly label: string;
+    };

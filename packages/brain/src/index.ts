@@ -1,6 +1,7 @@
 // The brain's public API. Everything outside this package imports from here.
 export * from "./describe.ts";
 export type * from "./events.ts";
+export * from "./interactions.ts";
 export * from "./needs.ts";
 export * from "./personality.ts";
 export * from "./pet.ts";

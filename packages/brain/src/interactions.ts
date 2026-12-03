@@ -1,0 +1,42 @@
+import type { BrainEvent } from "./events.ts";
+import { applyNeedChanges, type NeedChanges } from "./needs.ts";
+import type { PetState } from "./pet.ts";
+import type { Vec2 } from "./vec.ts";
+import type { World } from "./world.ts";
+
+/**
+ * Things a visitor can do for the pet. They change its needs straight away but don't
+ * interrupt what it's doing: the pet still decides for itself.
+ */
+// `satisfies` checks the object against a type without widening it, so the keys stay
+// known ("feed" | "pet" | "throwBall") and `InteractionKind` below can be derived from them.
+export const INTERACTIONS = {
+  feed: { label: "was given a snack", effects: { hunger: 20 } },
+  pet: { label: "got a pat", effects: { social: 15, fun: 5 } },
+  throwBall: { label: "watched the ball fly", effects: { fun: 5 } },
+} as const satisfies Record<string, { label: string; effects: NeedChanges }>;
+
+export type InteractionKind = keyof typeof INTERACTIONS;
+
+/** Applies a visitor's interaction to the pet. */
+export function interact(
+  state: PetState,
+  kind: InteractionKind,
+  nowMs: number,
+): { readonly state: PetState; readonly event: BrainEvent } {
+  const interaction = INTERACTIONS[kind];
+  return {
+    state: { ...state, needs: applyNeedChanges(state.needs, interaction.effects, 1) },
+    event: { type: "interacted", atMs: nowMs, kind, label: interaction.label },
+  };
+}
+
+/** A copy of the world with one object moved, e.g. after the ball is thrown. */
+export function moveObject(world: World, objectId: string, position: Vec2): World {
+  return {
+    ...world,
+    objects: world.objects.map((object) =>
+      object.id === objectId ? { ...object, position } : object,
+    ),
+  };
+}

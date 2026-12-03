@@ -1,4 +1,5 @@
 import type { BrainEvent } from "./events.ts";
+import type { NeedName } from "./needs.ts";
 import type { PetState } from "./pet.ts";
 import type { Decision } from "./scoring.ts";
 
@@ -24,6 +25,35 @@ export function explainDecision(decision: Decision): string {
   const why = reasons.length > 0 ? reasons.join(", ") : "nothing pressing";
   const runnerUp = decision.runnerUp ? `; next best: ${decision.runnerUp.label}` : "";
   return `${why}${runnerUp}`;
+}
+
+/** How a low need feels, for log lines: hunger → "hungry". */
+export const NEED_FEELINGS: Readonly<Record<NeedName, string>> = {
+  hunger: "hungry",
+  energy: "tired",
+  fun: "bored",
+  social: "lonely",
+  hygiene: "grubby",
+};
+
+/**
+ * One log line for an event, or null for events too small to mention (like arriving).
+ * Written by code, so the pet can still "say" what it's doing with AI turned off.
+ */
+export function describeEvent(event: BrainEvent, petName: string): string | null {
+  switch (event.type) {
+    case "decided":
+      return `${petName} starts ${event.decision.label} (${explainDecision(event.decision)})`;
+    case "needLow":
+      return `${petName} is feeling ${NEED_FEELINGS[event.need]}`;
+    case "needEmpty":
+      return `${petName} is desperately ${NEED_FEELINGS[event.need]}!`;
+    case "interacted":
+      return `${petName} ${event.label}`;
+    case "started":
+    case "finished":
+      return null;
+  }
 }
 
 /** Formats simulated time (milliseconds since day 1, 00:00) as "day 1 07:05". */

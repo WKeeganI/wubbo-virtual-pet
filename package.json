@@ -10,6 +10,8 @@
     "node": ">=26"
   },
   "scripts": {
+    "dev": "pnpm --filter @wubbo/web dev",
+    "build": "pnpm -r --if-present build",
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "eslint .",
