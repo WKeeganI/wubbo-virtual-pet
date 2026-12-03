@@ -77,11 +77,18 @@ export async function createGardenScene(
   let yaw = 0;
   let elapsed = 0;
 
-  window.addEventListener("resize", () => {
-    camera.aspect = container.clientWidth / container.clientHeight;
+  // Follow the container's size, not just the window's: an embedded view (or a panel being
+  // dragged) can change size without a window "resize" event, which used to leave a stale,
+  // oversized canvas showing only its top-left corner of sky.
+  const fit = () => {
+    const width = container.clientWidth;
+    const height = container.clientHeight;
+    if (width === 0 || height === 0) return;
+    camera.aspect = width / height;
     camera.updateProjectionMatrix();
-    renderer.setSize(container.clientWidth, container.clientHeight);
-  });
+    renderer.setSize(width, height);
+  };
+  new ResizeObserver(fit).observe(container);
 
   // `isWebGPUBackend` exists on the backend at runtime but isn't in the type definitions.
   const backendInfo = renderer.backend as unknown as { isWebGPUBackend?: boolean };

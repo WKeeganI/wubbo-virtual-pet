@@ -33,6 +33,9 @@ body {
 
 #world canvas {
   display: block;
+  /* Never larger than the view, even for a moment before it's resized. */
+  width: 100% !important;
+  height: 100% !important;
 }
 
 /* The HUD covers the screen but lets clicks through to the 3D view, except on its cards. */
