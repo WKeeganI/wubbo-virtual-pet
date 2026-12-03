@@ -33,14 +33,29 @@ export interface MoveInput {
   readonly turnPitch: number;
 }
 
-/** Something you can't walk through: a circle on the ground, this tall. */
-export interface Obstacle {
-  readonly x: number;
-  readonly z: number;
-  readonly radius: number;
-  /** Jump higher than this and you clear it. */
-  readonly height: number;
-}
+/**
+ * Something you can't walk through: a circle (a tree, a rock, the pet) or an upright box (a
+ * building) on the ground, this tall. The same shapes as the brain's world obstacles, so
+ * those can be passed straight in.
+ */
+export type Obstacle =
+  | {
+      readonly shape: "circle";
+      readonly x: number;
+      readonly z: number;
+      readonly radius: number;
+      /** Jump higher than this and you clear it. */
+      readonly height: number;
+    }
+  | {
+      readonly shape: "box";
+      /** The box's centre. */
+      readonly x: number;
+      readonly z: number;
+      readonly halfWidth: number;
+      readonly halfDepth: number;
+      readonly height: number;
+    };
 
 export interface PlayerWorld {
   /** You stay within this distance of the centre (the island's edge). */
@@ -113,22 +128,13 @@ export function stepPlayer(
     grounded = true;
   }
 
-  // Bump into things you're not high enough to clear: push out to the edge of each circle.
+  // Bump into things you're not high enough to clear: push out to just touching each one.
   for (const obstacle of world.obstacles) {
     if (y >= obstacle.height) continue;
-    const dx = x - obstacle.x;
-    const dz = z - obstacle.z;
-    const distance = Math.hypot(dx, dz);
-    const minimum = obstacle.radius + PLAYER.radius;
-    if (distance >= minimum) continue;
-    if (distance < 1e-6) {
-      // Exactly in the middle: step out the way you came from.
-      x = obstacle.x + Math.sin(yaw) * minimum;
-      z = obstacle.z + Math.cos(yaw) * minimum;
-    } else {
-      x = obstacle.x + (dx / distance) * minimum;
-      z = obstacle.z + (dz / distance) * minimum;
-    }
+    const pushed =
+      obstacle.shape === "circle" ? outOfCircle(x, z, obstacle, yaw) : outOfBox(x, z, obstacle);
+    x = pushed.x;
+    z = pushed.z;
   }
 
   // Stay on the island.
@@ -140,4 +146,50 @@ export function stepPlayer(
   }
 
   return { x, y, z, velocityY, yaw, pitch, grounded };
+}
+
+/** Where you end up after bumping a circle: on its edge, the side you were on. */
+function outOfCircle(
+  x: number,
+  z: number,
+  circle: Extract<Obstacle, { shape: "circle" }>,
+  yaw: number,
+): { x: number; z: number } {
+  const dx = x - circle.x;
+  const dz = z - circle.z;
+  const distance = Math.hypot(dx, dz);
+  const minimum = circle.radius + PLAYER.radius;
+  if (distance >= minimum) return { x, z };
+  if (distance < 1e-6) {
+    // Exactly in the middle: step out the way you came from.
+    return { x: circle.x + Math.sin(yaw) * minimum, z: circle.z + Math.cos(yaw) * minimum };
+  }
+  return { x: circle.x + (dx / distance) * minimum, z: circle.z + (dz / distance) * minimum };
+}
+
+/** Where you end up after bumping a box: just outside its nearest wall or corner. */
+function outOfBox(
+  x: number,
+  z: number,
+  box: Extract<Obstacle, { shape: "box" }>,
+): { x: number; z: number } {
+  const r = PLAYER.radius;
+  // The nearest point of the box to you.
+  const nearX = Math.min(box.x + box.halfWidth, Math.max(box.x - box.halfWidth, x));
+  const nearZ = Math.min(box.z + box.halfDepth, Math.max(box.z - box.halfDepth, z));
+  const dx = x - nearX;
+  const dz = z - nearZ;
+  const distance = Math.hypot(dx, dz);
+  if (distance >= r) return { x, z };
+  if (distance > 1e-6) return { x: nearX + (dx / distance) * r, z: nearZ + (dz / distance) * r };
+  // Inside the box: out through whichever wall is closest.
+  const toRight = box.x + box.halfWidth - x;
+  const toLeft = x - (box.x - box.halfWidth);
+  const toFront = box.z + box.halfDepth - z;
+  const toBack = z - (box.z - box.halfDepth);
+  const nearest = Math.min(toRight, toLeft, toFront, toBack);
+  if (nearest === toRight) return { x: box.x + box.halfWidth + r, z };
+  if (nearest === toLeft) return { x: box.x - box.halfWidth - r, z };
+  if (nearest === toFront) return { x, z: box.z + box.halfDepth + r };
+  return { x, z: box.z - box.halfDepth - r };
 }

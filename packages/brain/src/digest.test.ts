@@ -64,17 +64,17 @@ describe("today's tally", () => {
 describe("the digest's facts", () => {
   it("counts meals and proper sleep, and lists activities by time spent", () => {
     const today = dayOf([
-      finished("bed.sleep", "sleeping in the bed", 6 * 3600, ["rest"]),
+      finished("house.sleep", "sleeping in the house", 6 * 3600, ["rest"]),
       finished("bowl.eat", "eating from the bowl", 360, ["food"]),
       finished("bowl.eat", "eating from the bowl", 360, ["food"]),
-      finished("bed.nap", "napping in the bed", 2700, ["rest"]),
+      finished("house.nap", "napping in the house", 2700, ["rest"]),
     ]);
     const facts = buildDigest(today, 23 * HOUR_MS, noNight, DEFAULT_TUNING);
     expect(facts.meals).toBe(2);
     expect(facts.sleptSeconds).toBe(6 * 3600);
     expect(facts.activities.map((a) => a.label)).toEqual([
-      "sleeping in the bed",
-      "napping in the bed",
+      "sleeping in the house",
+      "napping in the house",
       "eating from the bowl",
     ]);
     expect(facts.fromMs).toBe(7 * HOUR_MS);

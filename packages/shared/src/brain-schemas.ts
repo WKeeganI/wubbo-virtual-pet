@@ -12,6 +12,7 @@ import {
   type Memory,
   type Moment,
   type Needs,
+  type Obstacle,
   type PetState,
   type Personality,
   type Today,
@@ -87,16 +88,39 @@ const worldObjectSchema: z.ZodType<WorldObject> = z.strictObject({
   actions: z.array(actionDefSchema),
 });
 
+const obstacleSchema: z.ZodType<Obstacle> = z.discriminatedUnion("shape", [
+  z.strictObject({
+    shape: z.literal("circle"),
+    kind: z.string(),
+    x: z.number(),
+    z: z.number(),
+    radius: z.number(),
+    height: z.number(),
+  }),
+  z.strictObject({
+    shape: z.literal("box"),
+    kind: z.string(),
+    x: z.number(),
+    z: z.number(),
+    halfWidth: z.number(),
+    halfDepth: z.number(),
+    height: z.number(),
+  }),
+]);
+
 export const worldSchema: z.ZodType<World> = z.strictObject({
+  version: z.number().default(1), // added with the bigger garden; older saves are version 1
   halfSize: z.number(),
   objects: z.array(worldObjectSchema),
   freeActions: z.array(freeActionDefSchema),
+  obstacles: z.array(obstacleSchema).default([]), // added with the bigger garden
 });
 
 const commitmentSchema: z.ZodType<Commitment> = z.strictObject({
   action: actionDefSchema,
   objectId: z.string().nullable(),
   target: vec2Schema,
+  path: z.array(vec2Schema).default([]), // added with pathfinding: empty walks straight there
 });
 
 /** `discriminatedUnion` picks the branch by `kind`, like the brain's `switch (activity.kind)`. */

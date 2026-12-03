@@ -36,11 +36,52 @@ export interface FreeActionDef extends ActionDef {
   readonly where: "here" | "anywhere";
 }
 
+/**
+ * Something solid: a tree trunk, a bush, a rock or a building. The pet finds its way around
+ * them (paths.ts), and visitors walking in first person bump into them. `kind` says what it
+ * is, so the 3D scene knows what to draw; the brain only cares about the shape.
+ */
+export type Obstacle =
+  | {
+      readonly shape: "circle";
+      readonly kind: string;
+      readonly x: number;
+      readonly z: number;
+      readonly radius: number;
+      /** How tall it is (metres): a visitor can jump over something lower than a jump. */
+      readonly height: number;
+    }
+  | {
+      readonly shape: "box";
+      readonly kind: string;
+      /** The centre of the box. */
+      readonly x: number;
+      readonly z: number;
+      readonly halfWidth: number; // along x
+      readonly halfDepth: number; // along z
+      readonly height: number;
+    };
+
 export interface World {
-  /** The ground is a square from -halfSize to +halfSize metres on both x and z. */
+  /**
+   * Which layout of the world this is. A saved pet whose world is an older version is moved
+   * into the current starter world when the server starts.
+   */
+  readonly version: number;
+  /** The pet lives in the square from -halfSize to +halfSize metres on both x and z. */
   readonly halfSize: number;
   readonly objects: readonly WorldObject[];
   readonly freeActions: readonly FreeActionDef[];
+  /** Everything solid, inside the pet's square and out (the forest beyond its edge). */
+  readonly obstacles: readonly Obstacle[];
+}
+
+/**
+ * How far the island reaches from the centre: far enough that the corners of the pet's
+ * square stay on the grass, with room around them.
+ */
+export function islandRadius(world: Pick<World, "halfSize">): number {
+  return world.halfSize * Math.SQRT2 + 1.5;
 }
 
 /**

@@ -7,7 +7,9 @@ import { distance, type PetState, type Vec2 } from "@wubbo/brain";
  */
 export const USE_SPOTS: Readonly<Record<string, { standOff: number; lift: number }>> = {
   bowl: { standOff: 0.95, lift: 0 },
-  bed: { standOff: 0, lift: 0.2 },
+  // The pet goes in through the door (and out of sight): no stand-off.
+  house: { standOff: 0, lift: 0 },
+  shed: { standOff: 0, lift: 0 },
   ball: { standOff: 0.75, lift: 0 },
   pond: { standOff: 0, lift: -0.25 },
   tree: { standOff: 1.3, lift: 0 },
@@ -31,14 +33,17 @@ function normalise(v: Vec2): Vec2 | null {
 /** Works out where and which way to draw the pet. */
 export function placePet(state: PetState, lastFacing: Vec2): Placement {
   const { activity } = state;
-  if (activity.kind === "idle" || activity.commitment.objectId === null) {
-    const travel =
+  // On the way somewhere, before the last leg of the route (or heading nowhere in particular):
+  // draw it where it is, facing the next waypoint.
+  const enRoute = activity.kind === "moving" && activity.commitment.path.length > 1;
+  if (activity.kind === "idle" || activity.commitment.objectId === null || enRoute) {
+    const next =
       activity.kind === "moving"
-        ? normalise({
-            x: activity.commitment.target.x - state.position.x,
-            z: activity.commitment.target.z - state.position.z,
-          })
+        ? (activity.commitment.path[0] ?? activity.commitment.target)
         : null;
+    const travel = next
+      ? normalise({ x: next.x - state.position.x, z: next.z - state.position.z })
+      : null;
     return { position: state.position, lift: 0, facing: travel ?? lastFacing };
   }
 

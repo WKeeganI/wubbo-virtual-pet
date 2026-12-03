@@ -69,34 +69,47 @@ export function tick(state: PetState, input: TickInput): TickResult {
 
       case "moving": {
         const { commitment } = activity;
-        const secondsToArrive = distance(pet.position, commitment.target) / tuning.walkSpeed;
-        const used = Math.min(remaining, secondsToArrive);
+        // Walk to the next waypoint on the route (or straight to the target).
+        const next = commitment.path[0] ?? commitment.target;
+        const secondsToNext = distance(pet.position, next) / tuning.walkSpeed;
+        const used = Math.min(remaining, secondsToNext);
         const needs = decayNeeds(pet.needs, tuning.decayPerHour, used);
         elapsed += used;
         events.push(...needEvents(pet.needs, needs, input.nowMs + elapsed * 1000, tuning));
         pet = {
           ...pet,
           needs,
-          position: moveTowards(pet.position, commitment.target, used * tuning.walkSpeed),
+          position: moveTowards(pet.position, next, used * tuning.walkSpeed),
         };
-        if (used >= secondsToArrive - EPSILON) {
+        if (used < secondsToNext - EPSILON) break;
+        if (commitment.path.length > 1) {
+          // At a waypoint: on to the next one.
           pet = {
             ...pet,
-            position: commitment.target,
+            position: next,
             activity: {
-              kind: "performing",
-              commitment,
-              remainingSeconds: commitment.action.durationSeconds,
+              kind: "moving",
+              commitment: { ...commitment, path: commitment.path.slice(1) },
             },
           };
-          events.push({
-            type: "started",
-            atMs: input.nowMs + elapsed * 1000,
-            actionId: commitment.action.id,
-            label: commitment.action.label,
-            objectId: commitment.objectId,
-          });
+          break;
         }
+        pet = {
+          ...pet,
+          position: commitment.target,
+          activity: {
+            kind: "performing",
+            commitment: { ...commitment, path: [] },
+            remainingSeconds: commitment.action.durationSeconds,
+          },
+        };
+        events.push({
+          type: "started",
+          atMs: input.nowMs + elapsed * 1000,
+          actionId: commitment.action.id,
+          label: commitment.action.label,
+          objectId: commitment.objectId,
+        });
         break;
       }
 

@@ -8,6 +8,7 @@ export type * from "./events.ts";
 export * from "./interactions.ts";
 export * from "./memory.ts";
 export * from "./needs.ts";
+export * from "./paths.ts";
 export * from "./personality.ts";
 export * from "./pet.ts";
 export * from "./rng.ts";

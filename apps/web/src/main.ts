@@ -188,7 +188,18 @@ async function main() {
   const name = view.state.name;
   document.title = name === DEFAULT_NAME ? "Wubbo" : `${name} · a wubbo`;
 
+  // ?stats shows what the renderer is doing in the corner, for keeping the garden fast.
+  const showStats = params.has("stats");
+  let statsTimer = 0;
+
   scene.start((dt) => {
+    if (showStats && (statsTimer += dt) > 0.5) {
+      statsTimer = 0;
+      const { fps, drawCalls, triangles } = scene.stats();
+      hud.setFooter(
+        `${fps.toString()} fps · ${drawCalls.toString()} draws · ${Math.round(triangles / 1000).toString()}k triangles`,
+      );
+    }
     mode.advance(dt);
     scene.update(view.state, view.world, dt, view.nowMs);
     hud.update(view);

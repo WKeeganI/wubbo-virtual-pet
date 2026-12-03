@@ -48,7 +48,7 @@ describe("a simulated day", () => {
     const done = new Set(summarizeActivities(runDay(seed).events).map((a) => a.label));
     for (const label of [
       "eating from the bowl",
-      "sleeping in the bed",
+      "sleeping in the house",
       "playing with the ball",
       "splashing in the pond",
       "chatting with the birds in the tree",
@@ -141,7 +141,8 @@ describe("a simulated week", () => {
       )?.key;
     expect(favouriteOf({ playful: 1 })).toBe("ball.play");
     expect(favouriteOf({ sociable: 1 })).toBe("tree.chat");
-    expect(favouriteOf({ curious: 1 })).toBe("wander");
+    // Curiosity is about exploring: wandering, or pottering about in the shed.
+    expect(["wander", "shed.potter"]).toContain(favouriteOf({ curious: 1 }));
     expect(favouriteOf({ tidy: 1 })).toBe("pond.bathe");
   });
 });

@@ -86,7 +86,7 @@ describe("jumping", () => {
 describe("bumping into things", () => {
   const tree: PlayerWorld = {
     edgeRadius: 100,
-    obstacles: [{ x: 0, z: -3, radius: 0.4, height: 10 }],
+    obstacles: [{ shape: "circle", x: 0, z: -3, radius: 0.4, height: 10 }],
   };
 
   it("can't walk through the tree", () => {
@@ -104,11 +104,23 @@ describe("bumping into things", () => {
   it("can jump over something low", () => {
     const bowl: PlayerWorld = {
       edgeRadius: 100,
-      obstacles: [{ x: 0, z: -1.2, radius: 0.5, height: 0.3 }],
+      obstacles: [{ shape: "circle", x: 0, z: -1.2, radius: 0.5, height: 0.3 }],
     };
     let player = stepPlayer(standingAt(0, 0, 0), { ...still, jump: true }, FRAME, bowl);
     player = hold(player, { ...still, forward: 1 }, 1, bowl);
     expect(player.z).toBeLessThan(-1.2 - 0.5);
+  });
+
+  it("can't walk through a building's wall, but slides along it", () => {
+    const shed: PlayerWorld = {
+      edgeRadius: 100,
+      obstacles: [{ shape: "box", x: 0, z: -4, halfWidth: 20, halfDepth: 1, height: 3 }],
+    };
+    const straight = hold(standingAt(0, 0, 0), { ...still, forward: 1 }, 3, shed);
+    expect(straight.z).toBeCloseTo(-3 + PLAYER.radius, 5);
+    const angled = hold(standingAt(0, 0, Math.PI / 6), { ...still, forward: 1 }, 3, shed);
+    expect(angled.z).toBeCloseTo(-3 + PLAYER.radius, 5);
+    expect(angled.x).toBeLessThan(-1);
   });
 
   it("stays on the island", () => {

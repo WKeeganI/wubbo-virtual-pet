@@ -27,6 +27,7 @@ describe("visitor interactions", () => {
           action: { id: "nap", label: "napping", durationSeconds: 60, effects: {}, tags: [] },
           objectId: null,
           target: pet.position,
+          path: [],
         },
         remainingSeconds: 30,
       },
@@ -49,6 +50,6 @@ describe("visitor interactions", () => {
     const world = createStarterWorld();
     const moved = moveObject(world, "ball", { x: -9, z: 9 });
     expect(moved.objects.find((o) => o.id === "ball")?.position).toEqual({ x: -9, z: 9 });
-    expect(world.objects.find((o) => o.id === "ball")?.position).toEqual({ x: 5, z: -5 });
+    expect(world.objects.find((o) => o.id === "ball")?.position).toEqual({ x: 3, z: 6 });
   });
 });

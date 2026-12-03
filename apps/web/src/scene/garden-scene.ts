@@ -1,4 +1,11 @@
-import type { PetState, Vec2, World } from "@wubbo/brain";
+import {
+  DEFAULT_TUNING,
+  islandRadius,
+  nightness,
+  type PetState,
+  type Vec2,
+  type World,
+} from "@wubbo/brain";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import * as THREE from "three/webgpu";
 import { orbitByKeys, PAN_SPEED, panTarget } from "../player/birdseye.ts";
@@ -12,11 +19,12 @@ import {
   yawTowards,
   type PlayerState,
 } from "../player/movement.ts";
-import { createIsland, createObjectMesh, islandRadius } from "./objects.ts";
+import { createIsland, createObjectMesh } from "./objects.ts";
 import { createTouchControls } from "../player/touch-controls.ts";
 import { obstaclesFor } from "./obstacles.ts";
 import { createPetMesh } from "./pet-mesh.ts";
 import { placePet } from "./placement.ts";
+import { createScenery } from "./scenery.ts";
 import { createSky } from "./sky.ts";
 
 /** Watching from above (following the pet), or walking around in first person. */
@@ -32,6 +40,8 @@ export interface GardenScene {
   readonly following: boolean;
   /** Goes back to following the pet. */
   follow(): void;
+  /** How hard the renderer is working: frames per second, draw calls and triangles. */
+  stats(): { fps: number; drawCalls: number; triangles: number };
   /** Calls `onFrame` before drawing every frame, with seconds since the last frame. */
   start(onFrame: (dtSeconds: number) => void): void;
   /** Moves everything to match the pet and world, and sets the sky for the pet's clock. */
@@ -54,7 +64,8 @@ export async function createGardenScene(
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color("#bfe6f7");
-  scene.fog = new THREE.Fog("#bfe6f7", 35, 80);
+  // Fog softens the far edge of the island and forest, so distant detail doesn't need drawing.
+  scene.fog = new THREE.Fog("#bfe6f7", 45, 120);
 
   // A page loaded in a hidden tab can report a 0×0 container; 0/0 would make the camera NaN.
   const startAspect =
@@ -67,7 +78,8 @@ export async function createGardenScene(
    */
   const birdseye = new THREE.PerspectiveCamera(45, startAspect, 0.1, 200);
   /** Where the bird's-eye camera sits relative to what it's looking at. */
-  const CAMERA_OFFSET = new THREE.Vector3(0, 9, 14);
+  // High and looking down, so the camera sees over the trees rather than through them.
+  const CAMERA_OFFSET = new THREE.Vector3(0, 15, 11);
   birdseye.position.copy(CAMERA_OFFSET);
   camera.position.copy(CAMERA_OFFSET);
 
@@ -76,8 +88,9 @@ export async function createGardenScene(
   controls.enableDamping = true;
   controls.enablePan = false;
   controls.minDistance = 5;
-  controls.maxDistance = 32;
-  controls.maxPolarAngle = Math.PI * 0.45;
+  controls.maxDistance = 45;
+  // Don't let it tilt down so low that trees get between it and the pet.
+  controls.maxPolarAngle = Math.PI * 0.32;
 
   const hemi = new THREE.HemisphereLight("#e8f6ff", "#6b8f4e", 1.6);
   scene.add(hemi);
@@ -85,15 +98,20 @@ export async function createGardenScene(
   sun.position.set(12, 20, 8);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  const shadowSize = world.halfSize * 1.6;
+  // Shadows cover the area around what you're looking at (the light follows it), not the
+  // whole island: sharper, and cheaper.
+  const shadowSize = 20;
   sun.shadow.camera.left = -shadowSize;
   sun.shadow.camera.right = shadowSize;
   sun.shadow.camera.top = shadowSize;
   sun.shadow.camera.bottom = -shadowSize;
-  scene.add(sun);
+  scene.add(sun, sun.target);
   const sky = createSky(scene, hemi, sun);
+  const focus = new THREE.Vector3();
 
   scene.add(createIsland(world));
+  const scenery = createScenery(world);
+  scene.add(scenery.group);
   const objectMeshes = new Map<string, THREE.Group>();
   for (const object of world.objects) {
     const mesh = createObjectMesh(object);
@@ -198,6 +216,10 @@ export async function createGardenScene(
     }
   }
 
+  let fps = 60;
+  let drawCalls = 0;
+  let triangles = 0;
+
   // `isWebGPUBackend` exists on the backend at runtime but isn't in the type definitions.
   const backendInfo = renderer.backend as unknown as { isWebGPUBackend?: boolean };
 
@@ -206,6 +228,10 @@ export async function createGardenScene(
 
     get view() {
       return view;
+    },
+
+    stats() {
+      return { fps: Math.round(fps), drawCalls, triangles };
     },
 
     get following() {
@@ -244,6 +270,10 @@ export async function createGardenScene(
         controls.update();
         placeCamera(lastDt);
         renderer.render(scene, camera);
+        // For ?stats: what that frame cost (read now, before the next frame resets it).
+        drawCalls = renderer.info.render.drawCalls;
+        triangles = renderer.info.render.triangles;
+        if (dt > 0) fps += (1 / dt - fps) * 0.05;
       });
     },
 
@@ -252,7 +282,13 @@ export async function createGardenScene(
       const dt = Number.isFinite(frameSeconds) ? Math.min(frameSeconds, 0.1) : 0;
       lastDt = dt;
       elapsed += dt;
-      sky.update(nowMs);
+      focus.set(
+        view === "walk" ? player.x : controls.target.x,
+        0,
+        view === "walk" ? player.z : controls.target.z,
+      );
+      sky.update(nowMs, focus);
+      scenery.setNight(nightness(nowMs, DEFAULT_TUNING));
 
       for (const object of currentWorld.objects) {
         objectMeshes.get(object.id)?.position.set(object.position.x, 0, object.position.z);
@@ -268,6 +304,19 @@ export async function createGardenScene(
       petSpot = placement.position;
       pet.group.rotation.y = yaw;
       pet.animate(state, elapsed, dt);
+
+      // Inside a building, the pet is out of sight: a marker floats over the roof instead.
+      const { activity } = state;
+      const inside =
+        activity.kind === "performing" &&
+        activity.commitment.objectId !== null &&
+        currentWorld.obstacles.some(
+          (o) => o.shape === "box" && o.kind === activity.commitment.objectId,
+        )
+          ? activity.commitment.objectId
+          : null;
+      pet.group.visible = inside === null;
+      scenery.showMarker(inside, elapsed);
 
       // While playing, the ball bounces around in front of the pet.
       const ball = objectMeshes.get("ball");

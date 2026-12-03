@@ -2,25 +2,28 @@ import type { Vec2, World } from "@wubbo/brain";
 import type { Obstacle } from "../player/movement.ts";
 
 /**
- * How big each object is to bump into, matching how it's drawn (objects.ts): a circle on the
- * ground and a height you'd have to jump over. The pond isn't here: you can wade in.
+ * Things you bump into that aren't in the brain's obstacle list because the pet walks right
+ * up to them: the bowl, the ball and the bird tree's trunk. Sizes match how they're drawn
+ * (objects.ts), with a height you'd have to jump over.
  */
-const SHAPES: Readonly<Record<string, { radius: number; height: number }>> = {
+const OBJECT_SHAPES: Readonly<Record<string, { radius: number; height: number }>> = {
   bowl: { radius: 0.55, height: 0.35 },
-  bed: { radius: 1.3, height: 0.5 },
-  tree: { radius: 0.45, height: Infinity },
   ball: { radius: 0.3, height: 0.6 },
-  pond: { radius: 0, height: 0 },
+  tree: { radius: 0.45, height: Infinity },
 };
-const UNKNOWN = { radius: 0.5, height: 0.8 };
 /** The pet: about as wide and tall as its blob. */
 const PET = { radius: 0.6, height: 1.2 };
 
-/** Everything in the garden you can't walk through, including the pet itself. */
-export function obstaclesFor(world: World, pet: Vec2): Obstacle[] {
-  const obstacles: Obstacle[] = world.objects
-    .map((object) => ({ ...object.position, ...(SHAPES[object.id] ?? UNKNOWN) }))
-    .filter((obstacle) => obstacle.radius > 0);
-  obstacles.push({ ...pet, ...PET });
+/**
+ * Everything solid for someone walking in first person: the world's trees, bushes, rocks and
+ * buildings (the same list the pet finds its way around), the objects above, and the pet.
+ */
+export function obstaclesFor(world: World, pet: Vec2 | null): Obstacle[] {
+  const obstacles: Obstacle[] = [...world.obstacles];
+  for (const object of world.objects) {
+    const shape = OBJECT_SHAPES[object.id];
+    if (shape) obstacles.push({ shape: "circle", ...object.position, ...shape });
+  }
+  if (pet) obstacles.push({ shape: "circle", ...pet, ...PET });
   return obstacles;
 }

@@ -31,7 +31,12 @@ function petPerforming(
     ...pet,
     activity: {
       kind: "performing",
-      commitment: { action: findAction(objectId, actionId), objectId, target: object.position },
+      commitment: {
+        action: findAction(objectId, actionId),
+        objectId,
+        target: object.position,
+        path: [],
+      },
       remainingSeconds,
     },
   };
@@ -48,12 +53,21 @@ describe("the tick loop", () => {
     expect(state.position).not.toEqual(pet.position);
   });
 
-  it("a pet walks to an object before using it", () => {
+  it("a pet walks to an object before using it, taking as long as the walk takes", () => {
     const pet = createPet({ name: "Testy", needs: { hunger: 10 } });
-    // The bowl is about 3.6 m away at 1 m/s.
-    const { state, events } = tick(pet, { world, dtSeconds: 5, nowMs: 0, rng: createRng(1) });
-    expect(typesOf(events)).toEqual(["decided", "started"]);
-    expect(state.position).toEqual({ x: 3, z: 2 });
+    const bowl = world.objects.find((o) => o.id === "bowl")?.position;
+    // The bowl is about 13.5 m away at 1 m/s: on the way after 5 s, there after 20.
+    const early = tick(pet, { world, dtSeconds: 5, nowMs: 0, rng: createRng(1) });
+    expect(typesOf(early.events)).toEqual(["decided"]);
+    expect(early.state.activity.kind).toBe("moving");
+    const { state, events } = tick(early.state, {
+      world,
+      dtSeconds: 15,
+      nowMs: 5000,
+      rng: createRng(1),
+    });
+    expect(typesOf(events)).toContain("started");
+    expect(state.position).toEqual(bowl);
     expect(state.activity.kind).toBe("performing");
   });
 
@@ -83,7 +97,7 @@ describe("the tick loop", () => {
   });
 
   it("reports a need dropping below 20", () => {
-    const napping = petPerforming("bed", "nap", 2700, { hunger: 20.5 });
+    const napping = petPerforming("house", "nap", 2700, { hunger: 20.5 });
     const { events } = tick(napping, { world, dtSeconds: 600, nowMs: 0, rng: createRng(1) });
     expect(events).toContainEqual(expect.objectContaining({ type: "needLow", need: "hunger" }));
   });

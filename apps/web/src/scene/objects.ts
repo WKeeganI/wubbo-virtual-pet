@@ -1,4 +1,4 @@
-import { createRng, randomBetween, type World, type WorldObject } from "@wubbo/brain";
+import { createRng, islandRadius, randomBetween, type World, type WorldObject } from "@wubbo/brain";
 import * as THREE from "three/webgpu";
 
 // Placeholder art: every object is a few simple shapes. Real models come in M6.
@@ -29,14 +29,12 @@ function bowl(): THREE.Group {
   return group;
 }
 
-function bed(): THREE.Group {
+/** The mat outside a building's door, where the pet goes in. */
+function doormat(): THREE.Group {
   const group = new THREE.Group();
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.3, 12, 32), material("#9b7fd1"));
-  rim.rotation.x = -Math.PI / 2;
-  rim.position.y = 0.3;
-  const cushion = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.25, 32), material("#d9ccf5"));
-  cushion.position.y = 0.13;
-  group.add(rim, cushion);
+  const mat = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.04, 0.7), material("#b5773f"));
+  mat.position.y = 0.02;
+  group.add(mat);
   return group;
 }
 
@@ -58,14 +56,23 @@ function pond(): THREE.Group {
   water.position.y = 0.03;
   water.receiveShadow = true;
   group.add(water);
-  const stone = material("#a8a29e");
-  for (let i = 0; i < 14; i++) {
-    const angle = (i / 14) * Math.PI * 2;
-    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.28 + (i % 3) * 0.06), stone);
-    rock.position.set(Math.cos(angle) * 2.35, 0.1, Math.sin(angle) * 2.35);
-    rock.scale.y = 0.6;
-    group.add(withShadows(rock));
+  // The ring of stones: one batched mesh rather than one per stone.
+  const stones = 14;
+  const ring = new THREE.InstancedMesh(
+    new THREE.DodecahedronGeometry(1),
+    material("#a8a29e"),
+    stones,
+  );
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < stones; i++) {
+    const angle = (i / stones) * Math.PI * 2;
+    const size = 0.28 + (i % 3) * 0.06;
+    dummy.position.set(Math.cos(angle) * 2.35, 0.1, Math.sin(angle) * 2.35);
+    dummy.scale.set(size, size * 0.6, size);
+    dummy.updateMatrix();
+    ring.setMatrixAt(i, dummy.matrix);
   }
+  group.add(withShadows(ring));
   return group;
 }
 
@@ -102,7 +109,14 @@ function unknownObject(): THREE.Group {
   return group;
 }
 
-const BUILDERS: Readonly<Record<string, () => THREE.Group>> = { bowl, bed, ball, pond, tree };
+const BUILDERS: Readonly<Record<string, () => THREE.Group>> = {
+  bowl,
+  ball,
+  pond,
+  tree,
+  house: doormat,
+  shed: doormat,
+};
 
 /** Builds the mesh for a world object, or a grey box for objects without art yet. */
 export function createObjectMesh(object: WorldObject): THREE.Group {
@@ -111,12 +125,6 @@ export function createObjectMesh(object: WorldObject): THREE.Group {
   group.position.set(object.position.x, 0, object.position.z);
   group.name = object.id;
   return group;
-}
-
-/** How far the island reaches from the centre: far enough that the corners of the square
- * the pet can wander in stay on the grass. */
-export function islandRadius(world: World): number {
-  return world.halfSize * Math.SQRT2 + 1.5;
 }
 
 /** The island the garden sits on: grass on top, earth underneath. */
@@ -136,26 +144,53 @@ export function createIsland(world: World): THREE.Group {
   earth.position.y = -2.6;
   group.add(grass, earth);
 
-  // Decoration in fixed spots (seeded, so the garden looks the same every visit).
+  // Flowers and pebbles in fixed spots (seeded, so the garden looks the same every visit),
+  // two batched meshes in all, kept off paths and away from what the pet uses.
   const rng = createRng(2026);
   const flowerColours = ["#ffffff", "#ffd166", "#ef476f", "#c3a6ff"];
-  for (let i = 0; i < 70; i++) {
+  const flowers: { x: number; z: number; colour: string }[] = [];
+  const pebbles: { x: number; z: number; size: number }[] = [];
+  const blocked = (x: number, z: number) =>
+    Math.hypot(x, z) > radius - 0.8 ||
+    world.objects.some((o) => Math.hypot(o.position.x - x, o.position.z - z) < 2.8) ||
+    world.obstacles.some((o) =>
+      o.shape === "circle"
+        ? Math.hypot(o.x - x, o.z - z) < o.radius + 0.3
+        : Math.abs(o.x - x) < o.halfWidth + 0.3 && Math.abs(o.z - z) < o.halfDepth + 0.3,
+    );
+  for (let i = 0; i < 900 && flowers.length + pebbles.length < 320; i++) {
     const x = randomBetween(rng, -radius, radius);
     const z = randomBetween(rng, -radius, radius);
-    const tooClose = world.objects.some(
-      (o) => Math.hypot(o.position.x - x, o.position.z - z) < 2.8,
-    );
-    if (Math.hypot(x, z) > radius - 0.8 || tooClose) continue;
-    const isRock = i % 5 === 0;
-    const mesh = isRock
-      ? new THREE.Mesh(new THREE.DodecahedronGeometry(0.25 + rng.next() * 0.3), material("#9ca3af"))
-      : new THREE.Mesh(
-          new THREE.SphereGeometry(0.09, 8, 6),
-          material(flowerColours[i % flowerColours.length] ?? "#ffffff"),
-        );
-    mesh.position.set(x, isRock ? 0.08 : 0.12, z);
-    if (isRock) mesh.scale.y = 0.6;
-    group.add(withShadows(mesh));
+    if (blocked(x, z)) continue;
+    if (i % 6 === 0) pebbles.push({ x, z, size: 0.15 + rng.next() * 0.2 });
+    else flowers.push({ x, z, colour: flowerColours[i % flowerColours.length] ?? "#ffffff" });
   }
+  const dummy = new THREE.Object3D();
+  const flowerMesh = new THREE.InstancedMesh(
+    new THREE.SphereGeometry(0.09, 6, 4),
+    material("#ffffff"),
+    Math.max(1, flowers.length),
+  );
+  flowers.forEach((f, i) => {
+    dummy.position.set(f.x, 0.12, f.z);
+    dummy.updateMatrix();
+    flowerMesh.setMatrixAt(i, dummy.matrix);
+    flowerMesh.setColorAt(i, new THREE.Color(f.colour));
+  });
+  const pebbleMesh = new THREE.InstancedMesh(
+    new THREE.DodecahedronGeometry(1, 0),
+    material("#9ca3af"),
+    Math.max(1, pebbles.length),
+  );
+  pebbles.forEach((p, i) => {
+    dummy.position.set(p.x, 0.06, p.z);
+    dummy.scale.set(p.size, p.size * 0.6, p.size);
+    dummy.updateMatrix();
+    pebbleMesh.setMatrixAt(i, dummy.matrix);
+  });
+  // Too small to cast a visible shadow: skipping the shadow pass saves work for nothing lost.
+  flowerMesh.receiveShadow = true;
+  pebbleMesh.receiveShadow = true;
+  group.add(flowerMesh, pebbleMesh);
   return group;
 }

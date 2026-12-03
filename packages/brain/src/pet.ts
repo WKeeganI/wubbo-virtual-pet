@@ -14,6 +14,11 @@ export interface Commitment {
   /** The object it's using, or null for a free action. */
   readonly objectId: string | null;
   readonly target: Vec2;
+  /**
+   * Where it still has to walk to get there, in order, ending at `target`: a route around
+   * obstacles (paths.ts). Empty means walk straight to the target.
+   */
+  readonly path: readonly Vec2[];
 }
 
 /**

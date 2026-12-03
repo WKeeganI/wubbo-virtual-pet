@@ -6,7 +6,7 @@ import type { Commitment, PetState } from "./pet.ts";
 import { personalityMultiplier, traitAffinity } from "./personality.ts";
 import { randomBetween, type Rng } from "./rng.ts";
 import type { Tuning } from "./tuning.ts";
-import { distance } from "./vec.ts";
+import { isWalkable, lineIsClear, routeTo, travelDistance } from "./paths.ts";
 import { actionKey, type ActionDef, type World } from "./world.ts";
 
 /** How much one need contributes to an action's appeal. */
@@ -70,25 +70,39 @@ export interface Decision {
   readonly decidedAtMs: number;
 }
 
-/** Every action the pet could start now, and where. Picks random spots for "anywhere" actions. */
+/** Tries for a random spot to wander to before giving up on wandering this time. */
+const WANDER_TRIES = 8;
+
+/**
+ * Every action the pet could start now, and where. Objects it can't get to are left out.
+ * "Anywhere" actions get a random spot it can see and walk straight to.
+ */
 export function listOptions(state: PetState, world: World, rng: Rng): Commitment[] {
   const options: Commitment[] = [];
   for (const object of world.objects) {
+    if (!Number.isFinite(travelDistance(world, state.position, object.position))) continue;
     for (const action of object.actions) {
-      options.push({ action, objectId: object.id, target: object.position });
+      options.push({ action, objectId: object.id, target: object.position, path: [] });
     }
   }
   for (const freeAction of world.freeActions) {
     // Destructure to drop `where`, which only matters here: the commitment stores a plain ActionDef.
     const { where, ...action } = freeAction;
-    const target =
-      where === "here"
-        ? state.position
-        : {
-            x: randomBetween(rng, -world.halfSize, world.halfSize),
-            z: randomBetween(rng, -world.halfSize, world.halfSize),
-          };
-    options.push({ action, objectId: null, target });
+    if (where === "here") {
+      options.push({ action, objectId: null, target: state.position, path: [] });
+      continue;
+    }
+    const reach = world.halfSize - 1;
+    for (let attempt = 0; attempt < WANDER_TRIES; attempt++) {
+      const spot = {
+        x: randomBetween(rng, -reach, reach),
+        z: randomBetween(rng, -reach, reach),
+      };
+      if (isWalkable(world, spot) && lineIsClear(world, state.position, spot)) {
+        options.push({ action, objectId: null, target: spot, path: [] });
+        break;
+      }
+    }
   }
   return options;
 }
@@ -111,6 +125,7 @@ export function listOptions(state: PetState, world: World, rng: Rng): Commitment
  */
 export function scoreOption(
   state: PetState,
+  world: World,
   commitment: Commitment,
   tuning: Tuning,
   rng: Rng,
@@ -143,7 +158,8 @@ export function scoreOption(
   }
   helps.sort((a, b) => b.utility - a.utility);
 
-  const travelSeconds = distance(state.position, commitment.target) / tuning.walkSpeed;
+  // How far it is to walk there, around anything in the way.
+  const travelSeconds = travelDistance(world, state.position, commitment.target) / tuning.walkSpeed;
   const travelHours = travelSeconds / 3600;
   const actionHours = action.durationSeconds / 3600;
   const whileDoing = decayWhileDoing(action, tuning);
@@ -222,7 +238,7 @@ export function rankOptions(
   nowMs: number,
 ): ScoredOption[] {
   return listOptions(state, world, rng)
-    .map((option) => scoreOption(state, option, tuning, rng, nowMs))
+    .map((option) => scoreOption(state, world, option, tuning, rng, nowMs))
     .sort((a, b) => b.score - a.score);
 }
 
@@ -256,7 +272,10 @@ export function decide(
     boredOf: mostBoring(ranked, best, tuning),
     decidedAtMs: nowMs,
   };
-  return { decision, commitment: best.commitment };
+  // Only the chosen option needs its full route worked out.
+  const { target } = best.commitment;
+  const route = routeTo(world, state.position, target);
+  return { decision, commitment: { ...best.commitment, path: route?.waypoints ?? [target] } };
 }
 
 /** The option the pet is most bored of, if that's enough to mention and it wasn't picked. */

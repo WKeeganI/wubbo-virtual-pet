@@ -93,8 +93,12 @@ const STAR_COUNT = 260;
 const STAR_DISTANCE = 120;
 
 export interface Sky {
-  /** Sets the sky, light and stars for the pet's clock (milliseconds since day 1, 00:00). */
-  update(nowMs: number): void;
+  /**
+   * Sets the sky, light and stars for the pet's clock (milliseconds since day 1, 00:00). The
+   * light is placed relative to `focus` (what the camera is looking at), so its shadows
+   * cover the area being watched rather than the whole island at low detail.
+   */
+  update(nowMs: number, focus: THREE.Vector3): void;
 }
 
 /** The two keys either side of an hour, and how far between them it is (0 to 1). */
@@ -167,7 +171,7 @@ export function createSky(
   const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
   return {
-    update(nowMs) {
+    update(nowMs, focus) {
       const hour = hourOfDay(nowMs);
       const { from: a, to: b, t } = keysAround(hour);
       blend(a.sky, b.sky, t, background);
@@ -182,7 +186,8 @@ export function createSky(
       // half of the circle. Either way the light stays above the garden so shadows work.
       const angle = ((hour - 6) / 24) * Math.PI * 2;
       const height = Math.abs(Math.sin(angle));
-      light.position.set(Math.cos(angle) * 22, 6 + height * 18, 8);
+      light.position.set(focus.x + Math.cos(angle) * 22, 6 + height * 18, focus.z + 8);
+      light.target.position.set(focus.x, 0, focus.z);
 
       const night = nightness(nowMs, DEFAULT_TUNING);
       starMaterial.opacity = night;

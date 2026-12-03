@@ -99,7 +99,7 @@ describe("live pet", () => {
         ...stored.state,
         activity: {
           kind: "performing",
-          commitment: { action, objectId: "ball", target: ball.position },
+          commitment: { action, objectId: "ball", target: ball.position, path: [] },
           remainingSeconds: 60,
         },
       },

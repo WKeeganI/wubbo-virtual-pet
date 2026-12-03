@@ -13,8 +13,8 @@ const starts = (actionId: string, atMs: number): BrainEvent => ({
   type: "started",
   atMs,
   actionId,
-  label: `${actionId}ing in the bed`,
-  objectId: "bed",
+  label: `${actionId}ing in the house`,
+  objectId: "house",
 });
 const goesToSleep = (atMs: number) => starts("sleep", atMs);
 

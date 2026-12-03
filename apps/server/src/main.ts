@@ -10,6 +10,7 @@ import { createLivePet } from "./pets/live-pet.ts";
 import { createNewPet } from "./pets/new-pet.ts";
 import { createPetLoop } from "./pets/pet-loop.ts";
 import { createPetStore } from "./pets/pet-store.ts";
+import { moveIntoCurrentWorld } from "./pets/world-upgrade.ts";
 
 const log = (message: string) => {
   console.log(`[wubbo] ${message}`);
@@ -45,6 +46,13 @@ function main() {
     log(`${stored.state.name} the wubbo was born (seed ${seed.toString()}).`);
   } else {
     log(`Welcome back, ${stored.state.name}.`);
+    const upgrade = moveIntoCurrentWorld(stored);
+    if (upgrade.moved) {
+      stored = upgrade.pet;
+      log(
+        `${stored.state.name} moved into the new garden (world v${stored.world.version.toString()}).`,
+      );
+    }
   }
 
   const live = createLivePet({
