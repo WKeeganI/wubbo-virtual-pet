@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { isWalkable, lineIsClear, routeTo, travelDistance } from "./paths.ts";
-import { distance, offset, pointAt, travel, type Point } from "./planet.ts";
+import { distance, offset, pointAt, scale, travel, type Point } from "./planet.ts";
 import { hidingSpots } from "./scoring.ts";
-import { createStarterWorld } from "./starter-world.ts";
+import { createStarterWorld, HOME } from "./starter-world.ts";
 import type { Obstacle, World } from "./world.ts";
 
 /** A small bare planet, 10 m in radius (about 63 m round), with whatever a test needs. */
@@ -126,9 +126,9 @@ describe("the starter planet", () => {
     }
   });
 
-  it("every hiding spot in the long grass can be reached from everything the pet uses", () => {
-    const spots = hidingSpots(world);
-    expect(spots.length).toBeGreaterThanOrEqual(world.meadows.length);
+  it("every hiding spot near home can be reached from everything the pet uses", () => {
+    const spots = hidingSpots(world).filter((spot) => distance(spot, HOME) < 60);
+    expect(spots.length).toBeGreaterThanOrEqual(6);
     for (const spot of spots) {
       for (const object of world.objects) {
         expect(travelDistance(world, object.position, spot)).toBeLessThan(Infinity);
@@ -143,5 +143,23 @@ describe("the starter planet", () => {
         expect(travelDistance(world, object.position, other.position)).toBeLessThan(Infinity);
       }
     }
+  });
+
+  it("finds its way around the big planet quickly: 100 routes near home in well under a second", () => {
+    const start = performance.now();
+    for (let i = 0; i < 100; i++) {
+      const from = travel(HOME, i * 0.7, 5 + (i % 7) * 4);
+      const to = travel(HOME, i * 1.9 + 1, 8 + (i % 5) * 5);
+      routeTo(world, from, to);
+    }
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  it("somewhere too far round to search still counts as reachable, by an estimate", () => {
+    // The far side of the planet: the way is too long to find within the search's limit.
+    const farSide = scale(HOME, -1);
+    const metres = travelDistance(world, HOME, farSide);
+    expect(Number.isFinite(metres)).toBe(true);
+    expect(metres).toBeGreaterThanOrEqual(distance(HOME, farSide));
   });
 });

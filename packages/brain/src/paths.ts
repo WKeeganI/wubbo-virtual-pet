@@ -324,8 +324,8 @@ function spaceFor(grid: Grid): SearchSpace {
 }
 
 /**
- * The cells of the shortest way from cell `start` to cell `goal` (both included), or null if
- * there's none within `MAX_SEARCH` cells. The search runs from the goal back to the start:
+ * The cells of the shortest way from cell `start` to cell `goal` (both included); "no way" if
+ * there's none, or "gave up" if it's not found within `MAX_SEARCH` cells (a long way round). The search runs from the goal back to the start:
  * when the goal is walled in (the usual reason there's no way), that's found out quickly.
  *
  * Steps are measured as straight lines between cell centres: for half-metre cells that's the
@@ -335,7 +335,7 @@ function search(
   grid: Grid,
   start: number,
   goal: number,
-): { cells: number[]; metres: number } | null {
+): { cells: number[]; metres: number } | "no way" | "gave up" {
   const space = spaceFor(grid);
   const mark = space.search;
   const { cells: sphere, blocked } = grid;
@@ -351,7 +351,7 @@ function search(
   space.touched[goal] = mark;
   heap.push(goal, straight(centreInto(sphere, goal, here), target));
   for (let looked = 0; heap.size > 0; looked++) {
-    if (looked > MAX_SEARCH) return null;
+    if (looked > MAX_SEARCH) return "gave up";
     const cell = heap.pop();
     if (space.done[cell] === mark) continue;
     space.done[cell] = mark;
@@ -378,7 +378,7 @@ function search(
       }
     }
   }
-  return null;
+  return "no way";
 }
 
 /** Whether the pet can walk straight (along a great circle) from `a` to `b` without touching anything. */
@@ -401,13 +401,20 @@ export function isWalkable(world: World, p: Point): boolean {
 const recent = new WeakMap<Grid, Map<string, number>>();
 const RECENT_LIMIT = 512;
 
-/** The search between two points' nearest free cells, or null when there's no way. */
-function searchBetween(grid: Grid, from: Point, to: Point) {
+/** The search between two points' nearest free cells. */
+function searchBetween(grid: Grid, from: Point, to: Point): ReturnType<typeof search> {
   const start = nearestFree(grid, cellAt(grid.cells, from));
   const goal = nearestFree(grid, cellAt(grid.cells, to));
-  if (start < 0 || goal < 0) return null;
+  if (start < 0 || goal < 0) return "no way";
   return search(grid, start, goal);
 }
+
+/**
+ * When a search gives up (the way is too long to find within `MAX_SEARCH`), the place still
+ * counts as reachable, at about this many times the straight distance. Better than stranding
+ * the pet far from home because the way back is long.
+ */
+const DETOUR = 1.5;
 
 /**
  * How far it is to walk from one place to another, around obstacles (Infinity if there's no
@@ -426,11 +433,14 @@ export function travelDistance(world: World, from: Point, to: Point): number {
   const known = remembered.get(key);
   if (known !== undefined) return known;
   const found = searchBetween(grid, from, to);
-  const metres = found
-    ? found.metres +
-      distance(from, centreOf(grid.cells, found.cells[0] ?? 0)) +
-      distance(centreOf(grid.cells, found.cells.at(-1) ?? 0), to)
-    : Infinity;
+  const metres =
+    found === "no way"
+      ? Infinity
+      : found === "gave up"
+        ? distance(from, to) * DETOUR
+        : found.metres +
+          distance(from, centreOf(grid.cells, found.cells[0] ?? 0)) +
+          distance(centreOf(grid.cells, found.cells.at(-1) ?? 0), to);
   if (remembered.size >= RECENT_LIMIT) remembered.clear();
   remembered.set(key, metres);
   return metres;
@@ -444,7 +454,10 @@ export function routeTo(world: World, from: Point, to: Point): Route | null {
   if (lineIsClear(world, from, to)) return { waypoints: [to], length: distance(from, to) };
   const grid = gridFor(world);
   const found = searchBetween(grid, from, to);
-  if (!found) return null;
+  if (found === "no way") return null;
+  // Too far round to find the way: head straight for it, and find the way properly once
+  // nearer (the next decision is made from wherever the pet gets to).
+  if (found === "gave up") return { waypoints: [to], length: distance(from, to) * DETOUR };
   const cells = found.cells.slice(1).map((cell) => centreOf(grid.cells, cell));
 
   // Straighten it: from each point, carry on in a straight line as far as stays clear.

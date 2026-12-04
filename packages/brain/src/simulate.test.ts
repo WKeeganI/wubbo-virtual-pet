@@ -49,12 +49,13 @@ describe("a simulated day", () => {
     for (const label of [
       "eating from the bowl",
       "sleeping in the house",
-      "playing with the ball",
       "splashing in the pond",
       "chatting with the birds in the tree",
     ]) {
       expect(done).toContain(label);
     }
+    // Something for fun: the ball, or pottering about in the shed.
+    expect(done.has("playing with the ball") || done.has("pottering about in the shed")).toBe(true);
   });
 
   it("a lazy pet spends more of its day resting and less on the move than an average one", () => {

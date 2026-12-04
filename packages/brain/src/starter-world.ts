@@ -11,6 +11,7 @@ import {
   type Point,
 } from "./planet.ts";
 import { distanceToObstacle } from "./paths.ts";
+import { cellAt, createSphereGrid, neighboursOf } from "./sphere-grid.ts";
 import { createRng, randomBetween } from "./rng.ts";
 import type { Meadow, Obstacle, World, WorldObject } from "./world.ts";
 
@@ -18,10 +19,15 @@ const MINUTE = 60;
 const HOUR = 60 * MINUTE;
 
 /** Bump this whenever the layout changes: saved pets in an older layout move to the new one. */
-export const STARTER_WORLD_VERSION = 4;
+export const STARTER_WORLD_VERSION = 5;
 
-/** The planet's radius: about 125 m round. */
-export const PLANET_RADIUS = 20;
+/** The planet's radius: about 630 m round. */
+export const PLANET_RADIUS = 100;
+/**
+ * How many times more ground there is than on the first round planet (20 m), whose numbers
+ * of groves, bushes and so on are scaled up by this to keep the wilds as full.
+ */
+const AREA = (PLANET_RADIUS / 20) ** 2;
 /** Fixed, so the garden comes out the same every time. */
 const LAYOUT_SEED = 20261203;
 
@@ -212,8 +218,42 @@ function nearBuilding(p: Point, margin: number): boolean {
   return BUILDINGS.some((b) => distanceToObstacle(b, p) < margin);
 }
 
-function tooCloseTo(placed: readonly Obstacle[], p: Point, spacing: number): boolean {
-  return placed.some((o) => o.shape === "circle" && distance(p, o.at) < spacing);
+/**
+ * What's been placed so far, sorted into buckets (the cells of a coarse grid, about 8 m
+ * across), so "is anything too close?" only looks nearby: with thousands of trees, checking
+ * every one each time would be slow.
+ */
+function createPlacement(): {
+  readonly all: Obstacle[];
+  add(o: Obstacle): void;
+  near(p: Point): readonly Obstacle[];
+} {
+  const grid = createSphereGrid(PLANET_RADIUS, Math.round(((Math.PI / 2) * PLANET_RADIUS) / 8));
+  const buckets = new Map<number, Obstacle[]>();
+  const all: Obstacle[] = [];
+  const around: number[] = [];
+  return {
+    all,
+    add(o) {
+      all.push(o);
+      const cell = cellAt(grid, o.at);
+      const list = buckets.get(cell);
+      if (list) list.push(o);
+      else buckets.set(cell, [o]);
+    },
+    // This bucket and the ones next to it: everything within about 8 m.
+    near(p) {
+      const cell = cellAt(grid, p);
+      const found = [...(buckets.get(cell) ?? [])];
+      for (const n of neighboursOf(grid, cell, around)) found.push(...(buckets.get(n) ?? []));
+      return found;
+    },
+  };
+}
+type Placement = ReturnType<typeof createPlacement>;
+
+function tooCloseTo(placed: Placement, p: Point, spacing: number): boolean {
+  return placed.near(p).some((o) => o.shape === "circle" && distance(p, o.at) < spacing);
 }
 
 /**
@@ -224,7 +264,8 @@ function tooCloseTo(placed: readonly Obstacle[], p: Point, spacing: number): boo
  */
 function layOutPlanet(): Obstacle[] {
   const rng = createRng(LAYOUT_SEED);
-  const placed: Obstacle[] = [...BUILDINGS];
+  const placed = createPlacement();
+  for (const b of BUILDINGS) placed.add(b);
   const open = (p: Point, margin: number) =>
     !inClearing(p, margin) && !onTrail(p, margin) && !nearBuilding(p, margin + 1);
   const tree = (p: Point): Obstacle => ({
@@ -236,7 +277,7 @@ function layOutPlanet(): Obstacle[] {
   });
 
   // Groves: clumps of trees all over the planet, each a different size.
-  for (let g = 0; g < 16; g++) {
+  for (let g = 0; g < 16 * AREA; g++) {
     let centre = randomPoint(rng, PLANET_RADIUS);
     for (let attempt = 0; attempt < 30 && !open(centre, 3); attempt++) {
       centre = randomPoint(rng, PLANET_RADIUS);
@@ -246,16 +287,16 @@ function layOutPlanet(): Obstacle[] {
     for (let i = 0; i < count * 3 && i < 40; i++) {
       const p = scatterAround(rng, centre, spread);
       if (!open(p, 0) || tooCloseTo(placed, p, 2.2)) continue;
-      placed.push(tree(p));
+      placed.add(tree(p));
     }
   }
 
   // Bushes, mostly near the groves; rocks anywhere.
-  for (let i = 0, bushes = 0; i < 600 && bushes < 44; i++) {
+  for (let i = 0, bushes = 0; i < 600 * AREA && bushes < 44 * AREA; i++) {
     const p = randomPoint(rng, PLANET_RADIUS);
-    const nearTrees = placed.some((o) => o.kind === "tree" && distance(p, o.at) < 4.5);
+    const nearTrees = placed.near(p).some((o) => o.kind === "tree" && distance(p, o.at) < 4.5);
     if ((!nearTrees && rng.next() < 0.7) || !open(p, 0) || tooCloseTo(placed, p, 1.8)) continue;
-    placed.push({
+    placed.add({
       shape: "circle",
       kind: "bush",
       at: p,
@@ -264,46 +305,48 @@ function layOutPlanet(): Obstacle[] {
     });
     bushes++;
   }
-  for (let i = 0, rocks = 0; i < 600 && rocks < 30; i++) {
+  for (let i = 0, rocks = 0; i < 600 * AREA && rocks < 30 * AREA; i++) {
     const p = randomPoint(rng, PLANET_RADIUS);
     if (!open(p, -1) || tooCloseTo(placed, p, 1.6)) continue;
     const radius = randomBetween(rng, 0.3, 0.75);
-    placed.push({ shape: "circle", kind: "rock", at: p, radius, height: radius * 0.9 });
+    placed.add({ shape: "circle", kind: "rock", at: p, radius, height: radius * 0.9 });
     rocks++;
   }
 
   // Lone trees in the wilds, away from home.
-  for (let i = 0, trees = 0; i < 3000 && trees < 70; i++) {
+  for (let i = 0, trees = 0; i < 3000 * AREA && trees < 70 * AREA; i++) {
     const p = randomPoint(rng, PLANET_RADIUS);
     if (distance(p, HOME) < 20 || !open(p, 0) || tooCloseTo(placed, p, 2.6)) continue;
-    placed.push(tree(p));
+    placed.add(tree(p));
     trees++;
   }
-  return placed;
+  return placed.all;
 }
 
 /** The long grass has its own seed, so adding it didn't move a single tree. */
 const MEADOW_SEED = 20261204;
-const MEADOWS = 7;
+const MEADOWS = Math.round(7 * AREA * 0.7);
 
 /**
  * Patches of long grass for the pet to hide in: in the open between the groves, clear of the
  * things the pet uses (so they stay easy to see) and of each other. A tree or bush in one is
  * fine; a patch that's mostly trees isn't.
  */
-function layOutMeadows(placed: readonly Obstacle[]): Meadow[] {
+function layOutMeadows(obstacles: readonly Obstacle[]): Meadow[] {
   const rng = createRng(MEADOW_SEED);
+  const placed = createPlacement();
+  for (const o of obstacles) placed.add(o);
   const meadows: Meadow[] = [];
-  for (let attempt = 0; attempt < 600 && meadows.length < MEADOWS; attempt++) {
+  for (let attempt = 0; attempt < 600 * AREA && meadows.length < MEADOWS; attempt++) {
     const radius = randomBetween(rng, 3.5, 5.5);
     const p = randomPoint(rng, PLANET_RADIUS);
     const crowded =
-      placed.filter((o) => o.shape === "circle" && distance(p, o.at) < radius).length > 2;
+      placed.near(p).filter((o) => o.shape === "circle" && distance(p, o.at) < radius).length > 2;
     if (
       crowded ||
       inClearing(p, radius * 0.8) ||
       nearBuilding(p, radius + 1) ||
-      meadows.some((m) => distance(p, m.at) < m.radius + radius + 2)
+      meadows.some((m) => distance(p, m.at) < m.radius + radius + 2) // few enough to check all
     ) {
       continue;
     }
