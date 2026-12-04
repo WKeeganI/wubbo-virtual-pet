@@ -1,32 +1,39 @@
 import { between, distance, dot, lengthOf, localOffset, normalise, type Point } from "./planet.ts";
 import {
   cellAt,
+  cellSize,
+  centreInto,
   centreOf,
   createSphereGrid,
-  forEachNeighbour as forEachCellNeighbour,
+  neighboursOf,
   type SphereGrid,
 } from "./sphere-grid.ts";
 import type { Obstacle, World } from "./world.ts";
 
 /*
- * Finding the way around trees, rocks and buildings, anywhere on the planet.
+ * Finding the way around trees, rocks and buildings, anywhere on the planet, however big.
  *
  * The planet's surface is cut into small cells (a cube-sphere grid, sphere-grid.ts); a cell
- * is blocked if the pet (a circle of `CLEARANCE` metres) would overlap an obstacle there. For
- * each place the pet might head to, a "distance map" records how far every cell is from it,
- * walking around obstacles (Dijkstra's algorithm). Finding a route is then just walking
- * downhill on that map, and the zig-zag of cells is straightened into a few direct legs.
- * "Straight" on a ball means along a great circle, the shortest way over the surface.
+ * is blocked if the pet (a circle of `CLEARANCE` metres) would overlap an obstacle there. A
+ * route is found with A* ("A star"): a search outwards from one end, always trying the cell
+ * that looks most promising (distance so far plus the straight-line distance still to go),
+ * so it only looks at cells near the actual way rather than the whole planet. The zig-zag of
+ * cells it finds is then straightened into a few direct legs. "Straight" on a ball means
+ * along a great circle, the shortest way over the surface.
  *
- * The maps are worked out once per destination and remembered (in WeakMaps keyed by the
- * world's obstacle list, so nothing outlives the world it was made for). That keeps the
- * brain fast enough to simulate weeks: most decisions are a lookup.
+ * Kept lean for a big planet on a small computer: the only thing stored per cell is whether
+ * it's blocked (one byte), plus the search's working arrays, allocated once and reused.
  */
 
 /** Roughly how big a grid cell is, metres. */
 export const CELL = 0.5;
 /** How wide the pet is for getting round things: its blob's radius. */
 export const CLEARANCE = 0.6;
+/**
+ * A search gives up after looking at this many cells: the goal is walled in, or too far
+ * round the planet to be worth it. (A typical route looks at a few hundred.)
+ */
+export const MAX_SEARCH = 80_000;
 
 interface Grid {
   readonly cells: SphereGrid;
@@ -42,9 +49,6 @@ export interface Route {
 }
 
 const grids = new WeakMap<readonly Obstacle[], Grid>();
-const fields = new WeakMap<readonly Obstacle[], Map<string, Float64Array>>();
-/** Destinations remembered per world before starting afresh (the ball keeps moving). */
-const MAX_FIELDS = 32;
 
 /**
  * How far a point is from an obstacle's edge, metres along the ground: 0 or less inside it.
@@ -67,6 +71,74 @@ function reachOf(o: Obstacle): number {
   return o.shape === "circle" ? o.radius : Math.hypot(o.halfWidth, o.halfDepth);
 }
 
+/*
+ * Finding the obstacles near a point quickly, with thousands on a big planet: they're sorted
+ * into buckets, the cells of a coarse grid (about `BUCKET` metres across), once per list.
+ */
+const BUCKET = 8;
+interface Buckets {
+  readonly grid: SphereGrid;
+  readonly byCell: ReadonlyMap<number, readonly Obstacle[]>;
+  /** The furthest any obstacle reaches from its middle, metres. */
+  readonly maxReach: number;
+}
+const bucketsFor = new WeakMap<readonly Obstacle[], Buckets>();
+
+function bucketsOf(obstacles: readonly Obstacle[]): Buckets | null {
+  const first = obstacles[0];
+  if (!first) return null;
+  const cached = bucketsFor.get(obstacles);
+  if (cached) return cached;
+  const radius = lengthOf(first.at);
+  const grid = createSphereGrid(radius, Math.max(4, Math.round(((Math.PI / 2) * radius) / BUCKET)));
+  const byCell = new Map<number, Obstacle[]>();
+  let maxReach = 0;
+  for (const o of obstacles) {
+    const cell = cellAt(grid, o.at);
+    const list = byCell.get(cell);
+    if (list) list.push(o);
+    else byCell.set(cell, [o]);
+    maxReach = Math.max(maxReach, reachOf(o));
+  }
+  const buckets = { grid, byCell, maxReach };
+  bucketsFor.set(obstacles, buckets);
+  return buckets;
+}
+
+/** The obstacles that might come within `metres` of a point (and a few more). */
+export function obstaclesNear(
+  obstacles: readonly Obstacle[],
+  p: Point,
+  metres: number,
+): readonly Obstacle[] {
+  const buckets = bucketsOf(obstacles);
+  if (!buckets) return [];
+  // Spread out over as many rings of buckets as it takes to cover the distance, plus the
+  // furthest any obstacle reaches from the middle it's filed under.
+  const rings = Math.ceil((metres + buckets.maxReach) / cellSize(buckets.grid)) + 1;
+  const start = cellAt(buckets.grid, p);
+  const seen = new Set([start]);
+  let ring = [start];
+  const found: Obstacle[] = [];
+  const next: number[] = [];
+  for (let step = 0; step <= rings && ring.length > 0; step++) {
+    const following: number[] = [];
+    for (const cell of ring) {
+      const list = buckets.byCell.get(cell);
+      if (list) found.push(...list);
+      if (step === rings) continue;
+      for (const n of neighboursOf(buckets.grid, cell, next)) {
+        if (!seen.has(n)) {
+          seen.add(n);
+          following.push(n);
+        }
+      }
+    }
+    ring = following;
+  }
+  return found;
+}
+
 /** Whether a point overlaps an obstacle, with `margin` metres to spare. */
 export function overlapsObstacle(
   obstacles: readonly Obstacle[],
@@ -75,9 +147,8 @@ export function overlapsObstacle(
 ): boolean {
   const up = normalise(p);
   const radius = lengthOf(p);
-  for (const o of obstacles) {
-    // A quick test first: far away from the obstacle's middle, it can't overlap. (Comparing
-    // the angle's cosine avoids any trigonometry for the many obstacles that are far off.)
+  for (const o of obstaclesNear(obstacles, p, margin)) {
+    // A quick test first: far away from the obstacle's middle, it can't overlap.
     const reach = (reachOf(o) + margin) / radius;
     if (dot(up, o.at) / radius < Math.cos(Math.min(Math.PI, reach))) continue;
     if (distanceToObstacle(o, p) < margin) return true;
@@ -95,29 +166,51 @@ function gridFor(world: World): Grid {
   if (cached?.cells.radius === world.radius) return cached;
   const cells = createSphereGrid(world.radius, gridSize(world.radius));
   const blocked = new Uint8Array(cells.count);
-  for (let cell = 0; cell < cells.count; cell++) {
-    if (overlapsObstacle(world.obstacles, centreOf(cells, cell), CLEARANCE)) blocked[cell] = 1;
-  }
+  // Each obstacle stamps the cells it covers, spreading out from its own cell: the work
+  // follows how much ground the obstacles cover, not the size of the planet.
+  const seen = new Uint32Array(cells.count);
+  const neighbours: number[] = [];
+  const margin = cellSize(cells) * 1.5;
+  world.obstacles.forEach((o, index) => {
+    const mark = index + 1;
+    const reach = reachOf(o) + CLEARANCE + margin;
+    const start = cellAt(cells, o.at);
+    seen[start] = mark;
+    const queue = [start];
+    while (queue.length > 0) {
+      const cell = queue.pop() ?? start;
+      const centre = centreOf(cells, cell);
+      if (distance(centre, o.at) > reach) continue;
+      if (distanceToObstacle(o, centre) < CLEARANCE) blocked[cell] = 1;
+      for (const n of neighboursOf(cells, cell, neighbours)) {
+        if (seen[n] !== mark) {
+          seen[n] = mark;
+          queue.push(n);
+        }
+      }
+    }
+  });
   const grid = { cells, blocked };
   grids.set(world.obstacles, grid);
   return grid;
 }
 
-/** The nearest cell the pet can stand in (searching outwards), or -1 if there are none. */
+/** The nearest cell the pet can stand in (searching outwards), or -1 if there are none nearby. */
 function nearestFree(grid: Grid, cell: number): number {
   if (!grid.blocked[cell]) return cell;
+  const from = centreOf(grid.cells, cell);
   const seen = new Set([cell]);
   let ring = [cell];
-  while (ring.length > 0) {
-    const next: number[] = [];
+  const next: number[] = [];
+  for (let step = 0; step < 40 && ring.length > 0; step++) {
+    const following: number[] = [];
     let best = -1;
     let bestDistance = Infinity;
-    const from = centreOf(grid.cells, cell);
     for (const c of ring) {
-      forEachCellNeighbour(grid.cells, c, (n) => {
-        if (seen.has(n)) return;
+      for (const n of neighboursOf(grid.cells, c, next)) {
+        if (seen.has(n)) continue;
         seen.add(n);
-        next.push(n);
+        following.push(n);
         if (!grid.blocked[n]) {
           const d = distance(from, centreOf(grid.cells, n));
           if (d < bestDistance) {
@@ -125,104 +218,167 @@ function nearestFree(grid: Grid, cell: number): number {
             bestDistance = d;
           }
         }
-      });
+      }
     }
     if (best >= 0) return best;
-    ring = next;
+    ring = following;
   }
   return -1;
 }
 
-/** Calls `visit` for each neighbour the pet can step to, with the metres to it. */
-function forEachNeighbour(grid: Grid, cell: number, visit: (next: number, cost: number) => void) {
-  forEachCellNeighbour(grid.cells, cell, (next, metres) => {
-    if (!grid.blocked[next]) visit(next, metres);
-  });
-}
-
-/** A simple binary heap of (cell, cost), cheapest first, for Dijkstra. */
+/**
+ * A binary heap of (cell, priority), lowest first, for the search. Typed arrays that grow as
+ * needed, and no allocation per push or pop: a search pushes thousands.
+ */
 function createHeap() {
-  const cells: number[] = [];
-  const costs: number[] = [];
-  const swap = (a: number, b: number) => {
-    [cells[a], cells[b]] = [cells[b] ?? 0, cells[a] ?? 0];
-    [costs[a], costs[b]] = [costs[b] ?? 0, costs[a] ?? 0];
-  };
+  let cells = new Int32Array(1024);
+  let keys = new Float64Array(1024);
+  let size = 0;
   return {
     get size() {
-      return cells.length;
+      return size;
     },
-    push(cell: number, cost: number) {
-      cells.push(cell);
-      costs.push(cost);
-      let i = cells.length - 1;
+    push(cell: number, key: number) {
+      if (size === cells.length) {
+        const biggerCells = new Int32Array(size * 2);
+        biggerCells.set(cells);
+        cells = biggerCells;
+        const biggerKeys = new Float64Array(size * 2);
+        biggerKeys.set(keys);
+        keys = biggerKeys;
+      }
+      // Sift up: move parents down until this one's place is found.
+      let i = size++;
       while (i > 0) {
         const parent = (i - 1) >> 1;
-        if ((costs[parent] ?? 0) <= (costs[i] ?? 0)) break;
-        swap(i, parent);
+        const parentKey = keys[parent] ?? 0;
+        if (parentKey <= key) break;
+        cells[i] = cells[parent] ?? 0;
+        keys[i] = parentKey;
         i = parent;
       }
+      cells[i] = cell;
+      keys[i] = key;
     },
-    pop(): { cell: number; cost: number } {
-      const top = { cell: cells[0] ?? 0, cost: costs[0] ?? 0 };
-      const lastCell = cells.pop() ?? 0;
-      const lastCost = costs.pop() ?? 0;
-      if (cells.length > 0) {
-        cells[0] = lastCell;
-        costs[0] = lastCost;
+    /** Takes the lowest off the heap and returns its cell (call only when size > 0). */
+    pop(): number {
+      const top = cells[0] ?? 0;
+      size--;
+      if (size > 0) {
+        const lastCell = cells[size] ?? 0;
+        const lastKey = keys[size] ?? 0;
+        // Sift down: move the smaller child up until the last one's place is found.
         let i = 0;
         for (;;) {
           const left = i * 2 + 1;
+          if (left >= size) break;
           const right = left + 1;
-          let smallest = i;
-          if (left < cells.length && (costs[left] ?? 0) < (costs[smallest] ?? 0)) smallest = left;
-          if (right < cells.length && (costs[right] ?? 0) < (costs[smallest] ?? 0))
-            smallest = right;
-          if (smallest === i) break;
-          swap(i, smallest);
-          i = smallest;
+          const child = right < size && (keys[right] ?? 0) < (keys[left] ?? 0) ? right : left;
+          if ((keys[child] ?? 0) >= lastKey) break;
+          cells[i] = cells[child] ?? 0;
+          keys[i] = keys[child] ?? 0;
+          i = child;
         }
+        cells[i] = lastCell;
+        keys[i] = lastKey;
       }
       return top;
     },
   };
 }
 
-/** How far every cell is from `goal`, walking around obstacles (Infinity if cut off). */
-function distanceField(world: World, goal: Point): Float64Array {
-  let perWorld = fields.get(world.obstacles);
-  if (!perWorld) {
-    perWorld = new Map();
-    fields.set(world.obstacles, perWorld);
-  }
-  const key = `${goal.x.toFixed(2)},${goal.y.toFixed(2)},${goal.z.toFixed(2)}`;
-  const cached = perWorld.get(key);
-  if (cached) return cached;
+/** The search's working arrays, one set per grid, reused by every search. */
+interface SearchSpace {
+  /** Metres from the search's start (32-bit: see `search`). */
+  readonly cost: Float32Array;
+  /** Which cell each was reached from. */
+  readonly from: Int32Array;
+  /** Which search last touched each cell, and which finished with it. */
+  readonly touched: Uint32Array;
+  readonly done: Uint32Array;
+  search: number;
+}
+const spaces = new WeakMap<Grid, SearchSpace>();
 
-  const grid = gridFor(world);
-  // 64-bit, so a stored distance is exactly the one compared against it below. (With 32-bit
-  // storage the rounding made the search skip cells and wall off parts of the garden.)
-  const field = new Float64Array(grid.cells.count).fill(Infinity);
-  const start = nearestFree(grid, cellAt(grid.cells, goal));
-  if (start >= 0) {
-    field[start] = 0;
-    const heap = createHeap();
-    heap.push(start, 0);
-    while (heap.size > 0) {
-      const { cell, cost } = heap.pop();
-      if (cost > (field[cell] ?? Infinity)) continue;
-      forEachNeighbour(grid, cell, (next, step) => {
-        const through = cost + step;
-        if (through < (field[next] ?? Infinity)) {
-          field[next] = through;
-          heap.push(next, through);
-        }
-      });
+function spaceFor(grid: Grid): SearchSpace {
+  let space = spaces.get(grid);
+  if (!space) {
+    const n = grid.cells.count;
+    space = {
+      cost: new Float32Array(n),
+      from: new Int32Array(n),
+      touched: new Uint32Array(n),
+      done: new Uint32Array(n),
+      search: 0,
+    };
+    spaces.set(grid, space);
+  }
+  // Stamping cells with a search number means nothing needs clearing between searches.
+  space.search++;
+  if (space.search >= 0xffffffff) {
+    space.touched.fill(0);
+    space.done.fill(0);
+    space.search = 1;
+  }
+  return space;
+}
+
+/**
+ * The cells of the shortest way from cell `start` to cell `goal` (both included), or null if
+ * there's none within `MAX_SEARCH` cells. The search runs from the goal back to the start:
+ * when the goal is walled in (the usual reason there's no way), that's found out quickly.
+ *
+ * Steps are measured as straight lines between cell centres: for half-metre cells that's the
+ * same as along the surface to well under a millimetre, and much cheaper.
+ */
+function search(
+  grid: Grid,
+  start: number,
+  goal: number,
+): { cells: number[]; metres: number } | null {
+  const space = spaceFor(grid);
+  const mark = space.search;
+  const { cells: sphere, blocked } = grid;
+  const target = centreInto(sphere, start, new Float64Array(3));
+  const here = new Float64Array(3);
+  const there = new Float64Array(3);
+  const neighbours: number[] = [];
+  const straight = (a: Float64Array, b: Float64Array) =>
+    Math.hypot((a[0] ?? 0) - (b[0] ?? 0), (a[1] ?? 0) - (b[1] ?? 0), (a[2] ?? 0) - (b[2] ?? 0));
+  const heap = createHeap();
+  space.cost[goal] = 0;
+  space.from[goal] = -1;
+  space.touched[goal] = mark;
+  heap.push(goal, straight(centreInto(sphere, goal, here), target));
+  for (let looked = 0; heap.size > 0; looked++) {
+    if (looked > MAX_SEARCH) return null;
+    const cell = heap.pop();
+    if (space.done[cell] === mark) continue;
+    space.done[cell] = mark;
+    if (cell === start) {
+      // Walk the "reached from" links back to the goal: start first.
+      const cells: number[] = [];
+      for (let c = start; c >= 0; c = space.from[c] ?? -1) cells.push(c);
+      return { cells, metres: space.cost[start] ?? 0 };
+    }
+    const sofar = space.cost[cell] ?? 0;
+    centreInto(sphere, cell, here);
+    for (const next of neighboursOf(sphere, cell, neighbours)) {
+      if (blocked[next] || space.done[next] === mark) continue;
+      centreInto(sphere, next, there);
+      // Stored and compared at 32 bits, so a stored cost is exactly the one compared against.
+      const through = Math.fround(sofar + straight(here, there));
+      if (space.touched[next] !== mark || through < (space.cost[next] ?? Infinity)) {
+        space.touched[next] = mark;
+        space.cost[next] = through;
+        space.from[next] = cell;
+        // Distance so far plus the straight distance still to go: never more than the real
+        // way, so the first time the start comes off the heap, it's by the shortest way.
+        heap.push(next, through + straight(there, target));
+      }
     }
   }
-  if (perWorld.size >= MAX_FIELDS) perWorld.clear();
-  perWorld.set(key, field);
-  return field;
+  return null;
 }
 
 /** Whether the pet can walk straight (along a great circle) from `a` to `b` without touching anything. */
@@ -241,19 +397,43 @@ export function isWalkable(world: World, p: Point): boolean {
   return !grid.blocked[cellAt(grid.cells, p)];
 }
 
+/** Lengths of recent searches (start cell and destination), so asking twice is free. */
+const recent = new WeakMap<Grid, Map<string, number>>();
+const RECENT_LIMIT = 512;
+
+/** The search between two points' nearest free cells, or null when there's no way. */
+function searchBetween(grid: Grid, from: Point, to: Point) {
+  const start = nearestFree(grid, cellAt(grid.cells, from));
+  const goal = nearestFree(grid, cellAt(grid.cells, to));
+  if (start < 0 || goal < 0) return null;
+  return search(grid, start, goal);
+}
+
 /**
  * How far it is to walk from one place to another, around obstacles (Infinity if there's no
- * way through). Cheap: a lookup on the destination's distance map, so the scorer can ask
- * about every option at every decision.
+ * way through). Cheap: the straight distance when nothing's in the way (the usual case),
+ * otherwise a search, remembered for a while.
  */
 export function travelDistance(world: World, from: Point, to: Point): number {
   if (lineIsClear(world, from, to)) return distance(from, to);
   const grid = gridFor(world);
-  const field = distanceField(world, to);
-  const cell = nearestFree(grid, cellAt(grid.cells, from));
-  if (cell < 0) return Infinity;
-  const onMap = field[cell] ?? Infinity;
-  return Number.isFinite(onMap) ? onMap + distance(from, centreOf(grid.cells, cell)) : Infinity;
+  let remembered = recent.get(grid);
+  if (!remembered) {
+    remembered = new Map();
+    recent.set(grid, remembered);
+  }
+  const key = `${cellAt(grid.cells, from).toString()}>${to.x.toFixed(2)},${to.y.toFixed(2)},${to.z.toFixed(2)}`;
+  const known = remembered.get(key);
+  if (known !== undefined) return known;
+  const found = searchBetween(grid, from, to);
+  const metres = found
+    ? found.metres +
+      distance(from, centreOf(grid.cells, found.cells[0] ?? 0)) +
+      distance(centreOf(grid.cells, found.cells.at(-1) ?? 0), to)
+    : Infinity;
+  if (remembered.size >= RECENT_LIMIT) remembered.clear();
+  remembered.set(key, metres);
+  return metres;
 }
 
 /**
@@ -262,28 +442,10 @@ export function travelDistance(world: World, from: Point, to: Point): number {
  */
 export function routeTo(world: World, from: Point, to: Point): Route | null {
   if (lineIsClear(world, from, to)) return { waypoints: [to], length: distance(from, to) };
-
   const grid = gridFor(world);
-  const field = distanceField(world, to);
-  let cell = nearestFree(grid, cellAt(grid.cells, from));
-  if (cell < 0 || !Number.isFinite(field[cell] ?? Infinity)) return null;
-
-  // Walk downhill on the distance map to the destination.
-  const cells: Point[] = [];
-  for (let guard = 0; guard < grid.cells.count && (field[cell] ?? 0) > 0; guard++) {
-    let best = cell;
-    let bestValue = field[cell] ?? Infinity;
-    forEachNeighbour(grid, cell, (next, step) => {
-      const value = (field[next] ?? Infinity) + step * 1e-3;
-      if (value < bestValue) {
-        best = next;
-        bestValue = value;
-      }
-    });
-    if (best === cell) break;
-    cell = best;
-    cells.push(centreOf(grid.cells, cell));
-  }
+  const found = searchBetween(grid, from, to);
+  if (!found) return null;
+  const cells = found.cells.slice(1).map((cell) => centreOf(grid.cells, cell));
 
   // Straighten it: from each point, carry on in a straight line as far as stays clear.
   const points = [from, ...cells, to];

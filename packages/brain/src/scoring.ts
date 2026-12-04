@@ -7,7 +7,7 @@ import { personalityMultiplier, traitAffinity } from "./personality.ts";
 import { randomBetween, type Rng } from "./rng.ts";
 import type { Tuning } from "./tuning.ts";
 import { isWalkable, lineIsClear, routeTo, travelDistance } from "./paths.ts";
-import { travel, type Point } from "./planet.ts";
+import { distance, travel, type Point } from "./planet.ts";
 import { actionKey, type ActionDef, type World } from "./world.ts";
 
 /** How much one need contributes to an action's appeal. */
@@ -117,16 +117,25 @@ function wanderSpot(state: PetState, world: World, rng: Rng): Point | null {
 }
 
 /**
- * A spot in a patch of long grass that the pet can get to (around things if need be), or null
- * if the world has none.
+ * A spot in one of the nearer patches of long grass that the pet can get to (around things
+ * if need be), or null if there's none. Only the nearest few are considered (on a big planet
+ * the far ones aren't worth the trip), and only the one picked is checked for a way there.
  */
 function hidingSpot(state: PetState, world: World, rng: Rng): Point | null {
-  const spots = hidingSpots(world).filter((spot) =>
-    Number.isFinite(travelDistance(world, state.position, spot)),
-  );
-  return spots[Math.floor(rng.next() * spots.length)] ?? null;
+  const nearest = hidingSpots(world)
+    .map((spot) => ({ spot, metres: distance(state.position, spot) }))
+    .sort((a, b) => a.metres - b.metres)
+    .slice(0, NEAREST_SPOTS);
+  // Try them in a random order until one can be reached.
+  while (nearest.length > 0) {
+    const [pick] = nearest.splice(Math.floor(rng.next() * nearest.length), 1);
+    if (pick && Number.isFinite(travelDistance(world, state.position, pick.spot))) return pick.spot;
+  }
+  return null;
 }
 
+/** How many of the nearest hiding spots the pet chooses between. */
+const NEAREST_SPOTS = 6;
 /** Hiding spots per patch of long grass. */
 const SPOTS_PER_MEADOW = 3;
 const hidingSpotsCache = new WeakMap<World["meadows"], Point[]>();
