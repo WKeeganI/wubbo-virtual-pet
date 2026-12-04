@@ -1,6 +1,6 @@
 # 7. A natural garden with obstacles, and the pet finds its way around them
 
-- **Status:** accepted
+- **Status:** accepted; its flat geometry (the square grid, the island) is superseded by [ADR 8](0008-a-round-world.md)
 - **Date:** 2026-12-03
 
 ## Context

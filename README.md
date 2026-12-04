@@ -4,7 +4,7 @@
 
 An autonomous virtual pet that lives on a website, 24/7. A wubbo has needs (hunger, energy, fun, social, hygiene), a personality, gets bored of doing the same thing, and remembers what happened to it. It decides what to do on its own. An optional AI model can advise its brain and help it learn new things, like painting or building a house, but the pet always makes its own choices and runs fine without AI. Once a day you can catch up on everything it got up to in its **Daily Digest**.
 
-> **Status:** early development. The pet lives 24/7 on a small server that saves it to SQLite, and you watch it live in a 3D garden in the browser (placeholder art). It has a personality, gets bored, remembers its days, grows a favourite thing, finds its way around a natural garden of groves, a house and a shed, hides in the long grass, goes to bed when it gets dark (the garden has its own day and night), and gets a plain Daily Digest each night. When it's indoors, a marker floats over the roof; from above the roof lifts off so you can watch it curled up asleep on its bed, and in first person you can walk in through the door (a lamp glows at night). Watch from above (WASD slides the view, the arrow keys swing it round and raise or lower it, F follows the pet again), or switch to first person (V) and walk around the garden to find it: WASD and the arrow keys on a computer; on a phone, slide on the left to walk, drag on the right to look, and tap to jump. Next: the optional AI advisor.
+> **Status:** early development. The pet lives 24/7 on a small server that saves it to SQLite, and you watch it live in 3D in the browser (placeholder art), on its own mini planet you can walk all the way round. It has a personality, gets bored, remembers its days, grows a favourite thing, finds its way anywhere on the planet among groves, a house and a shed, hides in the long grass, goes to bed when it gets dark (it has its own day and night), and gets a plain Daily Digest each night. When it's indoors, a marker floats over the roof; from above the roof lifts off so you can watch it curled up asleep on its bed, and in first person you can walk in through the door (a lamp glows at night). Feed it, pat it or throw its ball and it reacts. Watch from above (WASD slides the view round the planet, the arrow keys swing it round and raise or lower it, right out to the whole planet; F follows the pet again), or switch to first person (V) and walk round the planet to find it: WASD and the arrow keys on a computer; on a phone, slide on the left to walk, drag on the right to look, and tap to jump. Next: the optional AI advisor.
 
 ## How it works
 
@@ -26,7 +26,7 @@ TypeScript (strict) · Node.js · pnpm workspaces · Hono · Zod · SQLite (`nod
 | `packages/brain`  | The pet's mind. Pure TypeScript, zero dependencies, no I/O.          |
 | `packages/shared` | The API contract: Zod schemas shared by the server and the web app.  |
 | `apps/server`     | Hono server: tick loop, SQLite persistence, REST + SSE API.          |
-| `apps/web`        | The 3D garden (Vite + Three.js) and the HTML HUD.                    |
+| `apps/web`        | The 3D planet (Vite + Three.js) and the HTML HUD.                    |
 | `docs/decisions/` | Short architecture decision records (ADRs): why things are this way. |
 
 ## Development
