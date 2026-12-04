@@ -38,3 +38,4 @@ The first round planet (ADR 8) was 20 m in radius. We wanted a big one: 100 m, a
 
 - Very long routes are estimated rather than found exactly, which only matters far from home.
 - The whole brain test suite now takes about 11 s, mostly the week-long simulations.
+- After trying 100 m, it felt too big, so the starter planet is now 60 m in radius (about 377 m round, version 6), with the wilds scaled to match: about 1,350 trees, 400 bushes, 270 rocks and 44 meadows. Nothing above changed; it all just costs less.

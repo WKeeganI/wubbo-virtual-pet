@@ -19,10 +19,10 @@ const MINUTE = 60;
 const HOUR = 60 * MINUTE;
 
 /** Bump this whenever the layout changes: saved pets in an older layout move to the new one. */
-export const STARTER_WORLD_VERSION = 5;
+export const STARTER_WORLD_VERSION = 6;
 
-/** The planet's radius: about 630 m round. */
-export const PLANET_RADIUS = 100;
+/** The planet's radius: about 377 m round. */
+export const PLANET_RADIUS = 60;
 /**
  * How many times more ground there is than on the first round planet (20 m), whose numbers
  * of groves, bushes and so on are scaled up by this to keep the wilds as full.
