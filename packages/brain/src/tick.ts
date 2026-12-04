@@ -8,7 +8,7 @@ import type { PetState } from "./pet.ts";
 import type { Rng } from "./rng.ts";
 import { decide } from "./scoring.ts";
 import { DEFAULT_TUNING, type Tuning } from "./tuning.ts";
-import { distance, moveTowards } from "./vec.ts";
+import { distance, moveTowards } from "./planet.ts";
 import { actionKey, type World } from "./world.ts";
 
 export interface TickInput {

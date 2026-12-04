@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { describeEvent } from "./describe.ts";
 import { interact, moveObject } from "./interactions.ts";
 import { createPet } from "./pet.ts";
-import { createStarterWorld } from "./starter-world.ts";
+import { offset } from "./planet.ts";
+import { createStarterWorld, HOME } from "./starter-world.ts";
 
 describe("visitor interactions", () => {
   it("feeding a hungry pet fills it up a bit", () => {
@@ -48,8 +49,10 @@ describe("visitor interactions", () => {
 
   it("throwing the ball moves it without changing the original world", () => {
     const world = createStarterWorld();
-    const moved = moveObject(world, "ball", { x: -9, z: 9 });
-    expect(moved.objects.find((o) => o.id === "ball")?.position).toEqual({ x: -9, z: 9 });
-    expect(world.objects.find((o) => o.id === "ball")?.position).toEqual({ x: 3, z: 6 });
+    const before = world.objects.find((o) => o.id === "ball")?.position;
+    const landing = offset(HOME, -9, 9);
+    const moved = moveObject(world, "ball", landing);
+    expect(moved.objects.find((o) => o.id === "ball")?.position).toEqual(landing);
+    expect(world.objects.find((o) => o.id === "ball")?.position).toEqual(before);
   });
 });

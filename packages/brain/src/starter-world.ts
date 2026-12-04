@@ -1,17 +1,41 @@
-import { createRng, randomBetween, type Rng } from "./rng.ts";
-import type { Vec2 } from "./vec.ts";
-import { islandRadius, type Meadow, type Obstacle, type World, type WorldObject } from "./world.ts";
+import {
+  between,
+  bearing,
+  distance,
+  distanceToArc,
+  offset,
+  pointAt,
+  randomPoint,
+  scatterAround,
+  travel,
+  type Point,
+} from "./planet.ts";
+import { distanceToObstacle } from "./paths.ts";
+import { createRng, randomBetween } from "./rng.ts";
+import type { Meadow, Obstacle, World, WorldObject } from "./world.ts";
 
 const MINUTE = 60;
 const HOUR = 60 * MINUTE;
 
 /** Bump this whenever the layout changes: saved pets in an older layout move to the new one. */
-export const STARTER_WORLD_VERSION = 3;
+export const STARTER_WORLD_VERSION = 4;
 
-/** The pet's square: 48 m across. */
-const HALF_SIZE = 24;
+/** The planet's radius: about 125 m round. */
+export const PLANET_RADIUS = 20;
 /** Fixed, so the garden comes out the same every time. */
 const LAYOUT_SEED = 20261203;
+
+/**
+ * Home: the clearing in the middle of the garden, where a newborn pet starts. Everything the
+ * pet uses is laid out around it; the rest of the planet is wild woods and meadows.
+ */
+export const HOME: Point = pointAt(PLANET_RADIUS, 0.35, 0);
+
+/** How much further apart things are than in the old flat garden, which they're laid out from. */
+const SPREAD = 1.3;
+/** A spot laid out from home: metres east and south of it in the old flat garden's terms. */
+const fromHome = (east: number, south: number): Point =>
+  offset(HOME, east * SPREAD, -south * SPREAD);
 
 /**
  * Where everything the pet uses sits. Each building's object is just outside its door: the
@@ -21,7 +45,7 @@ const OBJECTS: readonly WorldObject[] = [
   {
     id: "house",
     name: "house",
-    position: { x: -15, z: -12 },
+    position: fromHome(-15, -12),
     actions: [
       {
         id: "nap",
@@ -46,7 +70,7 @@ const OBJECTS: readonly WorldObject[] = [
   {
     id: "bowl",
     name: "food bowl",
-    position: { x: -10, z: -9 },
+    position: fromHome(-10, -9),
     actions: [
       {
         id: "eat",
@@ -60,7 +84,7 @@ const OBJECTS: readonly WorldObject[] = [
   {
     id: "ball",
     name: "ball",
-    position: { x: 3, z: 6 },
+    position: fromHome(3, 6),
     actions: [
       {
         id: "play",
@@ -74,7 +98,7 @@ const OBJECTS: readonly WorldObject[] = [
   {
     id: "pond",
     name: "pond",
-    position: { x: 9, z: 15 },
+    position: fromHome(9, 15),
     actions: [
       {
         id: "bathe",
@@ -88,7 +112,7 @@ const OBJECTS: readonly WorldObject[] = [
   {
     id: "tree",
     name: "tree",
-    position: { x: 13, z: -12 },
+    position: fromHome(13, -12),
     actions: [
       {
         id: "chat",
@@ -102,7 +126,7 @@ const OBJECTS: readonly WorldObject[] = [
   {
     id: "shed",
     name: "shed",
-    position: { x: 15.4, z: 5 },
+    position: fromHome(15.4, 5),
     actions: [
       {
         id: "potter",
@@ -115,165 +139,143 @@ const OBJECTS: readonly WorldObject[] = [
   },
 ];
 
-/** The buildings: footprints behind their doors (the house's door faces south, the shed's west). */
+/** Where an object sits, by its id. */
+function objectAt(id: string): Point {
+  const object = OBJECTS.find((o) => o.id === id);
+  if (!object) throw new Error(`The starter world has no ${id}`);
+  return object.position;
+}
+
+/**
+ * A building behind its door: its front faces `facing` (a compass bearing), and its middle is
+ * `back` metres behind the door object.
+ */
+function building(
+  kind: string,
+  facing: number,
+  back: number,
+  size: { halfWidth: number; halfDepth: number; height: number },
+): Obstacle {
+  return {
+    shape: "box",
+    kind,
+    at: travel(objectAt(kind), facing + Math.PI, back),
+    facing,
+    ...size,
+  };
+}
+
+/** The buildings: the house's door faces south, the shed's west. */
 const BUILDINGS: readonly Obstacle[] = [
-  { shape: "box", kind: "house", x: -15, z: -16, halfWidth: 3, halfDepth: 2.6, height: 3.2 },
-  { shape: "box", kind: "shed", x: 19, z: 5, halfWidth: 2.2, halfDepth: 2, height: 2.6 },
+  building("house", Math.PI, 4, { halfWidth: 3, halfDepth: 2.6, height: 3.2 }),
+  building("shed", (3 * Math.PI) / 2, 3.6, { halfWidth: 2, halfDepth: 2.2, height: 2.6 }),
 ];
 
 /** Open space kept around things: nothing grows here, so the garden reads clearly. */
-const CLEARINGS: readonly { x: number; z: number; radius: number }[] = [
-  { x: 0, z: 0, radius: 6 }, // the meadow in the middle, where the pet starts
-  { x: 9, z: 15, radius: 6 }, // the pond (drawn about 3.2 m across)
-  ...OBJECTS.map((o) => ({ ...o.position, radius: 4 })),
+const CLEARINGS: readonly { at: Point; radius: number }[] = [
+  { at: HOME, radius: 6 }, // where the pet starts
+  { at: objectAt("pond"), radius: 6 }, // the pond is drawn about 3.2 m across
+  ...OBJECTS.map((o) => ({ at: o.position, radius: 4 })),
 ];
 
-function inClearing(p: Vec2, margin: number): boolean {
-  return CLEARINGS.some((c) => Math.hypot(p.x - c.x, p.z - c.z) < c.radius + margin);
+function inClearing(p: Point, margin: number): boolean {
+  return CLEARINGS.some((c) => distance(p, c.at) < c.radius + margin);
 }
 
 /**
- * Trails: a gently bending path from the meadow in the middle to each thing the pet uses.
- * Nothing grows on them, so everything is always reachable however the groves fall.
+ * Trails: a gently bending path from home to each thing the pet uses. Nothing grows on them,
+ * so everything is always reachable however the groves fall.
  */
 const TRAIL_WIDTH = 1.8;
 
-/** Distance from a point to the segment a→b. */
-function distanceToSegment(p: Vec2, a: Vec2, b: Vec2): number {
-  const dx = b.x - a.x;
-  const dz = b.z - a.z;
-  const lengthSquared = dx * dx + dz * dz;
-  const t =
-    lengthSquared === 0
-      ? 0
-      : Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.z - a.z) * dz) / lengthSquared));
-  return Math.hypot(p.x - (a.x + dx * t), p.z - (a.z + dz * t));
-}
-
-/** Each trail bends through a point to one side of the straight line, so it isn't a ruler line. */
-const TRAILS: readonly (readonly [Vec2, Vec2, Vec2])[] = OBJECTS.map((o, i) => {
+/** Each trail bends through a point to one side of the direct way, so it isn't a ruler line. */
+const TRAILS: readonly (readonly [Point, Point, Point])[] = OBJECTS.map((o, i) => {
+  const halfway = between(HOME, o.position, 0.5);
   const side = i % 2 === 0 ? 1 : -1;
-  const mid = {
-    x: o.position.x / 2 - (o.position.z / 2) * 0.25 * side,
-    z: o.position.z / 2 + (o.position.x / 2) * 0.25 * side,
-  };
-  return [{ x: 0, z: 0 }, mid, o.position] as const;
+  const bend = travel(
+    halfway,
+    bearing(halfway, o.position) + (side * Math.PI) / 2,
+    distance(HOME, o.position) * 0.125,
+  );
+  return [HOME, bend, o.position] as const;
 });
 
-function onTrail(p: Vec2, margin: number): boolean {
+function onTrail(p: Point, margin: number): boolean {
   return TRAILS.some(
     ([start, bend, end]) =>
-      distanceToSegment(p, start, bend) < TRAIL_WIDTH + margin ||
-      distanceToSegment(p, bend, end) < TRAIL_WIDTH + margin,
+      distanceToArc(p, start, bend) < TRAIL_WIDTH + margin ||
+      distanceToArc(p, bend, end) < TRAIL_WIDTH + margin,
   );
 }
 
-function nearBuilding(p: Vec2, margin: number): boolean {
-  return BUILDINGS.some(
-    (b) =>
-      b.shape === "box" &&
-      Math.abs(p.x - b.x) < b.halfWidth + margin &&
-      Math.abs(p.z - b.z) < b.halfDepth + margin,
-  );
+function nearBuilding(p: Point, margin: number): boolean {
+  return BUILDINGS.some((b) => distanceToObstacle(b, p) < margin);
 }
 
-function tooCloseTo(placed: readonly Obstacle[], p: Vec2, spacing: number): boolean {
-  return placed.some((o) => o.shape === "circle" && Math.hypot(p.x - o.x, p.z - o.z) < spacing);
-}
-
-/** A point roughly near `centre`: most land close, a few further out (a natural clump). */
-function scatter(rng: Rng, centre: Vec2, spread: number): Vec2 {
-  const angle = rng.next() * Math.PI * 2;
-  const reach = Math.sqrt(rng.next()) * spread;
-  return { x: centre.x + Math.cos(angle) * reach, z: centre.z + Math.sin(angle) * reach };
+function tooCloseTo(placed: readonly Obstacle[], p: Point, spacing: number): boolean {
+  return placed.some((o) => o.shape === "circle" && distance(p, o.at) < spacing);
 }
 
 /**
- * A natural-looking garden, the same every time: groves of trees with open meadows between,
- * bushes along their edges, rocks scattered about, clearings around everything the pet uses,
- * and a forest beyond the edge of its square for visitors to explore. The pet finds its way
- * around all of it (paths.ts).
+ * A natural-looking planet, the same every time: groves of trees with open meadows between,
+ * bushes along their edges, rocks scattered about, lone trees in the wilds, clearings around
+ * everything the pet uses and trails between them. The pet finds its way around all of it
+ * (paths.ts), anywhere on the planet.
  */
-function layOutGarden(): Obstacle[] {
+function layOutPlanet(): Obstacle[] {
   const rng = createRng(LAYOUT_SEED);
   const placed: Obstacle[] = [...BUILDINGS];
-  const inside = (p: Vec2, margin: number) =>
-    Math.abs(p.x) < HALF_SIZE - margin && Math.abs(p.z) < HALF_SIZE - margin;
-  const tree = (p: Vec2): Obstacle => ({
+  const open = (p: Point, margin: number) =>
+    !inClearing(p, margin) && !onTrail(p, margin) && !nearBuilding(p, margin + 1);
+  const tree = (p: Point): Obstacle => ({
     shape: "circle",
     kind: "tree",
-    x: p.x,
-    z: p.z,
+    at: p,
     radius: randomBetween(rng, 0.3, 0.5),
     height: randomBetween(rng, 3.5, 6.5),
   });
 
-  // Groves: a handful of clumps of trees, each a different size.
-  const groves = 7;
-  for (let g = 0; g < groves; g++) {
-    let centre: Vec2 = { x: 0, z: 0 };
-    for (let attempt = 0; attempt < 30; attempt++) {
-      centre = {
-        x: randomBetween(rng, -HALF_SIZE + 4, HALF_SIZE - 4),
-        z: randomBetween(rng, -HALF_SIZE + 4, HALF_SIZE - 4),
-      };
-      if (!inClearing(centre, 3) && !nearBuilding(centre, 4)) break;
+  // Groves: clumps of trees all over the planet, each a different size.
+  for (let g = 0; g < 16; g++) {
+    let centre = randomPoint(rng, PLANET_RADIUS);
+    for (let attempt = 0; attempt < 30 && !open(centre, 3); attempt++) {
+      centre = randomPoint(rng, PLANET_RADIUS);
     }
     const count = 4 + Math.floor(rng.next() * 6);
     const spread = randomBetween(rng, 2.5, 5);
     for (let i = 0; i < count * 3 && i < 40; i++) {
-      const p = scatter(rng, centre, spread);
-      if (!inside(p, 1.5) || inClearing(p, 0) || onTrail(p, 0) || nearBuilding(p, 2)) continue;
-      if (tooCloseTo(placed, p, 2.2)) continue;
+      const p = scatterAround(rng, centre, spread);
+      if (!open(p, 0) || tooCloseTo(placed, p, 2.2)) continue;
       placed.push(tree(p));
     }
   }
 
   // Bushes, mostly near the groves; rocks anywhere.
-  for (let i = 0, bushes = 0; i < 200 && bushes < 26; i++) {
-    const p = {
-      x: randomBetween(rng, -HALF_SIZE + 1, HALF_SIZE - 1),
-      z: randomBetween(rng, -HALF_SIZE + 1, HALF_SIZE - 1),
-    };
-    const nearTrees = placed.some(
-      (o) => o.kind === "tree" && Math.hypot(p.x - o.x, p.z - o.z) < 4.5,
-    );
-    if (
-      (!nearTrees && rng.next() < 0.7) ||
-      inClearing(p, 0) ||
-      onTrail(p, 0) ||
-      nearBuilding(p, 1.5)
-    )
-      continue;
-    if (tooCloseTo(placed, p, 1.8)) continue;
+  for (let i = 0, bushes = 0; i < 600 && bushes < 44; i++) {
+    const p = randomPoint(rng, PLANET_RADIUS);
+    const nearTrees = placed.some((o) => o.kind === "tree" && distance(p, o.at) < 4.5);
+    if ((!nearTrees && rng.next() < 0.7) || !open(p, 0) || tooCloseTo(placed, p, 1.8)) continue;
     placed.push({
       shape: "circle",
       kind: "bush",
-      x: p.x,
-      z: p.z,
+      at: p,
       radius: randomBetween(rng, 0.45, 0.8),
       height: randomBetween(rng, 0.6, 1.1),
     });
     bushes++;
   }
-  for (let i = 0, rocks = 0; i < 200 && rocks < 18; i++) {
-    const p = {
-      x: randomBetween(rng, -HALF_SIZE + 1, HALF_SIZE - 1),
-      z: randomBetween(rng, -HALF_SIZE + 1, HALF_SIZE - 1),
-    };
-    if (inClearing(p, -1) || onTrail(p, 0) || nearBuilding(p, 1.5) || tooCloseTo(placed, p, 1.6))
-      continue;
+  for (let i = 0, rocks = 0; i < 600 && rocks < 30; i++) {
+    const p = randomPoint(rng, PLANET_RADIUS);
+    if (!open(p, -1) || tooCloseTo(placed, p, 1.6)) continue;
     const radius = randomBetween(rng, 0.3, 0.75);
-    placed.push({ shape: "circle", kind: "rock", x: p.x, z: p.z, radius, height: radius * 0.9 });
+    placed.push({ shape: "circle", kind: "rock", at: p, radius, height: radius * 0.9 });
     rocks++;
   }
 
-  // The forest beyond the pet's square, out to near the island's edge.
-  const edge = islandRadius({ halfSize: HALF_SIZE }) - 1.5;
-  for (let i = 0, trees = 0; i < 3000 && trees < 140; i++) {
-    const p = { x: randomBetween(rng, -edge, edge), z: randomBetween(rng, -edge, edge) };
-    if (Math.hypot(p.x, p.z) > edge || inside(p, -1)) continue;
-    if (tooCloseTo(placed, p, 2.4)) continue;
+  // Lone trees in the wilds, away from home.
+  for (let i = 0, trees = 0; i < 3000 && trees < 70; i++) {
+    const p = randomPoint(rng, PLANET_RADIUS);
+    if (distance(p, HOME) < 20 || !open(p, 0) || tooCloseTo(placed, p, 2.6)) continue;
     placed.push(tree(p));
     trees++;
   }
@@ -282,7 +284,7 @@ function layOutGarden(): Obstacle[] {
 
 /** The long grass has its own seed, so adding it didn't move a single tree. */
 const MEADOW_SEED = 20261204;
-const MEADOWS = 5;
+const MEADOWS = 7;
 
 /**
  * Patches of long grass for the pet to hide in: in the open between the groves, clear of the
@@ -292,22 +294,20 @@ const MEADOWS = 5;
 function layOutMeadows(placed: readonly Obstacle[]): Meadow[] {
   const rng = createRng(MEADOW_SEED);
   const meadows: Meadow[] = [];
-  for (let attempt = 0; attempt < 400 && meadows.length < MEADOWS; attempt++) {
+  for (let attempt = 0; attempt < 600 && meadows.length < MEADOWS; attempt++) {
     const radius = randomBetween(rng, 3.5, 5.5);
-    const reach = HALF_SIZE - radius - 1;
-    const p = { x: randomBetween(rng, -reach, reach), z: randomBetween(rng, -reach, reach) };
+    const p = randomPoint(rng, PLANET_RADIUS);
     const crowded =
-      placed.filter((o) => o.shape === "circle" && Math.hypot(p.x - o.x, p.z - o.z) < radius)
-        .length > 2;
+      placed.filter((o) => o.shape === "circle" && distance(p, o.at) < radius).length > 2;
     if (
       crowded ||
       inClearing(p, radius * 0.8) ||
       nearBuilding(p, radius + 1) ||
-      meadows.some((m) => Math.hypot(p.x - m.x, p.z - m.z) < m.radius + radius + 2)
+      meadows.some((m) => distance(p, m.at) < m.radius + radius + 2)
     ) {
       continue;
     }
-    meadows.push({ x: p.x, z: p.z, radius });
+    meadows.push({ at: p, radius });
   }
   return meadows;
 }
@@ -317,15 +317,15 @@ let obstacles: readonly Obstacle[] | null = null;
 let meadows: readonly Meadow[] | null = null;
 
 /**
- * A natural garden with the basics: a house to sleep in, food, a ball, a pond, a tree full of
+ * A small planet with the basics: a house to sleep in, food, a ball, a pond, a tree full of
  * birds and a shed to potter about in, among groves, bushes, rocks and long grass to hide in.
  */
 export function createStarterWorld(): World {
-  obstacles ??= layOutGarden();
+  obstacles ??= layOutPlanet();
   meadows ??= layOutMeadows(obstacles);
   return {
     version: STARTER_WORLD_VERSION,
-    halfSize: HALF_SIZE,
+    radius: PLANET_RADIUS,
     objects: OBJECTS,
     obstacles,
     meadows,

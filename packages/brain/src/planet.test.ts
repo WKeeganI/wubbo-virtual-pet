@@ -4,6 +4,7 @@ import {
   bearing,
   between,
   distance,
+  distanceToArc,
   dot,
   frameAt,
   lengthOf,
@@ -110,5 +111,24 @@ describe("points on a small planet", () => {
 
   it("the angle between opposite points is half a turn", () => {
     expect(angleBetween(equator, pointAt(R, 0, Math.PI))).toBeCloseTo(Math.PI);
+  });
+});
+
+describe("distance from a trail", () => {
+  const a = pointAt(R, 0, 0);
+  const b = pointAt(R, 0, 40 * DEG);
+
+  it("is how far off the trail you are, beside it", () => {
+    const beside = travel(pointAt(R, 0, 20 * DEG), 0, 3); // 3 m north of the middle
+    expect(distanceToArc(beside, a, b)).toBeCloseTo(3);
+  });
+
+  it("past either end, is how far it is to that end", () => {
+    const past = pointAt(R, 0, 50 * DEG);
+    expect(distanceToArc(past, a, b)).toBeCloseTo(distance(past, b));
+  });
+
+  it("is zero on the trail", () => {
+    expect(distanceToArc(pointAt(R, 0, 10 * DEG), a, b)).toBeCloseTo(0);
   });
 });

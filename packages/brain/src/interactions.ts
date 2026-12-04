@@ -3,7 +3,7 @@ import type { BrainEvent } from "./events.ts";
 import { applyNeedChanges, type NeedChanges } from "./needs.ts";
 import type { PetState } from "./pet.ts";
 import { DEFAULT_TUNING, type Tuning } from "./tuning.ts";
-import type { Vec2 } from "./vec.ts";
+import type { Point } from "./planet.ts";
 import type { World } from "./world.ts";
 
 /**
@@ -35,7 +35,7 @@ export function interact(
 }
 
 /** A copy of the world with one object moved, e.g. after the ball is thrown. */
-export function moveObject(world: World, objectId: string, position: Vec2): World {
+export function moveObject(world: World, objectId: string, position: Point): World {
   return {
     ...world,
     objects: world.objects.map((object) =>

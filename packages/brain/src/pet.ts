@@ -4,7 +4,8 @@ import { EMPTY_MEMORY, type Memory } from "./memory.ts";
 import { needsFrom, type Needs } from "./needs.ts";
 import { createPersonality, type Personality } from "./personality.ts";
 import type { Decision } from "./scoring.ts";
-import type { Vec2 } from "./vec.ts";
+import type { Point } from "./planet.ts";
+import { HOME } from "./starter-world.ts";
 import type { ActionDef } from "./world.ts";
 
 /** An action the pet has committed to, and where it's doing it. */
@@ -13,12 +14,12 @@ export interface Commitment {
   readonly action: ActionDef;
   /** The object it's using, or null for a free action. */
   readonly objectId: string | null;
-  readonly target: Vec2;
+  readonly target: Point;
   /**
    * Where it still has to walk to get there, in order, ending at `target`: a route around
    * obstacles (paths.ts). Empty means walk straight to the target.
    */
-  readonly path: readonly Vec2[];
+  readonly path: readonly Point[];
 }
 
 /**
@@ -40,7 +41,7 @@ export interface PetState {
   readonly name: string;
   readonly personality: Personality;
   readonly needs: Needs;
-  readonly position: Vec2;
+  readonly position: Point;
   readonly activity: Activity;
   /** The most recent decision, with its full score breakdown. */
   readonly lastDecision: Decision | null;
@@ -54,7 +55,7 @@ export interface CreatePetOptions {
   readonly name: string;
   readonly personality?: Partial<Personality>;
   readonly needs?: Partial<Needs>;
-  readonly position?: Vec2;
+  readonly position?: Point;
 }
 
 const STARTING_NEED = 80;
@@ -64,7 +65,8 @@ export function createPet(options: CreatePetOptions): PetState {
     name: options.name,
     personality: createPersonality(options.personality),
     needs: needsFrom((need) => options.needs?.[need] ?? STARTING_NEED),
-    position: options.position ?? { x: 0, z: 0 },
+    // A newborn starts in the clearing at home, in the middle of the garden.
+    position: options.position ?? HOME,
     activity: { kind: "idle" },
     lastDecision: null,
     recent: [],

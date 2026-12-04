@@ -1,5 +1,5 @@
 import type { NeedChanges } from "./needs.ts";
-import type { Vec2 } from "./vec.ts";
+import type { Point } from "./planet.ts";
 
 /** What kind of thing an action is. Personality traits push whole kinds up or down. */
 export const ACTION_TAGS = ["food", "rest", "play", "explore", "social", "clean"] as const;
@@ -27,7 +27,7 @@ export interface ActionDef {
 export interface WorldObject {
   readonly id: string;
   readonly name: string;
-  readonly position: Vec2;
+  readonly position: Point;
   readonly actions: readonly ActionDef[];
 }
 
@@ -44,8 +44,8 @@ export interface FreeActionDef extends ActionDef {
  * and the pet can hide in it.
  */
 export interface Meadow {
-  readonly x: number;
-  readonly z: number;
+  readonly at: Point;
+  /** Metres, along the ground. */
   readonly radius: number;
 }
 
@@ -58,8 +58,8 @@ export type Obstacle =
   | {
       readonly shape: "circle";
       readonly kind: string;
-      readonly x: number;
-      readonly z: number;
+      readonly at: Point;
+      /** Metres, along the ground. */
       readonly radius: number;
       /** How tall it is (metres): a visitor can jump over something lower than a jump. */
       readonly height: number;
@@ -67,11 +67,14 @@ export type Obstacle =
   | {
       readonly shape: "box";
       readonly kind: string;
-      /** The centre of the box. */
-      readonly x: number;
-      readonly z: number;
-      readonly halfWidth: number; // along x
-      readonly halfDepth: number; // along z
+      /** The middle of the box on the ground. */
+      readonly at: Point;
+      /** Which way its front faces: a compass bearing (radians clockwise from north). */
+      readonly facing: number;
+      /** Half its size across the front, metres. */
+      readonly halfWidth: number;
+      /** Half its size from front to back, metres. */
+      readonly halfDepth: number;
       readonly height: number;
     };
 
@@ -81,22 +84,14 @@ export interface World {
    * into the current starter world when the server starts.
    */
   readonly version: number;
-  /** The pet lives in the square from -halfSize to +halfSize metres on both x and z. */
-  readonly halfSize: number;
+  /** The planet's radius, metres. Everything lives on its surface. */
+  readonly radius: number;
   readonly objects: readonly WorldObject[];
   readonly freeActions: readonly FreeActionDef[];
-  /** Everything solid, inside the pet's square and out (the forest beyond its edge). */
+  /** Everything solid, all over the planet. */
   readonly obstacles: readonly Obstacle[];
-  /** Patches of long grass inside the pet's square. */
+  /** Patches of long grass. */
   readonly meadows: readonly Meadow[];
-}
-
-/**
- * How far the island reaches from the centre: far enough that the corners of the pet's
- * square stay on the grass, with room around them.
- */
-export function islandRadius(world: Pick<World, "halfSize">): number {
-  return world.halfSize * Math.SQRT2 + 1.5;
 }
 
 /**

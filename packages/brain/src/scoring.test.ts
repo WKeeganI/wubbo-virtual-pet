@@ -6,7 +6,8 @@ import { createPet, type PetState } from "./pet.ts";
 import type { Personality } from "./personality.ts";
 import { createRng } from "./rng.ts";
 import { decide, rankOptions } from "./scoring.ts";
-import { createStarterWorld } from "./starter-world.ts";
+import { distance, offset } from "./planet.ts";
+import { createStarterWorld, HOME } from "./starter-world.ts";
 import { DEFAULT_TUNING } from "./tuning.ts";
 import type { World } from "./world.ts";
 
@@ -75,8 +76,8 @@ describe("choosing what to do", () => {
     const twoBowls: World = {
       ...world,
       objects: [
-        { ...bowl, id: "far-bowl", position: { x: 10, z: 10 } },
-        { ...bowl, id: "near-bowl", position: { x: 1, z: 0 } },
+        { ...bowl, id: "far-bowl", position: offset(HOME, 10, 10) },
+        { ...bowl, id: "near-bowl", position: offset(HOME, 1, 0) },
       ],
     };
     expect(choiceFor({ hunger: 15 }, {}, twoBowls).decision.objectId).toBe("near-bowl");
@@ -162,7 +163,7 @@ describe("enjoyment and boredom", () => {
 
   it("the pet goes off to hide deep in a patch of long grass", () => {
     const { target } = option(petWith({ playful: 1 }), "hide").commitment;
-    const meadow = world.meadows.find((m) => Math.hypot(target.x - m.x, target.z - m.z) < m.radius);
+    const meadow = world.meadows.find((m) => distance(target, m.at) < m.radius);
     expect(meadow).toBeDefined();
   });
 

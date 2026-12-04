@@ -1,85 +1,111 @@
 import { describe, expect, it } from "vitest";
 import { isWalkable, lineIsClear, routeTo, travelDistance } from "./paths.ts";
+import { distance, offset, pointAt, travel, type Point } from "./planet.ts";
 import { hidingSpots } from "./scoring.ts";
 import { createStarterWorld } from "./starter-world.ts";
-import { distance } from "./vec.ts";
 import type { Obstacle, World } from "./world.ts";
 
-/** An empty 20 m square with whatever obstacles a test needs. */
+/** A small bare planet, 10 m in radius (about 63 m round), with whatever a test needs. */
 function worldWith(obstacles: Obstacle[]): World {
-  return { version: 1, halfSize: 10, objects: [], freeActions: [], obstacles, meadows: [] };
+  return { version: 1, radius: 10, objects: [], freeActions: [], obstacles, meadows: [] };
 }
 
+const ORIGIN = pointAt(10, 0, 0);
+/** A spot `east` and `north` metres from the origin. */
+const at = (east: number, north: number): Point => offset(ORIGIN, east, north);
+
+/** A wall running north–south through the origin, 12 m long. */
 const wall: Obstacle = {
   shape: "box",
   kind: "wall",
-  x: 0,
-  z: 0,
-  halfWidth: 0.5,
-  halfDepth: 6,
+  at: ORIGIN,
+  facing: Math.PI / 2,
+  halfWidth: 6,
+  halfDepth: 0.5,
   height: 2,
 };
 
-describe("finding the way", () => {
-  it("goes straight when nothing's in the way", () => {
-    const route = routeTo(worldWith([]), { x: -5, z: 0 }, { x: 5, z: 0 });
-    expect(route).toEqual({ waypoints: [{ x: 5, z: 0 }], length: 10 });
+function expectClearRoute(world: World, from: Point, to: Point) {
+  const route = routeTo(world, from, to);
+  expect(route).not.toBeNull();
+  expect(route?.waypoints.at(-1)).toEqual(to);
+  let previous = from;
+  for (const point of route?.waypoints ?? []) {
+    expect(lineIsClear(world, previous, point)).toBe(true);
+    previous = point;
+  }
+  return route;
+}
+
+describe("finding the way on a planet", () => {
+  it("goes straight, along the surface, when nothing's in the way", () => {
+    const route = routeTo(worldWith([]), at(-5, 0), at(5, 0));
+    expect(route?.waypoints).toEqual([at(5, 0)]);
+    expect(route?.length).toBeCloseTo(10);
   });
 
   it("goes around a wall, never through it", () => {
-    const world = worldWith([wall]);
-    const from = { x: -5, z: 0 };
-    const to = { x: 5, z: 0 };
-    const route = routeTo(world, from, to);
-    expect(route).not.toBeNull();
-    expect(route?.waypoints.at(-1)).toEqual(to);
-    let previous = from;
-    for (const point of route?.waypoints ?? []) {
-      expect(lineIsClear(world, previous, point)).toBe(true);
-      previous = point;
-    }
+    const route = expectClearRoute(worldWith([wall]), at(-5, 0), at(5, 0));
     expect(route?.length).toBeGreaterThan(10);
   });
 
   it("straightens the route into a few legs rather than a zig-zag of cells", () => {
-    const route = routeTo(worldWith([wall]), { x: -5, z: 0 }, { x: 5, z: 0 });
+    const route = routeTo(worldWith([wall]), at(-5, 0), at(5, 0));
     expect(route?.waypoints.length).toBeLessThanOrEqual(5);
   });
 
   it("the quick distance agrees with the full route, give or take the grid", () => {
     const world = worldWith([wall]);
-    const from = { x: -5, z: 1 };
-    const to = { x: 5, z: -1 };
+    const from = at(-5, 1);
+    const to = at(5, -1);
     const quick = travelDistance(world, from, to);
     const full = routeTo(world, from, to)?.length ?? Infinity;
     expect(quick).toBeGreaterThanOrEqual(distance(from, to));
     expect(Math.abs(quick - full)).toBeLessThan(2);
   });
 
-  it("says when there's no way through", () => {
-    const fence: Obstacle = {
-      shape: "box",
-      kind: "wall",
-      x: 0,
-      z: 0,
-      halfWidth: 0.5,
-      halfDepth: 20,
-      height: 2,
-    };
-    const world = worldWith([fence]);
-    expect(routeTo(world, { x: -5, z: 0 }, { x: 5, z: 0 })).toBeNull();
-    expect(travelDistance(world, { x: -5, z: 0 }, { x: 5, z: 0 })).toBe(Infinity);
+  it("goes the long way round the planet when a long wall blocks the short way", () => {
+    // A wall most of the way from pole to pole: the way round is over the planet's back,
+    // or round one end near a pole.
+    const longWall: Obstacle = { ...wall, halfWidth: 14 };
+    const route = expectClearRoute(worldWith([longWall]), at(-3, 0), at(3, 0));
+    expect(route?.length).toBeGreaterThan(20);
+  });
+
+  it("can walk to the far side of the planet: half way round", () => {
+    const farSide = pointAt(10, 0, Math.PI);
+    expect(travelDistance(worldWith([]), ORIGIN, farSide)).toBeCloseTo(Math.PI * 10, 0);
+  });
+
+  it("says when there's no way through: a spot ringed in by rocks", () => {
+    const rocks: Obstacle[] = Array.from({ length: 30 }, (_, i) => ({
+      shape: "circle",
+      kind: "rock",
+      at: travel(ORIGIN, (i / 30) * Math.PI * 2, 3),
+      radius: 0.5,
+      height: 1,
+    }));
+    const world = worldWith(rocks);
+    expect(routeTo(world, at(-6, 0), ORIGIN)).toBeNull();
+    expect(travelDistance(world, at(-6, 0), ORIGIN)).toBe(Infinity);
   });
 
   it("keeps the pet's width clear of obstacles", () => {
-    const rock: Obstacle = { shape: "circle", kind: "rock", x: 0, z: 0, radius: 1, height: 1 };
+    const rock: Obstacle = { shape: "circle", kind: "rock", at: ORIGIN, radius: 1, height: 1 };
     const world = worldWith([rock]);
-    expect(isWalkable(world, { x: 1.2, z: 0 })).toBe(false);
-    expect(isWalkable(world, { x: 2.5, z: 0 })).toBe(true);
+    expect(isWalkable(world, at(1.2, 0))).toBe(false);
+    expect(isWalkable(world, at(2.5, 0))).toBe(true);
+  });
+
+  it("a building is solid across its front and from front to back, turned to face its way", () => {
+    const shed: Obstacle = { ...wall, kind: "shed", halfWidth: 2, halfDepth: 1 }; // front faces east
+    const world = worldWith([shed]);
+    expect(isWalkable(world, at(0, 2.2))).toBe(false); // along the front
+    expect(isWalkable(world, at(2.2, 0))).toBe(true); // in front of it
   });
 });
 
-describe("the starter garden", () => {
+describe("the starter planet", () => {
   const world = createStarterWorld();
 
   it("is laid out the same way every time", () => {
@@ -95,9 +121,7 @@ describe("the starter garden", () => {
     expect(world.meadows.length).toBeGreaterThanOrEqual(4);
     for (const meadow of world.meadows) {
       for (const object of world.objects) {
-        expect(
-          Math.hypot(object.position.x - meadow.x, object.position.z - meadow.z),
-        ).toBeGreaterThan(meadow.radius);
+        expect(distance(object.position, meadow.at)).toBeGreaterThan(meadow.radius);
       }
     }
   });

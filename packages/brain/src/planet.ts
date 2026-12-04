@@ -51,7 +51,8 @@ export function pointAt(radius: number, latitude: number, longitude: number): Po
   return {
     x: across * Math.cos(longitude),
     y: Math.sin(latitude) * radius,
-    z: -across * Math.sin(longitude),
+    // `|| 0` turns -0 into 0: JSON can't keep the sign, so a saved -0 wouldn't round-trip.
+    z: -across * Math.sin(longitude) || 0,
   };
 }
 
@@ -147,11 +148,28 @@ export function randomPoint(rng: Rng, radius: number): Point {
   const y = rng.next() * 2 - 1;
   const longitude = rng.next() * Math.PI * 2;
   const across = Math.sqrt(1 - y * y) * radius;
-  return { x: across * Math.cos(longitude), y: y * radius, z: -across * Math.sin(longitude) };
+  return { x: across * Math.cos(longitude), y: y * radius, z: -across * Math.sin(longitude) || 0 };
 }
 
 /** A point near `centre`: most land close, a few further out (a natural clump). */
 export function scatterAround(rng: Rng, centre: Point, spread: number): Point {
   const heading = rng.next() * Math.PI * 2;
   return travel(centre, heading, Math.sqrt(rng.next()) * spread);
+}
+
+/**
+ * How far a point is from the stretch of great circle between `a` and `b` (the shortest way
+ * from one to the other), metres along the surface.
+ */
+export function distanceToArc(p: Point, a: Point, b: Point): number {
+  const radius = lengthOf(a);
+  const normal = normalise(cross(a, b));
+  if (lengthOf(normal) === 0) return Math.min(distance(p, a), distance(p, b));
+  const up = normalise(p);
+  // How far off the great circle `p` is, and the nearest point on that circle.
+  const off = dot(up, normal);
+  const foot = normalise(sub(up, scale(normal, off)));
+  const onArc = Math.abs(angleBetween(a, foot) + angleBetween(foot, b) - angleBetween(a, b)) < 1e-9;
+  if (onArc) return Math.abs(Math.asin(Math.min(1, Math.max(-1, off)))) * radius;
+  return Math.min(distance(p, a), distance(p, b));
 }
