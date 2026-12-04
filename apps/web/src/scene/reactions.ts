@@ -1,4 +1,4 @@
-import type { Vec2 } from "@wubbo/brain";
+import { between, distance, type Point } from "@wubbo/brain";
 
 /*
  * How the pet reacts when a visitor does something for it: plain functions of how long ago
@@ -100,12 +100,12 @@ export function heartAt(
  * after the throw, or null once it's come to rest.
  */
 export function ballFlight(
-  from: Vec2,
-  to: Vec2,
+  from: Point,
+  to: Point,
   age: number,
-): { readonly position: Vec2; readonly height: number } | null {
-  const distance = Math.hypot(to.x - from.x, to.z - from.z);
-  const flight = 0.5 + distance * 0.035;
+): { readonly position: Point; readonly height: number } | null {
+  const metres = distance(from, to);
+  const flight = 0.5 + metres * 0.035;
   const first = 0.35; // seconds of the first bounce
   const second = 0.22;
   const total = flight + first + second;
@@ -113,8 +113,8 @@ export function ballFlight(
   if (age < flight) {
     const t = age / flight;
     return {
-      position: { x: from.x + (to.x - from.x) * t, z: from.z + (to.z - from.z) * t },
-      height: 4 * Math.max(1.2, distance * 0.3) * t * (1 - t),
+      position: between(from, to, t),
+      height: 4 * Math.max(1.2, metres * 0.3) * t * (1 - t),
     };
   }
   const after = age - flight;

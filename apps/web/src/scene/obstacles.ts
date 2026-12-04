@@ -1,5 +1,4 @@
-import type { Vec2, World } from "@wubbo/brain";
-import type { Obstacle } from "../player/movement.ts";
+import type { Obstacle, Point, World } from "@wubbo/brain";
 import { buildingsOf } from "./buildings.ts";
 
 /**
@@ -23,7 +22,7 @@ const BED = { radius: 1, height: 0.45 };
  * (the same list the pet finds its way around), the objects above, and the pet. Buildings
  * are their walls rather than solid boxes, so you can walk in through the door.
  */
-export function obstaclesFor(world: World, pet: Vec2 | null): Obstacle[] {
+export function obstaclesFor(world: World, pet: Point | null): Obstacle[] {
   const buildings = buildingsOf(world);
   const obstacles: Obstacle[] = world.obstacles.filter(
     (o) => !buildings.some((b) => o.shape === "box" && o.kind === b.kind),
@@ -31,13 +30,13 @@ export function obstaclesFor(world: World, pet: Vec2 | null): Obstacle[] {
   for (const building of buildings) {
     obstacles.push(...building.walls);
     if (building.kind === "house") {
-      obstacles.push({ shape: "circle", ...building.inside.position, ...BED });
+      obstacles.push({ shape: "circle", kind: "bed", at: building.inside.position, ...BED });
     }
   }
   for (const object of world.objects) {
     const shape = OBJECT_SHAPES[object.id];
-    if (shape) obstacles.push({ shape: "circle", ...object.position, ...shape });
+    if (shape) obstacles.push({ shape: "circle", kind: object.id, at: object.position, ...shape });
   }
-  if (pet) obstacles.push({ shape: "circle", ...pet, ...PET });
+  if (pet) obstacles.push({ shape: "circle", kind: "pet", at: pet, ...PET });
   return obstacles;
 }

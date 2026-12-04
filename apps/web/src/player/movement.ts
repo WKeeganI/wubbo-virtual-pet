@@ -35,8 +35,8 @@ export interface MoveInput {
 
 /**
  * Something you can't walk through: a circle (a tree, a rock, the pet) or an upright box (a
- * building) on the ground, this tall. The same shapes as the brain's world obstacles, so
- * those can be passed straight in.
+ * wall) on the ground, this tall, in the flat coordinates around you (the scene keeps the
+ * spot you're standing on at the top of the planet, where the ground is flat enough).
  */
 export type Obstacle =
   | {
@@ -52,14 +52,15 @@ export type Obstacle =
       /** The box's centre. */
       readonly x: number;
       readonly z: number;
+      /** Half its size along its own x and z. */
       readonly halfWidth: number;
       readonly halfDepth: number;
       readonly height: number;
+      /** How far it's turned about the vertical, radians (as a Three.js rotation.y). */
+      readonly turn: number;
     };
 
 export interface PlayerWorld {
-  /** You stay within this distance of the centre (the island's edge). */
-  readonly edgeRadius: number;
   readonly obstacles: readonly Obstacle[];
 }
 
@@ -137,14 +138,6 @@ export function stepPlayer(
     z = pushed.z;
   }
 
-  // Stay on the island.
-  const fromCentre = Math.hypot(x, z);
-  const edge = world.edgeRadius - PLAYER.radius;
-  if (fromCentre > edge) {
-    x = (x / fromCentre) * edge;
-    z = (z / fromCentre) * edge;
-  }
-
   return { x, y, z, velocityY, yaw, pitch, grounded };
 }
 
@@ -173,23 +166,41 @@ function outOfBox(
   z: number,
   box: Extract<Obstacle, { shape: "box" }>,
 ): { x: number; z: number } {
+  // Work in the box's own frame (turned back by its turn), then turn the answer back.
+  const sin = Math.sin(box.turn);
+  const cos = Math.cos(box.turn);
+  const dx = x - box.x;
+  const dz = z - box.z;
+  const local = outOfStraightBox(dx * cos - dz * sin, dx * sin + dz * cos, box);
+  return {
+    x: box.x + local.x * cos + local.z * sin,
+    z: box.z - local.x * sin + local.z * cos,
+  };
+}
+
+/** The same for a box that isn't turned, centred on the origin. */
+function outOfStraightBox(
+  x: number,
+  z: number,
+  box: { readonly halfWidth: number; readonly halfDepth: number },
+): { x: number; z: number } {
   const r = PLAYER.radius;
   // The nearest point of the box to you.
-  const nearX = Math.min(box.x + box.halfWidth, Math.max(box.x - box.halfWidth, x));
-  const nearZ = Math.min(box.z + box.halfDepth, Math.max(box.z - box.halfDepth, z));
+  const nearX = Math.min(box.halfWidth, Math.max(-box.halfWidth, x));
+  const nearZ = Math.min(box.halfDepth, Math.max(-box.halfDepth, z));
   const dx = x - nearX;
   const dz = z - nearZ;
   const distance = Math.hypot(dx, dz);
   if (distance >= r) return { x, z };
   if (distance > 1e-6) return { x: nearX + (dx / distance) * r, z: nearZ + (dz / distance) * r };
   // Inside the box: out through whichever wall is closest.
-  const toRight = box.x + box.halfWidth - x;
-  const toLeft = x - (box.x - box.halfWidth);
-  const toFront = box.z + box.halfDepth - z;
-  const toBack = z - (box.z - box.halfDepth);
+  const toRight = box.halfWidth - x;
+  const toLeft = x + box.halfWidth;
+  const toFront = box.halfDepth - z;
+  const toBack = z + box.halfDepth;
   const nearest = Math.min(toRight, toLeft, toFront, toBack);
-  if (nearest === toRight) return { x: box.x + box.halfWidth + r, z };
-  if (nearest === toLeft) return { x: box.x - box.halfWidth - r, z };
-  if (nearest === toFront) return { x, z: box.z + box.halfDepth + r };
-  return { x, z: box.z - box.halfDepth - r };
+  if (nearest === toRight) return { x: box.halfWidth + r, z };
+  if (nearest === toLeft) return { x: -box.halfWidth - r, z };
+  if (nearest === toFront) return { x, z: box.halfDepth + r };
+  return { x, z: -box.halfDepth - r };
 }

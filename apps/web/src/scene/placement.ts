@@ -1,4 +1,17 @@
-import { distance, type PetState, type Vec2 } from "@wubbo/brain";
+import {
+  bearing,
+  directionAt,
+  distance,
+  dot,
+  frameAt,
+  lengthOf,
+  normalise,
+  scale,
+  sub,
+  travel,
+  type PetState,
+  type Point,
+} from "@wubbo/brain";
 
 /**
  * Where the pet stands to use each object: how far back from its centre (`standOff`) and how
@@ -17,22 +30,39 @@ export const USE_SPOTS: Readonly<Record<string, { standOff: number; lift: number
 const DEFAULT_SPOT = { standOff: 0.8, lift: 0 };
 
 export interface Placement {
-  /** Where to draw the pet on the ground. */
-  readonly position: Vec2;
+  /** Where to draw the pet on the planet. */
+  readonly position: Point;
   /** Height offset (e.g. lying on the bed). */
   readonly lift: number;
-  /** Unit vector the pet faces. Pass it back next frame as `lastFacing`. */
-  readonly facing: Vec2;
+  /** Which way the pet faces: a unit direction along the ground. Pass it back next frame as `lastFacing`. */
+  readonly facing: Point;
 }
 
-function normalise(v: Vec2): Vec2 | null {
-  const length = Math.hypot(v.x, v.z);
-  return length > 1e-6 ? { x: v.x / length, z: v.z / length } : null;
+/**
+ * A direction laid flat on the ground at a point: `direction` with any up-and-down part taken
+ * away (as the pet moves round the planet, "flat" tilts with it). Falls back to north.
+ */
+export function alongGround(at: Point, direction: Point): Point {
+  const { up, north } = frameAt(at);
+  const flat = sub(direction, scale(up, dot(direction, up)));
+  return lengthOf(flat) > 1e-9 ? normalise(flat) : north;
+}
+
+/** The way from one point to another along the ground, or null if they're the same place. */
+function towards(from: Point, to: Point): Point | null {
+  return distance(from, to) > 1e-6 ? directionAt(from, bearing(from, to)) : null;
+}
+
+/** The compass bearing of a direction along the ground at a point. */
+function bearingOf(at: Point, direction: Point): number {
+  const { north, east } = frameAt(at);
+  return Math.atan2(dot(direction, east), dot(direction, north));
 }
 
 /** Works out where and which way to draw the pet. */
-export function placePet(state: PetState, lastFacing: Vec2): Placement {
-  const { activity } = state;
+export function placePet(state: PetState, lastFacing: Point): Placement {
+  const { activity, position } = state;
+  const kept = alongGround(position, lastFacing);
   // On the way somewhere, before the last leg of the route (or heading nowhere in particular):
   // draw it where it is, facing the next waypoint.
   const enRoute = activity.kind === "moving" && activity.commitment.path.length > 1;
@@ -41,21 +71,28 @@ export function placePet(state: PetState, lastFacing: Vec2): Placement {
       activity.kind === "moving"
         ? (activity.commitment.path[0] ?? activity.commitment.target)
         : null;
-    const travel = next
-      ? normalise({ x: next.x - state.position.x, z: next.z - state.position.z })
-      : null;
-    return { position: state.position, lift: 0, facing: travel ?? lastFacing };
+    return { position, lift: 0, facing: (next && towards(position, next)) ?? kept };
   }
 
   const { target, objectId } = activity.commitment;
   const spot = USE_SPOTS[objectId] ?? DEFAULT_SPOT;
-  const toTarget = normalise({ x: target.x - state.position.x, z: target.z - state.position.z });
-  const facing = toTarget ?? lastFacing;
-  // Stop `standOff` metres short of the object; further away, draw the pet where it is.
-  const back = Math.max(spot.standOff, distance(state.position, target));
+  // Stop `standOff` metres short of the object, on the side the pet came from; further away,
+  // draw the pet where it is.
+  const back = Math.max(spot.standOff, distance(position, target));
+  const fromTarget =
+    distance(position, target) > 1e-6
+      ? bearing(target, position)
+      : bearingOf(target, alongGround(target, scale(kept, -1)));
+  // Further than the stand-off, it's exactly where the brain has it.
+  const drawnAt =
+    distance(position, target) >= spot.standOff
+      ? position
+      : back > 0
+        ? travel(target, fromTarget, back)
+        : target;
   return {
-    position: { x: target.x - facing.x * back, z: target.z - facing.z * back },
+    position: drawnAt,
     lift: activity.kind === "performing" ? spot.lift : 0,
-    facing,
+    facing: towards(drawnAt, target) ?? kept,
   };
 }

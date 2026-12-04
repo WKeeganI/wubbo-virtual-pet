@@ -17,7 +17,7 @@ const still: MoveInput = {
   turnYaw: 0,
   turnPitch: 0,
 };
-const open: PlayerWorld = { edgeRadius: 100, obstacles: [] };
+const open: PlayerWorld = { obstacles: [] };
 const FRAME = 1 / 60;
 
 /** Runs the same input for a number of seconds, one frame at a time. */
@@ -85,7 +85,6 @@ describe("jumping", () => {
 
 describe("bumping into things", () => {
   const tree: PlayerWorld = {
-    edgeRadius: 100,
     obstacles: [{ shape: "circle", x: 0, z: -3, radius: 0.4, height: 10 }],
   };
 
@@ -103,7 +102,6 @@ describe("bumping into things", () => {
 
   it("can jump over something low", () => {
     const bowl: PlayerWorld = {
-      edgeRadius: 100,
       obstacles: [{ shape: "circle", x: 0, z: -1.2, radius: 0.5, height: 0.3 }],
     };
     let player = stepPlayer(standingAt(0, 0, 0), { ...still, jump: true }, FRAME, bowl);
@@ -113,8 +111,7 @@ describe("bumping into things", () => {
 
   it("can't walk through a building's wall, but slides along it", () => {
     const shed: PlayerWorld = {
-      edgeRadius: 100,
-      obstacles: [{ shape: "box", x: 0, z: -4, halfWidth: 20, halfDepth: 1, height: 3 }],
+      obstacles: [{ shape: "box", x: 0, z: -4, halfWidth: 20, halfDepth: 1, height: 3, turn: 0 }],
     };
     const straight = hold(standingAt(0, 0, 0), { ...still, forward: 1 }, 3, shed);
     expect(straight.z).toBeCloseTo(-3 + PLAYER.radius, 5);
@@ -123,10 +120,15 @@ describe("bumping into things", () => {
     expect(angled.x).toBeLessThan(-1);
   });
 
-  it("stays on the island", () => {
-    const island: PlayerWorld = { edgeRadius: 5, obstacles: [] };
-    const player = hold(standingAt(0, 0, 0), { ...still, forward: 1, run: true }, 5, island);
-    expect(Math.hypot(player.x, player.z)).toBeCloseTo(5 - PLAYER.radius, 5);
+  it("bumps into a turned wall along its own length, not where an unturned one would be", () => {
+    // A wall 2 m in front of you, turned a quarter: it now runs along x, as a long, thin box.
+    const turned: PlayerWorld = {
+      obstacles: [
+        { shape: "box", x: 0, z: -2, halfWidth: 0.2, halfDepth: 10, height: 3, turn: Math.PI / 2 },
+      ],
+    };
+    const walked = hold(standingAt(0, 0, 0), { ...still, forward: 1 }, 3, turned);
+    expect(walked.z).toBeCloseTo(-2 + 0.2 + PLAYER.radius, 5);
   });
 
   it("a NaN frame time moves nothing", () => {

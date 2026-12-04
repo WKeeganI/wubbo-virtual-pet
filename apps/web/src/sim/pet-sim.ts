@@ -7,7 +7,7 @@ import {
   type BrainEvent,
   type InteractionKind,
   type PetState,
-  type Vec2,
+  type Point,
   type World,
   writeDigest,
 } from "@wubbo/brain";
@@ -45,7 +45,7 @@ export interface PetSim {
   setSpeed(speed: Speed): void;
   interact(kind: Exclude<InteractionKind, "throwBall">): void;
   /** Throws the ball to a new spot. */
-  throwBall(to: Vec2): void;
+  throwBall(to: Point): void;
 }
 
 /**

@@ -1,17 +1,19 @@
-import type { Obstacle, Vec2, World } from "@wubbo/brain";
+import { bearing, directionAt, offset, type Obstacle, type Point, type World } from "@wubbo/brain";
 
 /*
- * The shape of a building you can walk into: which way its door faces, its walls (with a
- * doorway in the front one), and where the pet is inside. Plain maths, no Three.js, so the
- * scenery (what's drawn), walk-mode collisions (what's solid) and the pet's placement all
- * agree, and it's easy to test.
+ * The shape of a building you can walk into: its walls (with a doorway in the front one) and
+ * where the pet is inside. Plain maths, no Three.js, so the scenery (what's drawn), walk-mode
+ * collisions (what's solid) and the pet's placement all agree, and it's easy to test.
+ *
+ * A building is laid out in its own frame, as on flat ground, with its door towards +z. That
+ * frame is then stood on the planet at the building's spot, facing its way (planet-frame.ts
+ * does the same for drawing, so the two line up).
  *
  * The brain still treats each building as one solid box: the pet walks to the door and goes
  * in, it doesn't find its way around inside.
  */
 
 type Box = Extract<Obstacle, { shape: "box" }>;
-type Side = "north" | "south" | "east" | "west";
 
 /** How thick the walls are, metres. */
 export const WALL = 0.2;
@@ -22,20 +24,18 @@ export const WALL_SHARE = 0.62;
 
 export interface BuildingLayout {
   readonly kind: string;
-  /** The building's centre on the ground. */
-  readonly centre: Vec2;
-  /** Which way the door faces. */
-  readonly side: Side;
-  /** Turn to apply to a building drawn facing south (+z), in radians. */
-  readonly turn: number;
+  /** The building's middle on the ground. */
+  readonly at: Point;
+  /** Which way the door faces: a compass bearing. */
+  readonly facing: number;
   /** Size across the front (width) and front to back (depth), metres. */
   readonly width: number;
   readonly depth: number;
   readonly wallHeight: number;
-  /** The walls as boxes in world coordinates: back, two sides, and the front either side of the door. */
-  readonly walls: readonly Extract<Obstacle, { shape: "box" }>[];
-  /** Where the pet is drawn while inside, which way it faces, and how high (on a bed). */
-  readonly inside: { readonly position: Vec2; readonly facing: Vec2; readonly lift: number };
+  /** The walls as boxes on the planet: back, two sides, and the front either side of the door. */
+  readonly walls: readonly Box[];
+  /** Where the pet is drawn while inside, which way it faces (along the ground), and how high. */
+  readonly inside: { readonly position: Point; readonly facing: Point; readonly lift: number };
 }
 
 /** What's inside each kind of building, against the back wall. */
@@ -44,87 +44,64 @@ const INTERIOR: Readonly<Record<string, { fromBack: number; lift: number }>> = {
   shed: { fromBack: 1.2, lift: 0 }, // standing at the workbench
 };
 
-const TURNS: Readonly<Record<Side, number>> = {
-  south: 0,
-  north: Math.PI,
-  east: Math.PI / 2,
-  west: -Math.PI / 2,
-};
-
-/** Turns a point given in the building's own frame (door towards +z) into world coordinates. */
-function toWorld(layout: { centre: Vec2; turn: number }, local: Vec2): Vec2 {
-  const sin = Math.sin(layout.turn);
-  const cos = Math.cos(layout.turn);
-  return {
-    x: layout.centre.x + local.x * cos + local.z * sin,
-    z: layout.centre.z - local.x * sin + local.z * cos,
-  };
-}
-
-/** Which way a building's door faces: towards its object (just outside the door). */
-function doorSide(box: Box, world: World): Side {
-  const door = world.objects.find((o) => o.id === box.kind)?.position ?? {
-    x: box.x,
-    z: box.z + 1,
-  };
-  const dx = door.x - box.x;
-  const dz = door.z - box.z;
-  if (Math.abs(dx) > Math.abs(dz)) return dx > 0 ? "east" : "west";
-  return dz > 0 ? "south" : "north";
+/**
+ * A point given in a building's own frame (door towards +z), on the planet. The model's +x is
+ * a quarter turn anticlockwise from its front (east, for a door facing south).
+ */
+export function fromBuildingFrame(
+  frame: { readonly at: Point; readonly facing: number },
+  x: number,
+  z: number,
+): Point {
+  const sin = Math.sin(frame.facing);
+  const cos = Math.cos(frame.facing);
+  // Front is (sin, cos) in (east, north); +x is the front turned a quarter anticlockwise.
+  return offset(frame.at, z * sin - x * cos, z * cos + x * sin);
 }
 
 /** Works out a building's walls, doorway and inside spot. */
-export function layOutBuilding(box: Box, world: World): BuildingLayout {
-  const side = doorSide(box, world);
-  const sideways = side === "east" || side === "west";
-  const width = (sideways ? box.halfDepth : box.halfWidth) * 2;
-  const depth = (sideways ? box.halfWidth : box.halfDepth) * 2;
-  const frame = { centre: { x: box.x, z: box.z }, turn: TURNS[side] };
+export function layOutBuilding(box: Box): BuildingLayout {
+  const width = box.halfWidth * 2;
+  const depth = box.halfDepth * 2;
   const wallHeight = box.height * WALL_SHARE;
 
-  /** A wall from its centre and size in the building's own frame, as a world-space box. */
-  const wall = (x: number, z: number, halfAlong: number, halfAcross: number): Box => {
-    const at = toWorld(frame, { x, z });
-    // A quarter turn swaps which local size lies along world x.
-    return {
-      shape: "box",
-      kind: `${box.kind}-wall`,
-      x: at.x,
-      z: at.z,
-      halfWidth: sideways ? halfAcross : halfAlong,
-      halfDepth: sideways ? halfAlong : halfAcross,
-      height: wallHeight,
-    };
-  };
+  /** A wall from its middle and half-sizes in the building's own frame. */
+  const wall = (x: number, z: number, halfAcross: number, halfAlong: number): Box => ({
+    shape: "box",
+    kind: `${box.kind}-wall`,
+    at: fromBuildingFrame(box, x, z),
+    facing: box.facing,
+    halfWidth: halfAcross,
+    halfDepth: halfAlong,
+    height: wallHeight,
+  });
   const halfW = width / 2;
   const halfD = depth / 2;
   const t = WALL / 2;
   const frontPiece = (halfW - DOORWAY / 2) / 2;
   const walls = [
     wall(0, -halfD + t, halfW, t), // back
-    wall(-halfW + t, 0, t, halfD), // left
-    wall(halfW - t, 0, t, halfD), // right
-    wall(-halfW + frontPiece, halfD - t, frontPiece, t), // front, left of the door
-    wall(halfW - frontPiece, halfD - t, frontPiece, t), // front, right of the door
+    wall(-halfW + t, 0, t, halfD), // one side
+    wall(halfW - t, 0, t, halfD), // the other side
+    wall(-halfW + frontPiece, halfD - t, frontPiece, t), // front, one side of the door
+    wall(halfW - frontPiece, halfD - t, frontPiece, t), // front, the other side
   ];
 
   const interior = INTERIOR[box.kind] ?? { fromBack: 1, lift: 0 };
-  const position = toWorld(frame, { x: 0, z: -halfD + interior.fromBack });
-  const doorway = toWorld(frame, { x: 0, z: halfD });
-  const length = Math.hypot(doorway.x - position.x, doorway.z - position.z) || 1;
+  const position = fromBuildingFrame(box, 0, -halfD + interior.fromBack);
+  const doorway = fromBuildingFrame(box, 0, halfD);
   return {
     kind: box.kind,
-    centre: frame.centre,
-    side,
-    turn: frame.turn,
+    at: box.at,
+    facing: box.facing,
     width,
     depth,
     wallHeight,
     walls,
+    // Facing out towards the door.
     inside: {
       position,
-      // Facing out towards the door.
-      facing: { x: (doorway.x - position.x) / length, z: (doorway.z - position.z) / length },
+      facing: directionAt(position, bearing(position, doorway)),
       lift: interior.lift,
     },
   };
@@ -134,5 +111,5 @@ export function layOutBuilding(box: Box, world: World): BuildingLayout {
 export function buildingsOf(world: World): BuildingLayout[] {
   return world.obstacles
     .filter((o): o is Box => o.shape === "box" && world.objects.some((obj) => obj.id === o.kind))
-    .map((box) => layOutBuilding(box, world));
+    .map(layOutBuilding);
 }

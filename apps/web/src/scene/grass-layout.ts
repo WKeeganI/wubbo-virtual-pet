@@ -1,4 +1,11 @@
-import { createRng, randomBetween, type Obstacle, type World } from "@wubbo/brain";
+import {
+  createRng,
+  overlapsObstacle,
+  randomBetween,
+  travel,
+  type Point,
+  type World,
+} from "@wubbo/brain";
 
 /*
  * Where each tuft of long grass grows: scattered through the world's meadows, thinning and
@@ -7,8 +14,10 @@ import { createRng, randomBetween, type Obstacle, type World } from "@wubbo/brai
  */
 
 export interface Tuft {
-  readonly x: number;
-  readonly z: number;
+  /** Which of the world's meadows it grows in (its index). */
+  readonly meadow: number;
+  /** Where it grows on the planet. */
+  readonly at: Point;
   /** Turn about the vertical, radians. */
   readonly turn: number;
   /** Metres. */
@@ -23,20 +32,11 @@ export const TUFT_DENSITY = 5;
 export const GRASS_HEIGHT = 1.25;
 const SEED = 7;
 
-/** Whether a point is inside (or just beside) a solid circle or box. */
-function insideObstacle(obstacles: readonly Obstacle[], x: number, z: number): boolean {
-  return obstacles.some((o) =>
-    o.shape === "circle"
-      ? Math.hypot(x - o.x, z - o.z) < o.radius + 0.1
-      : Math.abs(x - o.x) < o.halfWidth + 0.1 && Math.abs(z - o.z) < o.halfDepth + 0.1,
-  );
-}
-
 /** Every tuft of long grass in the world, the same every time. */
 export function grassTufts(world: Pick<World, "meadows" | "obstacles">): Tuft[] {
   const rng = createRng(SEED);
   const tufts: Tuft[] = [];
-  for (const meadow of world.meadows) {
+  for (const [index, meadow] of world.meadows.entries()) {
     const count = Math.round(Math.PI * meadow.radius ** 2 * TUFT_DENSITY);
     for (let i = 0; i < count; i++) {
       // Even spread over the disc (sqrt), then thin out towards the rim.
@@ -48,12 +48,11 @@ export function grassTufts(world: Pick<World, "meadows" | "obstacles">): Tuft[] 
       const tall = randomBetween(rng, 0.8, 1);
       const shade = randomBetween(rng, -1, 1);
       if (rng.next() > keep) continue;
-      const x = meadow.x + Math.cos(angle) * reach;
-      const z = meadow.z + Math.sin(angle) * reach;
-      if (insideObstacle(world.obstacles, x, z)) continue;
+      const at = travel(meadow.at, angle, reach);
+      if (overlapsObstacle(world.obstacles, at, 0.1)) continue;
       // Full height in the thick of it, down to about half at the rim.
       const height = GRASS_HEIGHT * tall * (edge < 0.6 ? 1 : 1 - ((edge - 0.6) / 0.4) * 0.5);
-      tufts.push({ x, z, turn, height, shade });
+      tufts.push({ meadow: index, at, turn, height, shade });
     }
   }
   return tufts;

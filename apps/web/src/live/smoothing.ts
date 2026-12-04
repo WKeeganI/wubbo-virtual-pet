@@ -1,4 +1,4 @@
-import { moveTowards, type Vec2 } from "@wubbo/brain";
+import { distance, moveTowards, type Point } from "@wubbo/brain";
 
 /** Further than this from where the server says, and the pet just appears there. */
 export const SNAP_DISTANCE = 4;
@@ -9,13 +9,11 @@ export const SNAP_DISTANCE = 4;
  * walks so it never falls behind, and jumps if it's far off (e.g. after reconnecting).
  */
 export function smoothPosition(
-  shown: Vec2,
-  target: Vec2,
+  shown: Point,
+  target: Point,
   walkSpeed: number,
   dtSeconds: number,
-): Vec2 {
-  const dx = target.x - shown.x;
-  const dz = target.z - shown.z;
-  if (Math.hypot(dx, dz) > SNAP_DISTANCE) return target;
+): Point {
+  if (distance(shown, target) > SNAP_DISTANCE) return target;
   return moveTowards(shown, target, walkSpeed * 1.25 * dtSeconds);
 }

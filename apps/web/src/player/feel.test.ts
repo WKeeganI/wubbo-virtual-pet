@@ -10,7 +10,7 @@ const still: MoveInput = {
   turnYaw: 0,
   turnPitch: 0,
 };
-const open = { edgeRadius: 100, obstacles: [] };
+const open = { obstacles: [] };
 const FRAME = 1 / 60;
 
 /** Runs the player and its feel together for a number of seconds. */

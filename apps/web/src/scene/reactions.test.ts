@@ -1,3 +1,4 @@
+import { distance, HOME, offset } from "@wubbo/brain";
 import { describe, expect, it } from "vitest";
 import {
   ballFlight,
@@ -51,8 +52,8 @@ describe("reactions to visitors", () => {
 });
 
 describe("a thrown ball", () => {
-  const from = { x: 0, z: 0 };
-  const to = { x: 10, z: 0 };
+  const from = HOME;
+  const to = offset(HOME, 10, 0);
 
   it("leaves from where it was and lands where it was thrown", () => {
     expect(ballFlight(from, to, 0)).toEqual({ position: from, height: 0 });
@@ -65,7 +66,7 @@ describe("a thrown ball", () => {
     const mid = ballFlight(from, to, flight / 2);
     const quarter = ballFlight(from, to, flight / 4);
     expect(mid?.height).toBeGreaterThan(quarter?.height ?? Infinity);
-    expect(mid?.position.x).toBeCloseTo(5);
+    expect(distance(from, mid?.position ?? from)).toBeCloseTo(5);
   });
 
   it("bounces where it lands, then comes to rest", () => {

@@ -1,5 +1,12 @@
 import type { Reaction } from "./scene/reactions.ts";
-import { createPet, createRng, createStarterWorld, needsFrom, randomBetween } from "@wubbo/brain";
+import {
+  ballLanding,
+  createPet,
+  createRng,
+  createStarterWorld,
+  needsFrom,
+  randomBetween,
+} from "@wubbo/brain";
 import { createHud, type Hud } from "./hud/hud.ts";
 import { connectToServer, type ConnectionStatus } from "./live/server-pet.ts";
 import type { PetView } from "./pet-view.ts";
@@ -130,11 +137,7 @@ function localMode(
     },
     onThrowBall: () => {
       viewHandlers.react("throw");
-      const reach = sim.world.halfSize * 0.8;
-      sim.throwBall({
-        x: randomBetween(throwRng, -reach, reach),
-        z: randomBetween(throwRng, -reach, reach),
-      });
+      sim.throwBall(ballLanding(sim.world, sim.state.position, () => throwRng.next()));
     },
     onDigest: () => {
       hud.showDigests(sim.state.name, sim.digests);

@@ -1,7 +1,16 @@
-import { createRng, randomBetween, type Obstacle, type Rng, type World } from "@wubbo/brain";
+import {
+  createRng,
+  frameAt,
+  randomBetween,
+  type Obstacle,
+  type Point,
+  type Rng,
+  type World,
+} from "@wubbo/brain";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import * as THREE from "three/webgpu";
 import { buildingsOf, DOORWAY, WALL, type BuildingLayout } from "./buildings.ts";
+import { groundMatrix, standOn, toVector } from "./planet-frame.ts";
 
 /*
  * Everything in the world that isn't an object the pet uses: trees, bushes, rocks and the
@@ -27,6 +36,13 @@ export const windowMaterial = new THREE.MeshStandardMaterial({
 
 export interface Scenery {
   readonly group: THREE.Group;
+  /** The buildings, where they are and how big, so ones round the back can be hidden. */
+  readonly buildings: readonly {
+    readonly object: THREE.Object3D;
+    readonly at: Point;
+    readonly height: number;
+    readonly reach: number;
+  }[];
   /** Windows glow at night: 0 (day) to 1 (night). */
   setNight(nightness: number): void;
   /**
@@ -47,23 +63,28 @@ function shade(rng: Rng, base: string, spread: number): THREE.Color {
   );
 }
 
-/** Fills an InstancedMesh, one copy per item, via `place` (which positions `dummy`). */
+/**
+ * Fills an InstancedMesh, one copy per item: `place` poses `dummy` as on flat ground (height,
+ * turn, size), and the copy is then stood on the planet at the item's spot.
+ */
 function instanced<T>(
   geometry: THREE.BufferGeometry,
   material: THREE.Material,
   items: readonly T[],
+  at: (item: T) => Point,
   place: (item: T, dummy: THREE.Object3D, index: number) => THREE.Color | null,
 ): THREE.InstancedMesh {
   const mesh = new THREE.InstancedMesh(geometry, material, Math.max(1, items.length));
   mesh.count = items.length;
   const dummy = new THREE.Object3D();
+  const matrix = new THREE.Matrix4();
   items.forEach((item, i) => {
     dummy.position.set(0, 0, 0);
     dummy.rotation.set(0, 0, 0);
     dummy.scale.set(1, 1, 1);
     const colour = place(item, dummy, i);
     dummy.updateMatrix();
-    mesh.setMatrixAt(i, dummy.matrix);
+    mesh.setMatrixAt(i, groundMatrix(at(item), Math.PI, 0, matrix).multiply(dummy.matrix));
     if (colour) mesh.setColorAt(i, colour);
   });
   mesh.castShadow = true;
@@ -85,8 +106,8 @@ function trees(circles: readonly Circle[]): THREE.Object3D[] {
     trunkGeometry,
     new THREE.MeshStandardMaterial({ color: "#7c5a3a", roughness: 0.9 }),
     looks,
+    ({ c }) => c.at,
     ({ c }, dummy) => {
-      dummy.position.set(c.x, 0, c.z);
       dummy.scale.set(c.radius, c.height * 0.45, c.radius);
       return null;
     },
@@ -97,9 +118,10 @@ function trees(circles: readonly Circle[]): THREE.Object3D[] {
     roundGeometry,
     leaves,
     looks.filter((l) => !l.pine),
+    ({ c }) => c.at,
     ({ c, turn }, dummy) => {
       const size = c.height * 0.32;
-      dummy.position.set(c.x, c.height * 0.62, c.z);
+      dummy.position.set(0, c.height * 0.62, 0);
       dummy.rotation.y = turn;
       dummy.scale.set(size, size * 0.9, size);
       return shade(rng, "#3f9b4f", 1);
@@ -111,8 +133,9 @@ function trees(circles: readonly Circle[]): THREE.Object3D[] {
     pineGeometry,
     leaves,
     looks.filter((l) => l.pine),
+    ({ c }) => c.at,
     ({ c, turn }, dummy) => {
-      dummy.position.set(c.x, c.height * 0.3, c.z);
+      dummy.position.set(0, c.height * 0.3, 0);
       dummy.rotation.y = turn;
       dummy.scale.set(c.height * 0.22, c.height * 0.85, c.height * 0.22);
       return shade(rng, "#2f7d4a", 1);
@@ -127,8 +150,9 @@ function bushes(circles: readonly Circle[]): THREE.Object3D {
     new THREE.IcosahedronGeometry(1, 0),
     new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.9 }),
     circles,
+    (c) => c.at,
     (c, dummy) => {
-      dummy.position.set(c.x, c.height * 0.4, c.z);
+      dummy.position.set(0, c.height * 0.4, 0);
       dummy.rotation.y = rng.next() * Math.PI * 2;
       dummy.scale.set(c.radius * 1.15, c.height * 0.6, c.radius * 1.15);
       return shade(rng, "#4f9d3a", 1);
@@ -142,8 +166,9 @@ function rocks(circles: readonly Circle[]): THREE.Object3D {
     new THREE.DodecahedronGeometry(1, 0),
     new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.95 }),
     circles,
+    (c) => c.at,
     (c, dummy) => {
-      dummy.position.set(c.x, c.height * 0.3, c.z);
+      dummy.position.set(0, c.height * 0.3, 0);
       dummy.rotation.set(rng.next() * 3, rng.next() * 3, rng.next() * 3);
       dummy.scale.set(c.radius, c.height * 0.7, c.radius);
       return shade(rng, "#9ca3af", 0.6);
@@ -201,8 +226,8 @@ function building(
   colours: { walls: string; roof: string },
 ): BuildingMeshes {
   const group = new THREE.Group();
-  group.position.set(layout.centre.x, 0, layout.centre.z);
-  group.rotation.y = layout.turn;
+  toVector(layout.at, group.position);
+  standOn(layout.at, layout.facing, group.quaternion);
   const { width, depth, wallHeight } = layout;
   const halfW = width / 2;
   const halfD = depth / 2;
@@ -270,7 +295,14 @@ function building(
   const furniture = layout.kind === "house" ? bed() : workbench();
   furniture.position.set(0, 0, -halfD + (layout.kind === "house" ? 1.3 : 0.6));
 
-  group.add(walls, floor, roof, door, ...windows, furniture);
+  // A footing under the floor: the ground curves away beneath the building's corners (the
+  // planet is small), and this fills the gap like a foundation.
+  const footing = new THREE.Mesh(
+    new THREE.BoxGeometry(width + 0.1, 0.8, depth + 0.1).translate(0, -0.4, 0),
+    new THREE.MeshStandardMaterial({ color: "#8b6a4e", roughness: 0.95 }),
+  );
+
+  group.add(walls, floor, roof, door, ...windows, furniture, footing);
 
   // A warm lamp in the house, so you can see the pet asleep at night. One light, no shadows:
   // cheap. It's switched on and off with the night (setNight).
@@ -313,8 +345,9 @@ export function createScenery(world: World): Scenery {
   group.add(bushes(circles.filter((c) => c.kind === "bush")));
   group.add(rocks(circles.filter((c) => c.kind === "rock")));
 
-  const roofs = new Map<string, { top: THREE.Vector3; roof: THREE.Object3D }>();
+  const roofs = new Map<string, { at: Point; top: number; roof: THREE.Object3D }>();
   const lamps: THREE.PointLight[] = [];
+  const buildingObjects: Scenery["buildings"][number][] = [];
   for (const layout of buildingsOf(world)) {
     const box = boxes.find((b) => b.kind === layout.kind);
     if (!box) continue;
@@ -324,18 +357,23 @@ export function createScenery(world: World): Scenery {
         : { walls: "#f3e3c3", roof: "#c0504d" };
     const meshes = building(layout, box.height, colours);
     group.add(meshes.group);
-    if (meshes.lamp) lamps.push(meshes.lamp);
-    roofs.set(layout.kind, {
-      top: new THREE.Vector3(box.x, box.height + 0.6, box.z),
-      roof: meshes.roof,
+    buildingObjects.push({
+      object: meshes.group,
+      at: box.at,
+      height: box.height,
+      reach: Math.hypot(box.halfWidth, box.halfDepth),
     });
+    if (meshes.lamp) lamps.push(meshes.lamp);
+    roofs.set(layout.kind, { at: box.at, top: box.height + 0.6, roof: meshes.roof });
   }
 
   const pin = marker();
   group.add(pin);
+  const pinUp = new THREE.Vector3();
 
   return {
     group,
+    buildings: buildingObjects,
 
     setNight(nightness) {
       windowMaterial.emissiveIntensity = nightness * 1.4;
@@ -350,8 +388,13 @@ export function createScenery(world: World): Scenery {
       // With the roof lifted the pet's in plain view: the marker would only get in the way.
       pin.visible = inside !== undefined && !lookIn;
       if (!inside) return;
-      pin.position.set(inside.top.x, inside.top.y + Math.sin(elapsed * 2) * 0.25, inside.top.z);
-      pin.rotation.y = elapsed * 1.2;
+      // Bobbing over the roof, upright on the planet, slowly turning.
+      const up = toVector(frameAt(inside.at).up, pinUp);
+      toVector(inside.at, pin.position).addScaledVector(
+        up,
+        inside.top + Math.sin(elapsed * 2) * 0.25,
+      );
+      standOn(inside.at, elapsed * 1.2, pin.quaternion);
     },
   };
 }

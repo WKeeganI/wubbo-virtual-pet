@@ -1,5 +1,14 @@
-import { createRng, islandRadius, randomBetween, type World, type WorldObject } from "@wubbo/brain";
+import {
+  createRng,
+  distance,
+  overlapsObstacle,
+  randomPoint,
+  type Point,
+  type World,
+  type WorldObject,
+} from "@wubbo/brain";
 import * as THREE from "three/webgpu";
+import { groundMatrix } from "./planet-frame.ts";
 
 // Placeholder art: every object is a few simple shapes. Real models come in M6.
 
@@ -122,59 +131,44 @@ const BUILDERS: Readonly<Record<string, () => THREE.Group>> = {
 export function createObjectMesh(object: WorldObject): THREE.Group {
   const build = BUILDERS[object.id] ?? unknownObject;
   const group = withShadows(build());
-  group.position.set(object.position.x, 0, object.position.z);
   group.name = object.id;
   return group;
 }
 
-/** The island the garden sits on: grass on top, earth underneath. */
-export function createIsland(world: World): THREE.Group {
+/** The planet itself: a ball of grass, with flowers and pebbles dotted over it. */
+export function createPlanetGround(world: World): THREE.Group {
   const group = new THREE.Group();
-  const radius = islandRadius(world);
-  const grass = new THREE.Mesh(
-    new THREE.CylinderGeometry(radius, radius, 0.6, 64),
+  const ground = new THREE.Mesh(
+    new THREE.SphereGeometry(world.radius, 96, 64),
     material("#7ec86a"),
   );
-  grass.position.y = -0.3;
-  grass.receiveShadow = true;
-  const earth = new THREE.Mesh(
-    new THREE.CylinderGeometry(radius, radius * 0.55, 4, 64),
-    material("#8b6a4e"),
-  );
-  earth.position.y = -2.6;
-  group.add(grass, earth);
+  ground.receiveShadow = true;
+  group.add(ground);
 
-  // Flowers and pebbles in fixed spots (seeded, so the garden looks the same every visit),
-  // two batched meshes in all, kept off paths and away from what the pet uses.
+  // Flowers and pebbles in fixed spots (seeded, so the planet looks the same every visit),
+  // two batched meshes in all, kept away from what the pet uses and out of trees and rocks.
   const rng = createRng(2026);
   const flowerColours = ["#ffffff", "#ffd166", "#ef476f", "#c3a6ff"];
-  const flowers: { x: number; z: number; colour: string }[] = [];
-  const pebbles: { x: number; z: number; size: number }[] = [];
-  const blocked = (x: number, z: number) =>
-    Math.hypot(x, z) > radius - 0.8 ||
-    world.objects.some((o) => Math.hypot(o.position.x - x, o.position.z - z) < 2.8) ||
-    world.obstacles.some((o) =>
-      o.shape === "circle"
-        ? Math.hypot(o.x - x, o.z - z) < o.radius + 0.3
-        : Math.abs(o.x - x) < o.halfWidth + 0.3 && Math.abs(o.z - z) < o.halfDepth + 0.3,
-    );
-  for (let i = 0; i < 900 && flowers.length + pebbles.length < 320; i++) {
-    const x = randomBetween(rng, -radius, radius);
-    const z = randomBetween(rng, -radius, radius);
-    if (blocked(x, z)) continue;
-    if (i % 6 === 0) pebbles.push({ x, z, size: 0.15 + rng.next() * 0.2 });
-    else flowers.push({ x, z, colour: flowerColours[i % flowerColours.length] ?? "#ffffff" });
+  const flowers: { at: Point; colour: string }[] = [];
+  const pebbles: { at: Point; size: number }[] = [];
+  const blocked = (p: Point) =>
+    world.objects.some((o) => distance(o.position, p) < 2.8) ||
+    overlapsObstacle(world.obstacles, p, 0.3);
+  for (let i = 0; i < 1200 && flowers.length + pebbles.length < 380; i++) {
+    const at = randomPoint(rng, world.radius);
+    if (blocked(at)) continue;
+    if (i % 6 === 0) pebbles.push({ at, size: 0.15 + rng.next() * 0.2 });
+    else flowers.push({ at, colour: flowerColours[i % flowerColours.length] ?? "#ffffff" });
   }
-  const dummy = new THREE.Object3D();
+  const matrix = new THREE.Matrix4();
+  const local = new THREE.Matrix4();
   const flowerMesh = new THREE.InstancedMesh(
     new THREE.SphereGeometry(0.09, 6, 4),
     material("#ffffff"),
     Math.max(1, flowers.length),
   );
   flowers.forEach((f, i) => {
-    dummy.position.set(f.x, 0.12, f.z);
-    dummy.updateMatrix();
-    flowerMesh.setMatrixAt(i, dummy.matrix);
+    flowerMesh.setMatrixAt(i, groundMatrix(f.at, Math.PI, 0.12, matrix));
     flowerMesh.setColorAt(i, new THREE.Color(f.colour));
   });
   const pebbleMesh = new THREE.InstancedMesh(
@@ -183,10 +177,8 @@ export function createIsland(world: World): THREE.Group {
     Math.max(1, pebbles.length),
   );
   pebbles.forEach((p, i) => {
-    dummy.position.set(p.x, 0.06, p.z);
-    dummy.scale.set(p.size, p.size * 0.6, p.size);
-    dummy.updateMatrix();
-    pebbleMesh.setMatrixAt(i, dummy.matrix);
+    local.makeScale(p.size, p.size * 0.6, p.size);
+    pebbleMesh.setMatrixAt(i, groundMatrix(p.at, Math.PI, 0.06, matrix).multiply(local));
   });
   // Too small to cast a visible shadow: skipping the shadow pass saves work for nothing lost.
   flowerMesh.receiveShadow = true;

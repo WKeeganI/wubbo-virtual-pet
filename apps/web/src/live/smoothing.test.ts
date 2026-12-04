@@ -1,19 +1,23 @@
+import { distance, HOME, offset } from "@wubbo/brain";
 import { describe, expect, it } from "vitest";
 import { SNAP_DISTANCE, smoothPosition } from "./smoothing.ts";
 
+/** A spot `east` metres east of home. */
+const east = (metres: number) => offset(HOME, metres, 0);
+
 describe("smoothPosition", () => {
   it("walks towards the server's position instead of hopping", () => {
-    const shown = smoothPosition({ x: 0, z: 0 }, { x: 1, z: 0 }, 1, 0.1);
-    expect(shown.x).toBeCloseTo(0.125);
-    expect(shown.z).toBe(0);
+    const shown = smoothPosition(HOME, east(1), 1, 0.1);
+    expect(distance(HOME, shown)).toBeCloseTo(0.125);
+    expect(distance(shown, east(1))).toBeCloseTo(0.875);
   });
 
   it("stops exactly on the target rather than overshooting", () => {
-    expect(smoothPosition({ x: 0, z: 0 }, { x: 0.05, z: 0 }, 1, 0.1)).toEqual({ x: 0.05, z: 0 });
+    expect(smoothPosition(HOME, east(0.05), 1, 0.1)).toEqual(east(0.05));
   });
 
   it("jumps straight there when it's far off", () => {
-    const target = { x: SNAP_DISTANCE + 1, z: 0 };
-    expect(smoothPosition({ x: 0, z: 0 }, target, 1, 0.016)).toEqual(target);
+    const target = east(SNAP_DISTANCE + 1);
+    expect(smoothPosition(HOME, target, 1, 0.016)).toEqual(target);
   });
 });

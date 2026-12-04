@@ -1,9 +1,17 @@
 import {
+  between,
+  cross,
   DEFAULT_TUNING,
-  islandRadius,
+  directionAt,
+  dot,
+  frameAt,
+  HOME,
   nightness,
+  normalise,
+  scale,
+  type Obstacle as PlanetObstacle,
   type PetState,
-  type Vec2,
+  type Point,
   type World,
 } from "@wubbo/brain";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -17,17 +25,20 @@ import {
   standingAt,
   stepPlayer,
   yawTowards,
+  type Obstacle,
   type PlayerState,
 } from "../player/movement.ts";
-import { createIsland, createObjectMesh } from "./objects.ts";
+import { createObjectMesh, createPlanetGround } from "./objects.ts";
 import { createTouchControls } from "../player/touch-controls.ts";
 import { obstaclesFor } from "./obstacles.ts";
 import { createPetMesh } from "./pet-mesh.ts";
-import { placePet } from "./placement.ts";
+import { alongGround, placePet } from "./placement.ts";
+import { orient, standOn, toVector } from "./planet-frame.ts";
 import { buildingsOf } from "./buildings.ts";
 import { createScenery } from "./scenery.ts";
 import { createTallGrass } from "./tall-grass.ts";
 import { ballFlight, type Reaction } from "./reactions.ts";
+import { overHorizon } from "./horizon.ts";
 import { createSky } from "./sky.ts";
 
 /** Watching from above (following the pet), or walking around in first person. */
@@ -93,7 +104,9 @@ export async function createGardenScene(
   controls.enableDamping = true;
   controls.enablePan = false;
   controls.minDistance = 5;
-  controls.maxDistance = 45;
+  // Far enough out to see the whole little planet floating in space.
+  controls.maxDistance = 75;
+  controls.target.set(0, 0.6, 0);
   // Don't let it tilt down so low that trees get between it and the pet.
   controls.maxPolarAngle = Math.PI * 0.32;
 
@@ -112,29 +125,109 @@ export async function createGardenScene(
   sun.shadow.camera.bottom = -shadowSize;
   scene.add(sun, sun.target);
   const sky = createSky(scene, hemi, sun);
-  const focus = new THREE.Vector3();
 
-  scene.add(createIsland(world));
+  /*
+   * The planet turns, not the camera. Whatever spot you're watching (or standing on) is kept
+   * at the very top, with the planet's centre straight below it, so near you the ground is
+   * flat, y is up and the ground is at y = 0: just like the old flat garden. The cameras, the
+   * orbit controls, walking, the sky and the shadows all work as they always did; walking or
+   * sliding the view rolls the planet under you.
+   */
+  const planet = new THREE.Group();
+  planet.position.set(0, -world.radius, 0);
+  scene.add(planet);
+  /** The spot at the top, in the planet's own coordinates (where everything else is). */
+  let focus: Point = HOME;
+  const UP = new THREE.Vector3(0, 1, 0);
+  const turnBy = new THREE.Quaternion();
+  const scratch = new THREE.Vector3();
+
+  /** Turns the planet (the shortest way) so `next` is at the top. Returns that turn. */
+  function setFocus(next: Point): THREE.Quaternion {
+    toVector(next, scratch).normalize().applyQuaternion(planet.quaternion);
+    turnBy.setFromUnitVectors(scratch, UP);
+    planet.quaternion.premultiply(turnBy);
+    focus = next;
+    return turnBy;
+  }
+  /** Where a planet point (raised `lift` metres) is in the scene. */
+  function toScene(p: Point, lift = 0, out = new THREE.Vector3()): THREE.Vector3 {
+    toVector(p, out).addScaledVector(toVector(frameAt(p).up, scratch), lift);
+    return out.applyQuaternion(planet.quaternion).add(planet.position);
+  }
+  const inverse = new THREE.Quaternion();
+  /** The planet point under a spot in the scene. */
+  function toPlanet(v: THREE.Vector3): Point {
+    const local = scratch
+      .copy(v)
+      .sub(planet.position)
+      .applyQuaternion(inverse.copy(planet.quaternion).invert());
+    return scale(normalise({ x: local.x, y: local.y, z: local.z }), world.radius);
+  }
+
+  planet.add(createPlanetGround(world));
   const scenery = createScenery(world);
-  scene.add(scenery.group);
+  planet.add(scenery.group);
   const grass = createTallGrass(world);
-  scene.add(grass.mesh);
+  planet.add(grass.group);
   const buildings = buildingsOf(world);
   const objectMeshes = new Map<string, THREE.Group>();
   for (const object of world.objects) {
     const mesh = createObjectMesh(object);
     objectMeshes.set(object.id, mesh);
-    scene.add(mesh);
+    planet.add(mesh);
+  }
+  /** How tall and wide each object is drawn, for hiding it once it's round the back. */
+  const OBJECT_SIZES: Readonly<Record<string, { height: number; reach: number }>> = {
+    tree: { height: 4.5, reach: 2.2 },
+    pond: { height: 0.3, reach: 2.6 },
+  };
+  /** Everything that can be hidden while it's round the back of the planet. */
+  const cullables: { object: THREE.Object3D; at: () => Point; height: number; reach: number }[] = [
+    ...grass.patches.map((p) => ({ object: p.mesh, at: () => p.at, height: 1.3, reach: p.radius })),
+    ...scenery.buildings.map((b) => ({ ...b, at: () => b.at })),
+    ...world.objects.map((o) => {
+      const size = OBJECT_SIZES[o.id] ?? { height: 1, reach: 1 };
+      const mesh = objectMeshes.get(o.id) ?? new THREE.Group();
+      // Where it is now (the ball moves), from its mesh: placed on the planet each frame.
+      return {
+        object: mesh,
+        at: () => ({ x: mesh.position.x, y: mesh.position.y, z: mesh.position.z }),
+        ...size,
+      };
+    }),
+  ];
+  const cameraOnPlanet = new THREE.Vector3();
+  /** Hides what's round the back of the planet from the camera, and shows what's come round. */
+  function cullBehindPlanet() {
+    cameraOnPlanet
+      .copy(camera.position)
+      .sub(planet.position)
+      .applyQuaternion(inverse.copy(planet.quaternion).invert());
+    const from = { x: cameraOnPlanet.x, y: cameraOnPlanet.y, z: cameraOnPlanet.z };
+    for (const c of cullables) c.object.visible = overHorizon(from, c.at(), c.height, c.reach);
   }
 
+  /** Which way each object faces: a building's doormat faces out of its door, the rest south. */
+  const objectFacing = (id: string) => buildings.find((b) => b.kind === id)?.facing ?? Math.PI;
+
+  /** A planet point raised `lift` metres, in the planet's own coordinates. */
+  function raised(p: Point, lift: number, out: THREE.Vector3): THREE.Vector3 {
+    return toVector(p, out).addScaledVector(toVector(frameAt(p).up, scratch), lift);
+  }
+  const distanceBetween = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+  /** The top of the planet in the scene: what you're looking at or standing on. */
+  const ORIGIN = new THREE.Vector3(0, 0, 0);
+
   const pet = createPetMesh();
-  scene.add(pet.group);
-  let facing: Vec2 = { x: 0, z: 1 };
-  let yaw = 0;
+  planet.add(pet.group);
+  /** Which way the pet is drawn facing (eased towards where it's heading), along the ground. */
+  let facing: Point = directionAt(focus, 0);
   let elapsed = 0;
   /** Where the ball was last frame, and the throw it's flying through, if any. */
-  let ballAt: Vec2 | null = null;
-  let ballThrow: { from: Vec2; to: Vec2; startedAt: number } | null = null;
+  let ballAt: Point | null = null;
+  let ballThrow: { from: Point; to: Point; startedAt: number } | null = null;
+  setFocus(focus);
 
   // Follow the container's size, not just the window's: an embedded view (or a panel being
   // dragged) can change size without a window "resize" event, which used to leave a stale,
@@ -156,12 +249,13 @@ export async function createGardenScene(
   let following = true;
   const orbitOffset = new THREE.Vector3();
   const orbitAngles = new THREE.Spherical();
+  /** You, walking: always at the top of the planet (x and z are only this frame's step). */
   let player: PlayerState = standingAt(0, 0, 0);
   /** The bob, landing dip and run-widening of the walking camera. */
   let feel: Feel = STILL;
   /** The camera's normal field of view, degrees. */
   const FOV = 45;
-  let petSpot: Vec2 = { x: 0, z: 0 };
+  let petSpot: Point = focus;
   let lastDt = 0;
   const walking = () => view === "walk";
   const keyboardAndMouse = createDesktopControls(renderer.domElement, walking);
@@ -180,26 +274,62 @@ export async function createGardenScene(
   const glideFrom = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() };
   const eye = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() };
   const look = new THREE.Euler(0, 0, 0, "YXZ");
-  const islandEdge = islandRadius(world);
+  const centre = new THREE.Vector3();
+
+  /** Turns a camera pose with the planet, so a jump of the planet doesn't jolt the view. */
+  function turnPose(
+    pose: { position: THREE.Vector3; quaternion: THREE.Quaternion },
+    by: THREE.Quaternion,
+  ) {
+    centre.copy(planet.position);
+    pose.position.sub(centre).applyQuaternion(by).add(centre);
+    pose.quaternion.premultiply(by);
+  }
 
   /** Starting a walk: a few steps from the pet, on the side you were watching from, facing it. */
   function startWalking() {
+    const petInScene = toScene(petSpot);
     const away = new THREE.Vector2(
-      birdseye.position.x - petSpot.x,
-      birdseye.position.z - petSpot.z,
+      birdseye.position.x - petInScene.x,
+      birdseye.position.z - petInScene.z,
     );
     if (away.lengthSq() < 1e-6) away.set(0, 1);
     away.normalize().multiplyScalar(6);
-    let x = petSpot.x + away.x;
-    let z = petSpot.z + away.y;
-    const fromCentre = Math.hypot(x, z);
-    const edge = islandEdge - 1;
-    if (fromCentre > edge) {
-      x = (x / fromCentre) * edge;
-      z = (z / fromCentre) * edge;
-    }
-    player = { ...standingAt(x, z, yawTowards({ x, z }, petSpot)), pitch: -0.15 };
+    const start = toPlanet(new THREE.Vector3(petInScene.x + away.x, 0, petInScene.z + away.y));
+    // The planet turns to put you on top: turn the view you're gliding from with it.
+    turnPose(glideFrom, setFocus(start));
+    const petNow = toScene(petSpot);
+    player = {
+      ...standingAt(0, 0, yawTowards({ x: 0, z: 0 }, { x: petNow.x, z: petNow.z })),
+      pitch: -0.15,
+    };
     feel = STILL;
+  }
+
+  /** Planet obstacles near you, as flat shapes around the top where you are. */
+  function flatObstacles(obstacles: readonly PlanetObstacle[]): Obstacle[] {
+    const nearby: Obstacle[] = [];
+    const at = new THREE.Vector3();
+    const forward = new THREE.Vector3();
+    for (const o of obstacles) {
+      if (dot(normalise(o.at), normalise(focus)) < Math.cos(15 / world.radius)) continue;
+      toScene(o.at, 0, at);
+      if (o.shape === "circle") {
+        nearby.push({ shape: "circle", x: at.x, z: at.z, radius: o.radius, height: o.height });
+      } else {
+        toVector(directionAt(o.at, o.facing), forward).applyQuaternion(planet.quaternion);
+        nearby.push({
+          shape: "box",
+          x: at.x,
+          z: at.z,
+          halfWidth: o.halfWidth,
+          halfDepth: o.halfDepth,
+          height: o.height,
+          turn: Math.atan2(forward.x, forward.z),
+        });
+      }
+    }
+    return nearby;
   }
 
   /** Sets the camera you see through from the active view, gliding after a switch. */
@@ -265,6 +395,7 @@ export async function createGardenScene(
       } else {
         walkControls.release();
         controls.enabled = true;
+        following = true; // the view slides from where you were back to the pet
       }
     },
 
@@ -297,22 +428,27 @@ export async function createGardenScene(
       const dt = Number.isFinite(frameSeconds) ? Math.min(frameSeconds, 0.1) : 0;
       lastDt = dt;
       elapsed += dt;
-      focus.set(
-        view === "walk" ? player.x : controls.target.x,
-        0,
-        view === "walk" ? player.z : controls.target.z,
-      );
-      sky.update(nowMs, focus);
+      sky.update(nowMs, ORIGIN);
       scenery.setNight(nightness(nowMs, DEFAULT_TUNING));
+      // Fog hides what's far off; zoomed right out, it moves back so the whole planet shows.
+      const fog = scene.fog;
+      if (fog instanceof THREE.Fog) {
+        const away = view === "walk" ? 0 : birdseye.position.distanceTo(controls.target);
+        fog.near = 30 + away;
+        fog.far = 80 + away * 1.6;
+      }
 
       for (const object of currentWorld.objects) {
-        objectMeshes.get(object.id)?.position.set(object.position.x, 0, object.position.z);
+        const mesh = objectMeshes.get(object.id);
+        if (!mesh) continue;
+        toVector(object.position, mesh.position);
+        standOn(object.position, objectFacing(object.id), mesh.quaternion);
       }
       // A thrown ball flies to where it lands (in an arc, with a couple of bounces) rather
       // than jumping there. Whoever threw it, every visitor sees it fly.
       const ballNow = currentWorld.objects.find((o) => o.id === "ball")?.position;
       if (ballNow) {
-        if (ballAt && Math.hypot(ballNow.x - ballAt.x, ballNow.z - ballAt.z) > 0.5) {
+        if (ballAt && distanceBetween(ballNow, ballAt) > 0.5) {
           ballThrow = { from: ballAt, to: ballNow, startedAt: elapsed };
         }
         ballAt = ballNow;
@@ -321,8 +457,9 @@ export async function createGardenScene(
         ? ballFlight(ballThrow.from, ballThrow.to, elapsed - ballThrow.startedAt)
         : null;
       if (!flying) ballThrow = null;
-      if (flying) {
-        objectMeshes.get("ball")?.position.set(flying.position.x, flying.height, flying.position.z);
+      const ballMesh = objectMeshes.get("ball");
+      if (flying && ballMesh) {
+        raised(flying.position, flying.height, ballMesh.position);
       }
 
       // Inside a building, the pet is drawn in there (on its bed, at the workbench) rather
@@ -333,23 +470,24 @@ export async function createGardenScene(
           ? activity.commitment.objectId
           : null;
       const building = insideKind ? buildings.find((b) => b.kind === insideKind) : undefined;
-      const placement = building
-        ? { ...building.inside, facing: building.inside.facing }
-        : placePet(state, facing);
-      facing = placement.facing;
-      const targetYaw = Math.atan2(facing.x, facing.z);
-      // Turn the short way round, eased.
-      const turn = Math.atan2(Math.sin(targetYaw - yaw), Math.cos(targetYaw - yaw));
-      yaw += turn * (1 - Math.exp(-dt * 10));
-      pet.group.position.set(placement.position.x, placement.lift, placement.position.z);
+      const placement = building ? building.inside : placePet(state, facing);
+      // Turn the short way round towards where it's heading, eased.
+      const up = frameAt(placement.position).up;
+      const current = alongGround(placement.position, facing);
+      const wanted = alongGround(placement.position, placement.facing);
+      const angle = Math.atan2(dot(up, cross(current, wanted)), dot(current, wanted));
+      turnBy.setFromAxisAngle(toVector(up, scratch), angle * (1 - Math.exp(-dt * 10)));
+      const turned = toVector(current, new THREE.Vector3()).applyQuaternion(turnBy);
+      facing = alongGround(placement.position, { x: turned.x, y: turned.y, z: turned.z });
+      raised(placement.position, placement.lift, pet.group.position);
+      orient(up, facing, pet.group.quaternion);
       petSpot = placement.position;
-      pet.group.rotation.y = yaw;
       pet.animate(state, elapsed, dt);
       grass.update(
         placement.position,
         activity.kind === "moving",
         activity.kind === "performing" && activity.commitment.action.id === "hide",
-        view === "walk" ? { x: player.x, z: player.z } : null,
+        view === "walk" ? focus : null,
       );
 
       // A marker floats over the building the pet's in, and from above the roof lifts away
@@ -357,18 +495,21 @@ export async function createGardenScene(
       scenery.setInside(building ? building.kind : null, view === "birdseye", elapsed);
 
       // While playing, the ball bounces around in front of the pet.
-      const ball = objectMeshes.get("ball");
       if (
-        ball &&
+        ballMesh &&
         state.activity.kind === "performing" &&
         state.activity.commitment.objectId === "ball"
       ) {
         const bounce = Math.abs(Math.sin(elapsed * 6 + 1)) * 0.6;
-        ball.position.set(
-          placement.position.x + Math.sin(yaw) * 0.8,
-          bounce,
-          placement.position.z + Math.cos(yaw) * 0.8,
+        const inFront = scale(
+          normalise({
+            x: placement.position.x + facing.x * 0.8,
+            y: placement.position.y + facing.y * 0.8,
+            z: placement.position.z + facing.z * 0.8,
+          }),
+          currentWorld.radius,
         );
+        raised(inFront, bounce, ballMesh.position);
       }
 
       // The birds circle the tree, and hop about when the pet comes to chat.
@@ -383,18 +524,24 @@ export async function createGardenScene(
           bird.position.set(Math.cos(angle) * 1.7, 3.1 + hop + i * 0.4, Math.sin(angle) * 1.7);
         });
 
-      // If a camera ever ends up somewhere impossible (NaN), nothing can be drawn and every
-      // later step keeps it there: put it back behind the pet instead.
+      // If anything ever ends up somewhere impossible (NaN), nothing can be drawn and every
+      // later step keeps it there: put things back instead.
       if (
         !Number.isFinite(birdseye.position.lengthSq()) ||
         !Number.isFinite(controls.target.lengthSq())
       ) {
-        controls.target.set(placement.position.x, 0.6, placement.position.z);
+        controls.target.set(0, 0.6, 0);
         birdseye.position.copy(controls.target).add(CAMERA_OFFSET);
       }
-      if (!Number.isFinite(player.x + player.y + player.z + player.yaw + player.pitch)) {
-        startWalking();
+      if (
+        !Number.isFinite(planet.quaternion.lengthSq()) ||
+        !Number.isFinite(focus.x + focus.y + focus.z)
+      ) {
+        planet.quaternion.identity();
+        focus = petSpot;
+        setFocus(petSpot);
       }
+      if (!Number.isFinite(player.y + player.yaw + player.pitch)) startWalking();
 
       // The keyboard in bird's-eye view: WASD slides the view (and stops following), the
       // left/right arrows swing it around, up/down raise and lower it.
@@ -403,21 +550,16 @@ export async function createGardenScene(
         if (keys.forward !== 0 || keys.strafe !== 0) {
           following = false;
           const slid = panTarget(
-            { x: controls.target.x, z: controls.target.z },
+            { x: 0, z: 0 },
             { x: birdseye.position.x, z: birdseye.position.z },
             keys.forward,
             keys.strafe,
             PAN_SPEED * (keys.run ? 2 : 1),
             dt,
-            islandEdge - 1,
+            Infinity,
           );
-          const slide = new THREE.Vector3(
-            slid.x - controls.target.x,
-            0,
-            slid.z - controls.target.z,
-          );
-          controls.target.add(slide);
-          birdseye.position.add(slide);
+          // Sliding the view rolls the planet under it.
+          setFocus(toPlanet(new THREE.Vector3(slid.x, 0, slid.z)));
         }
         if (keys.lookHorizontal !== 0 || keys.lookVertical !== 0) {
           orbitOffset.subVectors(birdseye.position, controls.target);
@@ -433,28 +575,28 @@ export async function createGardenScene(
           orbitAngles.theta = moved.around;
           birdseye.position.copy(controls.target).add(orbitOffset.setFromSpherical(orbitAngles));
         }
+        // Following the pet: the planet turns to bring it, smoothly, to the top.
+        if (following) setFocus(between(focus, placement.position, 1 - Math.exp(-dt * 3)));
       }
 
-      // Keep the bird's-eye camera following the pet: move its target and it by the same step.
-      if (following) {
-        const follow = new THREE.Vector3(placement.position.x, 0.6, placement.position.z);
-        const step = follow.sub(controls.target).multiplyScalar(1 - Math.exp(-dt * 3));
-        controls.target.add(step);
-        birdseye.position.add(step);
-      }
-
-      // Walking: step the player, bumping into the objects and the pet.
+      // Walking: step on the flat ground at the top, bumping into things, then roll the planet
+      // so you're back on top. You can walk all the way round and come back.
       if (view === "walk") {
         const before = player;
-        player = stepPlayer(player, walkControls.read(dt), dt, {
-          edgeRadius: islandEdge,
-          obstacles: obstaclesFor(currentWorld, placement.position),
+        const stepped = stepPlayer(player, walkControls.read(dt), dt, {
+          obstacles: flatObstacles(obstaclesFor(currentWorld, placement.position)),
         });
-        feel = stepFeel(feel, before, player, dt);
+        feel = stepFeel(feel, before, stepped, dt);
+        if (stepped.x !== 0 || stepped.z !== 0) {
+          setFocus(toPlanet(new THREE.Vector3(stepped.x, 0, stepped.z)));
+        }
+        player = { ...stepped, x: 0, z: 0 };
       } else {
         // Drop anything that piled up while not walking.
         walkControls.read(0);
       }
+
+      cullBehindPlanet();
     },
   };
 }

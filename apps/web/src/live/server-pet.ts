@@ -1,4 +1,11 @@
-import { DEFAULT_TUNING, type InteractionKind, type PetState, type World } from "@wubbo/brain";
+import {
+  DEFAULT_TUNING,
+  HOME,
+  type InteractionKind,
+  type PetState,
+  type Point,
+  type World,
+} from "@wubbo/brain";
 import {
   API_PREFIX,
   digestsResponseSchema,
@@ -66,7 +73,7 @@ export function connectToServer(timeoutMs = 8000): Promise<ServerPet> {
     let world: World | null = null;
     let nowMs = 0;
     let log: LogLine[] = [];
-    let shownPosition = { x: 0, z: 0 };
+    let shownPosition: Point = HOME;
     let status: ConnectionStatus = "live";
     const statusListeners: ((status: ConnectionStatus) => void)[] = [];
 

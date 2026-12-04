@@ -1,4 +1,4 @@
-import { createPet, createStarterWorld } from "@wubbo/brain";
+import { createPet, createStarterWorld, HOME, offset } from "@wubbo/brain";
 import { isUsingObject } from "@wubbo/shared";
 import { describe, expect, it } from "vitest";
 import { createPetSim } from "./pet-sim.ts";
@@ -77,8 +77,9 @@ describe("the browser simulation", () => {
 
   it("throwing the ball moves it to where it was thrown", () => {
     const sim = newSim();
-    sim.throwBall({ x: -8, z: 8 });
-    expect(sim.world.objects.find((o) => o.id === "ball")?.position).toEqual({ x: -8, z: 8 });
+    const landing = offset(HOME, -8, 8);
+    sim.throwBall(landing);
+    expect(sim.world.objects.find((o) => o.id === "ball")?.position).toEqual(landing);
   });
 
   it("knows when the pet has the ball (so the HUD can stop it being thrown away)", () => {
