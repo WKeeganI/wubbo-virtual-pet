@@ -1,3 +1,4 @@
+import type { Reaction } from "./scene/reactions.ts";
 import { createPet, createRng, createStarterWorld, needsFrom, randomBetween } from "@wubbo/brain";
 import { createHud, type Hud } from "./hud/hud.ts";
 import { connectToServer, type ConnectionStatus } from "./live/server-pet.ts";
@@ -18,6 +19,8 @@ function msSinceMidnight(now: Date): number {
 interface ViewHandlers {
   readonly onToggleView: () => void;
   readonly onFollow: () => void;
+  /** Plays the pet's reaction to what a visitor just did. */
+  readonly react: (kind: Reaction) => void;
 }
 
 /** What the page runs: the pet itself plus what to do each frame. */
@@ -37,9 +40,18 @@ async function serverMode(hudElement: HTMLElement, viewHandlers: ViewHandlers): 
     if (message) hud.notify(message);
   };
   const hud = createHud(hudElement, {
-    onFeed: () => void pet.interact("feed").then(report),
-    onPat: () => void pet.interact("pet").then(report),
-    onThrowBall: () => void pet.interact("throwBall").then(report),
+    onFeed: () => {
+      viewHandlers.react("feed");
+      void pet.interact("feed").then(report);
+    },
+    onPat: () => {
+      viewHandlers.react("pat");
+      void pet.interact("pet").then(report);
+    },
+    onThrowBall: () => {
+      viewHandlers.react("throw");
+      void pet.interact("throwBall").then(report);
+    },
     onDigest: () => {
       pet
         .loadDigests()
@@ -109,12 +121,15 @@ function localMode(
   const throwRng = createRng(seed ^ 0x5eed);
   const hud = createHud(hudElement, {
     onFeed: () => {
+      viewHandlers.react("feed");
       sim.interact("feed");
     },
     onPat: () => {
+      viewHandlers.react("pat");
       sim.interact("pet");
     },
     onThrowBall: () => {
+      viewHandlers.react("throw");
       const reach = sim.world.halfSize * 0.8;
       sim.throwBall({
         x: randomBetween(throwRng, -reach, reach),
@@ -150,7 +165,11 @@ async function main() {
   // is filled in once the scene is ready.
   let toggleView: () => void = () => undefined;
   let follow: () => void = () => undefined;
+  let react: (kind: Reaction) => void = () => undefined;
   const viewHandlers: ViewHandlers = {
+    react: (kind) => {
+      react(kind);
+    },
     onToggleView: () => {
       toggleView();
     },
@@ -166,6 +185,9 @@ async function main() {
   const scene = await createGardenScene(worldElement, view.world);
   follow = () => {
     scene.follow();
+  };
+  react = (kind) => {
+    scene.react(kind);
   };
   toggleView = () => {
     scene.setView(scene.view === "walk" ? "birdseye" : "walk");

@@ -1,5 +1,6 @@
 import type { PetState } from "@wubbo/brain";
 import * as THREE from "three/webgpu";
+import { HEARTS, heartAt, reactionPose, snackAt, type Reaction } from "./reactions.ts";
 
 /** How the blob should look right now. Every field eases towards its target each frame. */
 interface Pose {
@@ -14,12 +15,15 @@ interface Pose {
 }
 
 const BODY_COLOUR = "#7fd6c2";
+const CHEEK_OPACITY = 0.8;
 const BODY_RADIUS = 0.6;
 
 export interface PetMesh {
   readonly group: THREE.Group;
   /** Poses the blob for the pet's activity. `t` is seconds since the page loaded. */
   animate(state: PetState, t: number, dt: number): void;
+  /** Starts a reaction to a visitor (fed, patted, ball thrown) at time `t`. */
+  react(kind: Reaction, t: number): void;
 }
 
 /** A placeholder wubbo: a soft round blob with eyes, cheeks and little feet. */
@@ -38,6 +42,12 @@ export function createPetMesh(): PetMesh {
   const eyeMaterial = new THREE.MeshBasicMaterial({ color: "#1f2937" });
   const shine = new THREE.MeshBasicMaterial({ color: "#ffffff" });
   const eyes: THREE.Group[] = [];
+  // Shared by both cheeks, so a blush is one value to change.
+  const cheekMaterial = new THREE.MeshBasicMaterial({
+    color: "#ff9fb2",
+    transparent: true,
+    opacity: CHEEK_OPACITY,
+  });
   for (const side of [-1, 1]) {
     const eye = new THREE.Group();
     eye.add(new THREE.Mesh(new THREE.SphereGeometry(0.075, 16, 12), eyeMaterial));
@@ -48,10 +58,7 @@ export function createPetMesh(): PetMesh {
     eyes.push(eye);
     body.add(eye);
 
-    const cheek = new THREE.Mesh(
-      new THREE.CircleGeometry(0.07, 16),
-      new THREE.MeshBasicMaterial({ color: "#ff9fb2", transparent: true, opacity: 0.8 }),
-    );
+    const cheek = new THREE.Mesh(new THREE.CircleGeometry(0.07, 16), cheekMaterial);
     cheek.position.set(side * 0.33, 0.5, 0.48);
     cheek.rotation.y = side * 0.55;
     body.add(cheek);
@@ -64,6 +71,34 @@ export function createPetMesh(): PetMesh {
   }
 
   const pose: Pose = { hop: 0, squash: 1, lean: 0, eyesOpen: 1 };
+
+  // Props for reactions: a snack that drops in front of it, and hearts that float up. Hidden
+  // until needed; children of the group, so they move and turn with the pet.
+  const snack = createSnack();
+  snack.visible = false;
+  group.add(snack);
+  const heartMaterial = new THREE.MeshBasicMaterial({
+    color: "#ff6b8b",
+    transparent: true,
+    depthWrite: false,
+  });
+  const heartGeometry = createHeartGeometry();
+  const petTurn = new THREE.Quaternion();
+  const hearts = Array.from({ length: HEARTS }, () => {
+    const heart = new THREE.Mesh(heartGeometry, heartMaterial.clone());
+    heart.visible = false;
+    heart.scale.setScalar(2.2);
+    // Always face whoever's looking, from above or walking about (a "billboard"): just before
+    // it's drawn, turn it to match the camera, undoing the pet's own turn.
+    heart.onBeforeRender = (_renderer, _scene, camera) => {
+      group.getWorldQuaternion(petTurn);
+      heart.quaternion.copy(petTurn.invert().multiply(camera.quaternion));
+      heart.updateMatrixWorld();
+    };
+    group.add(heart);
+    return heart;
+  });
+  let reaction: { kind: Reaction; startedAt: number } | null = null;
 
   function targetPose(state: PetState, t: number): Pose {
     const { activity } = state;
@@ -107,8 +142,15 @@ export function createPetMesh(): PetMesh {
 
   return {
     group,
+    react(kind, t) {
+      reaction = { kind, startedAt: t };
+    },
+
     animate(state, t, dt) {
-      const target = targetPose(state, t);
+      const age = reaction ? t - reaction.startedAt : 0;
+      const reacting = reaction ? reactionPose(reaction.kind, age) : null;
+      if (!reacting) reaction = null;
+      const target = reacting ?? targetPose(state, t);
       // Ease each value a fraction of the way to its target, independent of frame rate.
       const ease = 1 - Math.exp(-dt * 12);
       pose.hop += (target.hop - pose.hop) * ease;
@@ -120,6 +162,55 @@ export function createPetMesh(): PetMesh {
       body.scale.set(1 + (1 - pose.squash) * 0.5, pose.squash, 1 + (1 - pose.squash) * 0.5);
       body.rotation.x = pose.lean;
       for (const eye of eyes) eye.scale.y = Math.max(0.08, pose.eyesOpen);
+      cheekMaterial.opacity = CHEEK_OPACITY + (1 - CHEEK_OPACITY) * (reacting?.blush ?? 0);
+      cheekMaterial.color.set(reacting && reacting.blush > 0.5 ? "#ff7f9b" : "#ff9fb2");
+
+      const food = reaction?.kind === "feed" ? snackAt(age) : null;
+      snack.visible = food !== null;
+      if (food) {
+        snack.position.set(0, food.height, 0.75);
+        snack.scale.setScalar(Math.max(0.01, food.scale));
+      }
+      hearts.forEach((heart, i) => {
+        const floating = reaction?.kind === "pat" ? heartAt(i, age) : null;
+        heart.visible = floating !== null;
+        if (!floating) return;
+        heart.position.set(floating.drift, 1.25 + floating.rise, 0.2);
+        heart.material.opacity = floating.opacity;
+      });
     },
   };
+}
+
+/** An apple: a red ball with a stalk and a leaf. */
+function createSnack(): THREE.Group {
+  const apple = new THREE.Group();
+  const fruit = new THREE.Mesh(
+    new THREE.SphereGeometry(0.12, 14, 10),
+    new THREE.MeshStandardMaterial({ color: "#e0453a", roughness: 0.45 }),
+  );
+  fruit.scale.y = 0.9;
+  fruit.castShadow = true;
+  const stalk = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.01, 0.012, 0.07, 5),
+    new THREE.MeshStandardMaterial({ color: "#6b4a2b" }),
+  );
+  stalk.position.y = 0.13;
+  const leaf = new THREE.Mesh(
+    new THREE.SphereGeometry(0.035, 6, 4),
+    new THREE.MeshStandardMaterial({ color: "#5aa64a" }),
+  );
+  leaf.scale.set(1.4, 0.4, 0.8);
+  leaf.position.set(0.04, 0.15, 0);
+  apple.add(fruit, stalk, leaf);
+  return apple;
+}
+
+/** A small flat heart, facing forward. */
+function createHeartGeometry(): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  shape.moveTo(0, -0.07);
+  shape.bezierCurveTo(-0.11, 0.0, -0.08, 0.09, 0, 0.04);
+  shape.bezierCurveTo(0.08, 0.09, 0.11, 0.0, 0, -0.07);
+  return new THREE.ShapeGeometry(shape, 6);
 }

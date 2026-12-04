@@ -27,6 +27,7 @@ import { placePet } from "./placement.ts";
 import { buildingsOf } from "./buildings.ts";
 import { createScenery } from "./scenery.ts";
 import { createTallGrass } from "./tall-grass.ts";
+import { ballFlight, type Reaction } from "./reactions.ts";
 import { createSky } from "./sky.ts";
 
 /** Watching from above (following the pet), or walking around in first person. */
@@ -46,6 +47,8 @@ export interface GardenScene {
   stats(): { fps: number; drawCalls: number; triangles: number };
   /** Calls `onFrame` before drawing every frame, with seconds since the last frame. */
   start(onFrame: (dtSeconds: number) => void): void;
+  /** The pet reacts to a visitor: fed, patted, or the ball thrown. */
+  react(kind: Reaction): void;
   /** Moves everything to match the pet and world, and sets the sky for the pet's clock. */
   update(state: PetState, world: World, dtSeconds: number, nowMs: number): void;
 }
@@ -129,6 +132,9 @@ export async function createGardenScene(
   let facing: Vec2 = { x: 0, z: 1 };
   let yaw = 0;
   let elapsed = 0;
+  /** Where the ball was last frame, and the throw it's flying through, if any. */
+  let ballAt: Vec2 | null = null;
+  let ballThrow: { from: Vec2; to: Vec2; startedAt: number } | null = null;
 
   // Follow the container's size, not just the window's: an embedded view (or a panel being
   // dragged) can change size without a window "resize" event, which used to leave a stale,
@@ -282,6 +288,10 @@ export async function createGardenScene(
       });
     },
 
+    react(kind) {
+      pet.react(kind, elapsed);
+    },
+
     update(state, currentWorld, frameSeconds, nowMs) {
       // A long gap would make animations jump; cap the step they see.
       const dt = Number.isFinite(frameSeconds) ? Math.min(frameSeconds, 0.1) : 0;
@@ -297,6 +307,22 @@ export async function createGardenScene(
 
       for (const object of currentWorld.objects) {
         objectMeshes.get(object.id)?.position.set(object.position.x, 0, object.position.z);
+      }
+      // A thrown ball flies to where it lands (in an arc, with a couple of bounces) rather
+      // than jumping there. Whoever threw it, every visitor sees it fly.
+      const ballNow = currentWorld.objects.find((o) => o.id === "ball")?.position;
+      if (ballNow) {
+        if (ballAt && Math.hypot(ballNow.x - ballAt.x, ballNow.z - ballAt.z) > 0.5) {
+          ballThrow = { from: ballAt, to: ballNow, startedAt: elapsed };
+        }
+        ballAt = ballNow;
+      }
+      const flying = ballThrow
+        ? ballFlight(ballThrow.from, ballThrow.to, elapsed - ballThrow.startedAt)
+        : null;
+      if (!flying) ballThrow = null;
+      if (flying) {
+        objectMeshes.get("ball")?.position.set(flying.position.x, flying.height, flying.position.z);
       }
 
       // Inside a building, the pet is drawn in there (on its bed, at the workbench) rather
