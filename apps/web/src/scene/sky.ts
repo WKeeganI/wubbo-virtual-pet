@@ -98,7 +98,7 @@ export interface Sky {
    * light is placed relative to `focus` (what the camera is looking at), so its shadows
    * cover the area being watched rather than the whole island at low detail.
    */
-  update(nowMs: number, focus: THREE.Vector3): void;
+  update(nowMs: number, focus: THREE.Vector3, eye?: THREE.Vector3): void;
 }
 
 /** The two keys either side of an hour, and how far between them it is (0 to 1). */
@@ -171,7 +171,7 @@ export function createSky(
   const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
   return {
-    update(nowMs, focus) {
+    update(nowMs, focus, eye) {
       const hour = hourOfDay(nowMs);
       const { from: a, to: b, t } = keysAround(hour);
       blend(a.sky, b.sky, t, background);
@@ -192,6 +192,8 @@ export function createSky(
       const night = nightness(nowMs, DEFAULT_TUNING);
       starMaterial.opacity = night;
       stars.visible = night > 0.01;
+      // The stars stay round the camera, however far out it's zoomed.
+      if (eye) stars.position.copy(eye);
     },
   };
 }

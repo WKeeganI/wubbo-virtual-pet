@@ -104,8 +104,12 @@ export async function createGardenScene(
   controls.enableDamping = true;
   controls.enablePan = false;
   controls.minDistance = 5;
-  // Far enough out to see the whole little planet floating in space.
-  controls.maxDistance = 75;
+  // Far enough out to see the whole planet floating in space.
+  controls.maxDistance = world.radius * 3;
+  for (const each of [camera, birdseye]) {
+    each.far = world.radius * 12;
+    each.updateProjectionMatrix();
+  }
   controls.target.set(0, 0.6, 0);
   // Don't let it tilt down so low that trees get between it and the pet.
   controls.maxPolarAngle = Math.PI * 0.32;
@@ -165,7 +169,8 @@ export async function createGardenScene(
     return scale(normalise({ x: local.x, y: local.y, z: local.z }), world.radius);
   }
 
-  planet.add(createPlanetGround(world));
+  const ground = createPlanetGround(world);
+  planet.add(ground.group);
   const scenery = createScenery(world);
   planet.add(scenery.group);
   const grass = createTallGrass(world);
@@ -183,8 +188,21 @@ export async function createGardenScene(
     pond: { height: 0.3, reach: 2.6 },
   };
   /** Everything that can be hidden while it's round the back of the planet. */
-  const cullables: { object: THREE.Object3D; at: () => Point; height: number; reach: number }[] = [
-    ...grass.patches.map((p) => ({ object: p.mesh, at: () => p.at, height: 1.3, reach: p.radius })),
+  const cullables: {
+    object: THREE.Object3D;
+    at: () => Point;
+    height: number;
+    reach: number;
+    maxDistance?: number;
+  }[] = [
+    // Grass isn't worth drawing from high above: it's a blur.
+    ...grass.patches.map((p) => ({
+      object: p.mesh,
+      at: () => p.at,
+      height: 1.3,
+      reach: p.radius,
+      maxDistance: 110,
+    })),
     ...scenery.buildings.map((b) => ({ ...b, at: () => b.at })),
     ...world.objects.map((o) => {
       const size = OBJECT_SIZES[o.id] ?? { height: 1, reach: 1 };
@@ -198,6 +216,7 @@ export async function createGardenScene(
     }),
   ];
   const cameraOnPlanet = new THREE.Vector3();
+  const lastRefresh = new THREE.Vector3(Infinity, Infinity, Infinity);
   /** Hides what's round the back of the planet from the camera, and shows what's come round. */
   function cullBehindPlanet() {
     cameraOnPlanet
@@ -205,7 +224,20 @@ export async function createGardenScene(
       .sub(planet.position)
       .applyQuaternion(inverse.copy(planet.quaternion).invert());
     const from = { x: cameraOnPlanet.x, y: cameraOnPlanet.y, z: cameraOnPlanet.z };
-    for (const c of cullables) c.object.visible = overHorizon(from, c.at(), c.height, c.reach);
+    for (const c of cullables) {
+      const at = c.at();
+      const far = Math.hypot(at.x - from.x, at.y - from.y, at.z - from.z) - c.reach;
+      c.object.visible =
+        far <= (c.maxDistance ?? Infinity) && overHorizon(from, at, c.height, c.reach);
+    }
+    // The batches of trees, flowers and so on are repacked once the camera has moved a few
+    // metres: often enough that nothing pops in, rarely enough to cost nothing.
+    if (cameraOnPlanet.distanceTo(lastRefresh) > 3) {
+      lastRefresh.copy(cameraOnPlanet);
+      scenery.refresh(from);
+      ground.refresh(from);
+    }
+    scenery.castShadows(cameraOnPlanet.length() - world.radius < 60);
   }
 
   /** Which way each object faces: a building's doormat faces out of its door, the rest south. */
@@ -428,7 +460,7 @@ export async function createGardenScene(
       const dt = Number.isFinite(frameSeconds) ? Math.min(frameSeconds, 0.1) : 0;
       lastDt = dt;
       elapsed += dt;
-      sky.update(nowMs, ORIGIN);
+      sky.update(nowMs, ORIGIN, camera.position);
       scenery.setNight(nightness(nowMs, DEFAULT_TUNING));
       // Fog hides what's far off; zoomed right out, it moves back so the whole planet shows.
       const fog = scene.fog;
@@ -584,7 +616,7 @@ export async function createGardenScene(
       if (view === "walk") {
         const before = player;
         const stepped = stepPlayer(player, walkControls.read(dt), dt, {
-          obstacles: flatObstacles(obstaclesFor(currentWorld, placement.position)),
+          obstacles: flatObstacles(obstaclesFor(currentWorld, placement.position, focus)),
         });
         feel = stepFeel(feel, before, stepped, dt);
         if (stepped.x !== 0 || stepped.z !== 0) {

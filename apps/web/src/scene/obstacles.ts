@@ -1,4 +1,4 @@
-import type { Obstacle, Point, World } from "@wubbo/brain";
+import { obstaclesNear, type Obstacle, type Point, type World } from "@wubbo/brain";
 import { buildingsOf } from "./buildings.ts";
 
 /**
@@ -11,6 +11,8 @@ const OBJECT_SHAPES: Readonly<Record<string, { radius: number; height: number }>
   ball: { radius: 0.3, height: 0.6 },
   tree: { radius: 0.45, height: Infinity },
 };
+/** How far around you obstacles matter when walking, metres. */
+const NEARBY = 15;
 /** The pet: about as wide and tall as its blob. */
 const PET = { radius: 0.6, height: 1.2 };
 
@@ -22,9 +24,11 @@ const BED = { radius: 1, height: 0.45 };
  * (the same list the pet finds its way around), the objects above, and the pet. Buildings
  * are their walls rather than solid boxes, so you can walk in through the door.
  */
-export function obstaclesFor(world: World, pet: Point | null): Obstacle[] {
+export function obstaclesFor(world: World, pet: Point | null, around?: Point): Obstacle[] {
   const buildings = buildingsOf(world);
-  const obstacles: Obstacle[] = world.obstacles.filter(
+  // With `around`, only the world's obstacles near there (for walking: there are thousands).
+  const candidates = around ? obstaclesNear(world.obstacles, around, NEARBY) : world.obstacles;
+  const obstacles: Obstacle[] = candidates.filter(
     (o) => !buildings.some((b) => o.shape === "box" && o.kind === b.kind),
   );
   for (const building of buildings) {

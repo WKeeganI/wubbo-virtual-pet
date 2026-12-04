@@ -107,9 +107,18 @@ export function layOutBuilding(box: Box): BuildingLayout {
   };
 }
 
-/** Every building in the world (box obstacles whose kind matches an object, like "house"). */
+const layouts = new WeakMap<World["obstacles"], BuildingLayout[]>();
+
+/**
+ * Every building in the world (box obstacles whose kind matches an object, like "house").
+ * Worked out once per world: it's asked for every frame while walking.
+ */
 export function buildingsOf(world: World): BuildingLayout[] {
-  return world.obstacles
+  const cached = layouts.get(world.obstacles);
+  if (cached) return cached;
+  const found = world.obstacles
     .filter((o): o is Box => o.shape === "box" && world.objects.some((obj) => obj.id === o.kind))
     .map(layOutBuilding);
+  layouts.set(world.obstacles, found);
+  return found;
 }

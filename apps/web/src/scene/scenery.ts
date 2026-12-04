@@ -10,6 +10,7 @@ import {
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import * as THREE from "three/webgpu";
 import { buildingsOf, DOORWAY, WALL, type BuildingLayout } from "./buildings.ts";
+import { createNearbyBatch, type NearbyBatch } from "./nearby-batch.ts";
 import { groundMatrix, standOn, toVector } from "./planet-frame.ts";
 
 /*
@@ -43,6 +44,13 @@ export interface Scenery {
     readonly height: number;
     readonly reach: number;
   }[];
+  /** Draws only the trees, bushes and rocks that can be seen from `eye` (on the planet). */
+  refresh(eye: Point): void;
+  /**
+   * Whether trees, bushes and rocks cast shadows. Off when zoomed far out, where shadows are
+   * too small to see and drawing everything a second time for them is all cost.
+   */
+  castShadows(on: boolean): void;
   /** Windows glow at night: 0 (day) to 1 (night). */
   setNight(nightness: number): void;
   /**
@@ -64,36 +72,33 @@ function shade(rng: Rng, base: string, spread: number): THREE.Color {
 }
 
 /**
- * Fills an InstancedMesh, one copy per item: `place` poses `dummy` as on flat ground (height,
- * turn, size), and the copy is then stood on the planet at the item's spot.
+ * A batch of copies, one per item, drawn only near the camera: `place` poses `dummy` as on
+ * flat ground (height, turn, size), and the copy is then stood on the planet at the item's
+ * spot. `size` says how tall and wide each copy is, for hiding it once it's out of sight.
  */
 function instanced<T>(
   geometry: THREE.BufferGeometry,
   material: THREE.Material,
   items: readonly T[],
   at: (item: T) => Point,
+  size: (item: T) => { height: number; reach: number },
   place: (item: T, dummy: THREE.Object3D, index: number) => THREE.Color | null,
-): THREE.InstancedMesh {
-  const mesh = new THREE.InstancedMesh(geometry, material, Math.max(1, items.length));
-  mesh.count = items.length;
+): NearbyBatch {
   const dummy = new THREE.Object3D();
-  const matrix = new THREE.Matrix4();
-  items.forEach((item, i) => {
+  const batchItems = items.map((item, i) => {
     dummy.position.set(0, 0, 0);
     dummy.rotation.set(0, 0, 0);
     dummy.scale.set(1, 1, 1);
     const colour = place(item, dummy, i);
     dummy.updateMatrix();
-    mesh.setMatrixAt(i, groundMatrix(at(item), Math.PI, 0, matrix).multiply(dummy.matrix));
-    if (colour) mesh.setColorAt(i, colour);
+    const matrix = groundMatrix(at(item), Math.PI, 0).multiply(dummy.matrix);
+    return { at: at(item), matrix, colour, ...size(item) };
   });
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  return mesh;
+  return createNearbyBatch(geometry, material, batchItems);
 }
 
 /** Trees: trunks, and leafy tops in two shapes (round and pine), all batched. */
-function trees(circles: readonly Circle[]): THREE.Object3D[] {
+function trees(circles: readonly Circle[]): NearbyBatch[] {
   const rng = createRng(7);
   const looks = circles.map((c) => ({
     c,
@@ -107,6 +112,7 @@ function trees(circles: readonly Circle[]): THREE.Object3D[] {
     new THREE.MeshStandardMaterial({ color: "#7c5a3a", roughness: 0.9 }),
     looks,
     ({ c }) => c.at,
+    ({ c }) => ({ height: c.height, reach: c.height * 0.3 }),
     ({ c }, dummy) => {
       dummy.scale.set(c.radius, c.height * 0.45, c.radius);
       return null;
@@ -119,6 +125,7 @@ function trees(circles: readonly Circle[]): THREE.Object3D[] {
     leaves,
     looks.filter((l) => !l.pine),
     ({ c }) => c.at,
+    ({ c }) => ({ height: c.height, reach: c.height * 0.3 }),
     ({ c, turn }, dummy) => {
       const size = c.height * 0.32;
       dummy.position.set(0, c.height * 0.62, 0);
@@ -134,6 +141,7 @@ function trees(circles: readonly Circle[]): THREE.Object3D[] {
     leaves,
     looks.filter((l) => l.pine),
     ({ c }) => c.at,
+    ({ c }) => ({ height: c.height, reach: c.height * 0.3 }),
     ({ c, turn }, dummy) => {
       dummy.position.set(0, c.height * 0.3, 0);
       dummy.rotation.y = turn;
@@ -144,13 +152,14 @@ function trees(circles: readonly Circle[]): THREE.Object3D[] {
   return [trunks, round, pines];
 }
 
-function bushes(circles: readonly Circle[]): THREE.Object3D {
+function bushes(circles: readonly Circle[]): NearbyBatch {
   const rng = createRng(11);
   return instanced(
     new THREE.IcosahedronGeometry(1, 0),
     new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.9 }),
     circles,
     (c) => c.at,
+    (c) => ({ height: c.height, reach: c.radius * 1.2 }),
     (c, dummy) => {
       dummy.position.set(0, c.height * 0.4, 0);
       dummy.rotation.y = rng.next() * Math.PI * 2;
@@ -160,13 +169,14 @@ function bushes(circles: readonly Circle[]): THREE.Object3D {
   );
 }
 
-function rocks(circles: readonly Circle[]): THREE.Object3D {
+function rocks(circles: readonly Circle[]): NearbyBatch {
   const rng = createRng(13);
   return instanced(
     new THREE.DodecahedronGeometry(1, 0),
     new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.95 }),
     circles,
     (c) => c.at,
+    (c) => ({ height: c.height, reach: c.radius * 1.2 }),
     (c, dummy) => {
       dummy.position.set(0, c.height * 0.3, 0);
       dummy.rotation.set(rng.next() * 3, rng.next() * 3, rng.next() * 3);
@@ -341,9 +351,12 @@ export function createScenery(world: World): Scenery {
   const circles = world.obstacles.filter((o): o is Circle => o.shape === "circle");
   const boxes = world.obstacles.filter((o): o is Box => o.shape === "box");
 
-  group.add(...trees(circles.filter((c) => c.kind === "tree")));
-  group.add(bushes(circles.filter((c) => c.kind === "bush")));
-  group.add(rocks(circles.filter((c) => c.kind === "rock")));
+  const batches = [
+    ...trees(circles.filter((c) => c.kind === "tree")),
+    bushes(circles.filter((c) => c.kind === "bush")),
+    rocks(circles.filter((c) => c.kind === "rock")),
+  ];
+  for (const batch of batches) group.add(batch.mesh);
 
   const roofs = new Map<string, { at: Point; top: number; roof: THREE.Object3D }>();
   const lamps: THREE.PointLight[] = [];
@@ -374,6 +387,14 @@ export function createScenery(world: World): Scenery {
   return {
     group,
     buildings: buildingObjects,
+
+    refresh(eye) {
+      for (const batch of batches) batch.refresh(eye);
+    },
+
+    castShadows(on) {
+      for (const batch of batches) batch.mesh.castShadow = on;
+    },
 
     setNight(nightness) {
       windowMaterial.emissiveIntensity = nightness * 1.4;

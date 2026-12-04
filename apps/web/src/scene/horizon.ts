@@ -22,3 +22,30 @@ export function overHorizon(eye: Point, at: Point, height: number, reach: number
   const topReach = Math.acos(radius / (radius + Math.max(0, height)));
   return angleBetween(eye, at) <= groundReach + topReach + reach / radius;
 }
+
+/** Something that may be hidden: where it stands, how tall and how wide it is. */
+export interface Placed {
+  readonly at: Point;
+  readonly height: number;
+  readonly reach: number;
+}
+
+/**
+ * Which of `items` can be seen from `eye` (in the planet's own coordinates): over the
+ * horizon and, if `maxDistance` is given, within that many metres (small things like
+ * flowers aren't worth drawing from far off). Returns their indices, in order.
+ */
+export function visibleIndices(
+  items: readonly Placed[],
+  eye: Point,
+  maxDistance = Infinity,
+): number[] {
+  const visible: number[] = [];
+  items.forEach((item, i) => {
+    const far = Math.hypot(item.at.x - eye.x, item.at.y - eye.y, item.at.z - eye.z);
+    if (far - item.reach <= maxDistance && overHorizon(eye, item.at, item.height, item.reach)) {
+      visible.push(i);
+    }
+  });
+  return visible;
+}
