@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { describeEvent } from "./describe.ts";
-import { interact, moveObject } from "./interactions.ts";
+import { ballLanding, interact, moveObject } from "./interactions.ts";
 import { createPet } from "./pet.ts";
-import { offset } from "./planet.ts";
+import { isWalkable } from "./paths.ts";
+import { distance, offset } from "./planet.ts";
 import { createStarterWorld, HOME } from "./starter-world.ts";
 
 describe("visitor interactions", () => {
@@ -54,5 +55,16 @@ describe("visitor interactions", () => {
     const moved = moveObject(world, "ball", landing);
     expect(moved.objects.find((o) => o.id === "ball")?.position).toEqual(landing);
     expect(world.objects.find((o) => o.id === "ball")?.position).toEqual(before);
+  });
+
+  it("a thrown ball lands a few metres from the pet, on open ground", () => {
+    const world = createStarterWorld();
+    let n = 0.1;
+    const random = () => (n = (n * 7.3 + 0.17) % 1);
+    for (let i = 0; i < 20; i++) {
+      const spot = ballLanding(world, HOME, random);
+      expect(distance(HOME, spot)).toBeLessThanOrEqual(12.001);
+      expect(isWalkable(world, spot)).toBe(true);
+    }
   });
 });

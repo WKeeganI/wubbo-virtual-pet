@@ -17,7 +17,7 @@ import {
   type PetState,
   type Personality,
   type Today,
-  type Vec2,
+  type Point,
   type World,
   type WorldObject,
 } from "@wubbo/brain";
@@ -65,7 +65,12 @@ export const personalitySchema: z.ZodType<Personality> = z.strictObject({
 
 export const traitNameSchema = z.enum(TRAIT_NAMES);
 
-export const vec2Schema: z.ZodType<Vec2> = z.strictObject({ x: z.number(), z: z.number() });
+/** A place on the planet: metres from its centre (see the brain's planet.ts). */
+export const pointSchema: z.ZodType<Point> = z.strictObject({
+  x: z.number(),
+  y: z.number(),
+  z: z.number(),
+});
 
 const actionShape = {
   id: z.string(),
@@ -85,7 +90,7 @@ const freeActionDefSchema: z.ZodType<FreeActionDef> = z.strictObject({
 const worldObjectSchema: z.ZodType<WorldObject> = z.strictObject({
   id: z.string(),
   name: z.string(),
-  position: vec2Schema,
+  position: pointSchema,
   actions: z.array(actionDefSchema),
 });
 
@@ -93,16 +98,15 @@ const obstacleSchema: z.ZodType<Obstacle> = z.discriminatedUnion("shape", [
   z.strictObject({
     shape: z.literal("circle"),
     kind: z.string(),
-    x: z.number(),
-    z: z.number(),
+    at: pointSchema,
     radius: z.number(),
     height: z.number(),
   }),
   z.strictObject({
     shape: z.literal("box"),
     kind: z.string(),
-    x: z.number(),
-    z: z.number(),
+    at: pointSchema,
+    facing: z.number(),
     halfWidth: z.number(),
     halfDepth: z.number(),
     height: z.number(),
@@ -110,25 +114,24 @@ const obstacleSchema: z.ZodType<Obstacle> = z.discriminatedUnion("shape", [
 ]);
 
 const meadowSchema: z.ZodType<Meadow> = z.strictObject({
-  x: z.number(),
-  z: z.number(),
+  at: pointSchema,
   radius: z.number().positive(),
 });
 
 export const worldSchema: z.ZodType<World> = z.strictObject({
-  version: z.number().default(1), // added with the bigger garden; older saves are version 1
-  halfSize: z.number(),
+  version: z.number(),
+  radius: z.number().positive(),
   objects: z.array(worldObjectSchema),
   freeActions: z.array(freeActionDefSchema),
-  obstacles: z.array(obstacleSchema).default([]), // added with the bigger garden
-  meadows: z.array(meadowSchema).default([]), // added with the long grass
+  obstacles: z.array(obstacleSchema),
+  meadows: z.array(meadowSchema),
 });
 
 const commitmentSchema: z.ZodType<Commitment> = z.strictObject({
   action: actionDefSchema,
   objectId: z.string().nullable(),
-  target: vec2Schema,
-  path: z.array(vec2Schema).default([]), // added with pathfinding: empty walks straight there
+  target: pointSchema,
+  path: z.array(pointSchema),
 });
 
 /** `discriminatedUnion` picks the branch by `kind`, like the brain's `switch (activity.kind)`. */
@@ -247,7 +250,7 @@ export const petStateSchema: z.ZodType<PetState> = z.strictObject({
   name: z.string(),
   personality: personalitySchema,
   needs: needsSchema,
-  position: vec2Schema,
+  position: pointSchema,
   activity: activitySchema,
   lastDecision: decisionSchema.nullable(),
   recent: z

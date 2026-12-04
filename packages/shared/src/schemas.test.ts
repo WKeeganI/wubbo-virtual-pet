@@ -54,10 +54,16 @@ describe("brain schemas", () => {
     expect(worldSchema.parse(viaJson(world))).toEqual(world);
   });
 
-  it("load a world saved before the long grass, with no patches of it", () => {
-    const { meadows, ...older } = createStarterWorld();
-    expect(meadows.length).toBeGreaterThan(0);
-    expect(worldSchema.parse(viaJson(older)).meadows).toEqual([]);
+  it("reject a world from before it was round (the server turns those round first)", () => {
+    const flat = {
+      version: 3,
+      halfSize: 24,
+      objects: [],
+      freeActions: [],
+      obstacles: [],
+      meadows: [],
+    };
+    expect(worldSchema.safeParse(flat).success).toBe(false);
   });
 
   it("load a pet saved before M4, filling in the fields it didn't have yet", () => {

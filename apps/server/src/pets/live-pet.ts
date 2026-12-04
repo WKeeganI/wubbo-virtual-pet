@@ -1,4 +1,5 @@
 import {
+  ballLanding,
   createRng,
   interact,
   moveObject,
@@ -17,8 +18,8 @@ export interface LivePetOptions {
   /** The pet's latest events from the database, oldest first, to refill the log. */
   readonly recentEvents: readonly BrainEvent[];
   /**
-   * Where a thrown ball lands: a number in [0, 1). The ball isn't the brain, so this
-   * needn't be seeded, but the tests pass a fixed one.
+   * Where a thrown ball lands (numbers in [0, 1), see the brain's `ballLanding`). The ball
+   * isn't the brain, so this needn't be seeded, but the tests pass a fixed one.
    */
   readonly random: () => number;
   /** How many log lines to keep in memory. */
@@ -146,11 +147,7 @@ export function createLivePet(options: LivePetOptions): LivePet {
         if (isUsingObject(state, "ball")) {
           return { ok: false, error: `${state.name} has the ball right now` };
         }
-        const reach = world.halfSize * 0.8;
-        world = moveObject(world, "ball", {
-          x: (random() * 2 - 1) * reach,
-          z: (random() * 2 - 1) * reach,
-        });
+        world = moveObject(world, "ball", ballLanding(world, state.position, random));
         worldChanged = true;
       }
       const result = interact(state, kind, simNowMs);

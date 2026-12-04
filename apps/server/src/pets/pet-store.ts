@@ -1,5 +1,6 @@
 import { digestTitle, writeDigest, type BrainEvent, type PetState, type World } from "@wubbo/brain";
 import { digestFactsSchema, petStateSchema, worldSchema, type DigestEntry } from "@wubbo/shared";
+import { fromFlatSave } from "./world-upgrade.ts";
 import { asc, desc, eq } from "drizzle-orm";
 import type { Database } from "../db/database.ts";
 import { digests, events, pets } from "../db/schema.ts";
@@ -41,14 +42,16 @@ export interface PetStore {
 export function createPetStore(db: Database): PetStore {
   /** JSON from the database is checked like any other input: it may predate a brain change. */
   function toStoredPet(row: typeof pets.$inferSelect): StoredPet {
+    // A save from the flat garden is turned round first (see world-upgrade.ts).
+    const saved = fromFlatSave(row.state, row.world);
     return {
       id: row.id,
       seed: row.seed,
       rngState: row.rngState,
       clockOriginMs: row.clockOriginMs,
       simNowMs: row.simNowMs,
-      state: petStateSchema.parse(row.state),
-      world: worldSchema.parse(row.world),
+      state: petStateSchema.parse(saved.state),
+      world: worldSchema.parse(saved.world),
     };
   }
 

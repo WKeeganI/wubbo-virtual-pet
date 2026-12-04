@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { distance } from "@wubbo/brain";
 import { openDatabase } from "../db/database.ts";
 import { createLivePet } from "./live-pet.ts";
 import { createNewPet } from "./new-pet.ts";
@@ -76,16 +77,15 @@ describe("live pet", () => {
     expect(pet.log(1)[0]?.text).toBe("Pebble was given a snack");
   });
 
-  it("throwing the ball moves it within the garden", () => {
+  it("throwing the ball lands it a few metres from the pet", () => {
     const pet = createLivePet({ stored: newStoredPet(), recentEvents: [], random: fixedRandom });
     const before = pet.snapshot().world.objects.find((o) => o.id === "ball")?.position;
     const result = pet.interact("throwBall");
     const after = pet.snapshot().world.objects.find((o) => o.id === "ball")?.position;
     expect(result).toMatchObject({ ok: true, worldChanged: true });
     expect(after).not.toEqual(before);
-    const halfSize = pet.snapshot().world.halfSize;
-    expect(Math.abs(after?.x ?? Infinity)).toBeLessThanOrEqual(halfSize);
-    expect(Math.abs(after?.z ?? Infinity)).toBeLessThanOrEqual(halfSize);
+    if (!after) throw new Error("the ball went missing");
+    expect(distance(pet.snapshot().pet.position, after)).toBeLessThanOrEqual(12.001);
   });
 
   it("won't throw the ball while the pet is playing with it", () => {

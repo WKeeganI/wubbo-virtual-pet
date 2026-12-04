@@ -3,7 +3,8 @@ import type { BrainEvent } from "./events.ts";
 import { applyNeedChanges, type NeedChanges } from "./needs.ts";
 import type { PetState } from "./pet.ts";
 import { DEFAULT_TUNING, type Tuning } from "./tuning.ts";
-import type { Point } from "./planet.ts";
+import { isWalkable } from "./paths.ts";
+import { travel, type Point } from "./planet.ts";
 import type { World } from "./world.ts";
 
 /**
@@ -42,4 +43,25 @@ export function moveObject(world: World, objectId: string, position: Point): Wor
       object.id === objectId ? { ...object, position } : object,
     ),
   };
+}
+
+/** How far a visitor throws the ball, metres. */
+const THROW_NEAR = 4;
+const THROW_FAR = 12;
+
+/**
+ * Where a ball thrown for the pet lands: somewhere a few metres from `from` (the pet), on
+ * open ground. `random` gives numbers in [0, 1); it's passed in, so the same numbers always
+ * land the ball in the same place.
+ */
+export function ballLanding(world: World, from: Point, random: () => number): Point {
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const spot = travel(
+      from,
+      random() * Math.PI * 2,
+      THROW_NEAR + random() * (THROW_FAR - THROW_NEAR),
+    );
+    if (isWalkable(world, spot)) return spot;
+  }
+  return from; // nowhere open nearby: it lands at the pet's feet
 }
