@@ -17,8 +17,12 @@ type Box = Extract<Obstacle, { shape: "box" }>;
 
 /** How thick the walls are, metres. */
 export const WALL = 0.2;
-/** How wide the doorway is, metres. */
-export const DOORWAY = 1.4;
+/** How wide each kind of building's doorway is, metres: the shed's front is mostly open. */
+const DOORWAYS: Readonly<Record<string, number>> = { house: 1.4, shed: 2.2 };
+/** How wide a building's doorway is, metres. */
+export function doorwayOf(kind: string): number {
+  return DOORWAYS[kind] ?? 1.4;
+}
 /** Walls are this share of the building's height; the roof is the rest. */
 export const WALL_SHARE = 0.62;
 
@@ -32,6 +36,8 @@ export interface BuildingLayout {
   readonly width: number;
   readonly depth: number;
   readonly wallHeight: number;
+  /** How wide the doorway is, metres. */
+  readonly doorway: number;
   /** The walls as boxes on the planet: back, two sides, and the front either side of the door. */
   readonly walls: readonly Box[];
   /** Where the pet is drawn while inside, which way it faces (along the ground), and how high. */
@@ -78,7 +84,8 @@ export function layOutBuilding(box: Box): BuildingLayout {
   const halfW = width / 2;
   const halfD = depth / 2;
   const t = WALL / 2;
-  const frontPiece = (halfW - DOORWAY / 2) / 2;
+  const doorWidth = doorwayOf(box.kind);
+  const frontPiece = (halfW - doorWidth / 2) / 2;
   const walls = [
     wall(0, -halfD + t, halfW, t), // back
     wall(-halfW + t, 0, t, halfD), // one side
@@ -97,6 +104,7 @@ export function layOutBuilding(box: Box): BuildingLayout {
     width,
     depth,
     wallHeight,
+    doorway: doorWidth,
     walls,
     // Facing out towards the door.
     inside: {

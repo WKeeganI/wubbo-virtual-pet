@@ -8,7 +8,7 @@ import {
   type Obstacle,
 } from "@wubbo/brain";
 import { describe, expect, it } from "vitest";
-import { buildingsOf, DOORWAY, fromBuildingFrame, WALL } from "./buildings.ts";
+import { buildingsOf, doorwayOf, fromBuildingFrame, WALL } from "./buildings.ts";
 
 const world = createStarterWorld();
 const all = buildingsOf(world);
@@ -39,7 +39,7 @@ describe("buildings you can walk into", () => {
     if (!left || !right || !house) throw new Error("missing walls");
     // Between the two front pieces, the gap is the width of the doorway.
     const gap = distance(left.at, right.at) - left.halfWidth - right.halfWidth;
-    expect(gap).toBeCloseTo(DOORWAY, 1);
+    expect(gap).toBeCloseTo(doorwayOf("house"), 1);
   });
 
   it("the doorway is open and the walls are solid", () => {
@@ -66,5 +66,13 @@ describe("buildings you can walk into", () => {
     expect(inside.lift).toBeGreaterThan(0);
     // Facing out of the door: the way the house faces.
     expect(dot(inside.facing, directionAt(inside.position, box.facing))).toBeCloseTo(1, 2);
+  });
+
+  it("the shed's front is mostly open: a wider doorway than the house's", () => {
+    expect(shed?.doorway).toBeGreaterThan(house?.doorway ?? Infinity);
+    const [, , , left, right] = shed?.walls ?? [];
+    if (!left || !right) throw new Error("missing walls");
+    const gap = distance(left.at, right.at) - left.halfWidth - right.halfWidth;
+    expect(gap).toBeCloseTo(doorwayOf("shed"), 1);
   });
 });
