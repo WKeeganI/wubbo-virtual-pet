@@ -6,10 +6,11 @@ describe("obstacles for walking around", () => {
   const world = createStarterWorld();
 
   it("includes the world's trees, bushes and rocks", () => {
-    const obstacles = obstaclesFor(world, null);
-    for (const o of world.obstacles.filter((o) => o.shape === "circle")) {
-      expect(obstacles).toContainEqual(o);
-    }
+    // The very same objects are passed through, so check by identity: a deep comparison of
+    // each against all the others would be millions of comparisons with thousands of trees.
+    const obstacles = new Set(obstaclesFor(world, null));
+    const missing = world.obstacles.filter((o) => o.shape === "circle" && !obstacles.has(o));
+    expect(missing).toEqual([]);
   });
 
   it("buildings are walls with a doorway, not solid boxes, so you can walk in", () => {
