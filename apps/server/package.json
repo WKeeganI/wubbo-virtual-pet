@@ -6,7 +6,7 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "dev": "node --watch src/main.ts",
+    "dev": "PORT=3000 node --watch src/main.ts",
     "start": "node src/main.ts",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
