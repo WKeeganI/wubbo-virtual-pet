@@ -13,6 +13,7 @@ import {
   type Moment,
   type Needs,
   type Meadow,
+  type Water,
   type Obstacle,
   type PetState,
   type Personality,
@@ -78,13 +79,14 @@ const actionShape = {
   durationSeconds: z.number(),
   effects: needChangesSchema,
   tags: z.array(z.enum(ACTION_TAGS)),
+  costsEffort: z.boolean().optional(),
 };
 
 export const actionDefSchema: z.ZodType<ActionDef> = z.strictObject(actionShape);
 
 const freeActionDefSchema: z.ZodType<FreeActionDef> = z.strictObject({
   ...actionShape,
-  where: z.enum(["here", "anywhere", "long grass"]),
+  where: z.enum(["here", "anywhere", "long grass", "lakeside"]),
 });
 
 const worldObjectSchema: z.ZodType<WorldObject> = z.strictObject({
@@ -118,6 +120,11 @@ const meadowSchema: z.ZodType<Meadow> = z.strictObject({
   radius: z.number().positive(),
 });
 
+const waterSchema: z.ZodType<Water> = z.strictObject({
+  at: pointSchema,
+  radius: z.number().positive(),
+});
+
 export const worldSchema: z.ZodType<World> = z.strictObject({
   version: z.number(),
   radius: z.number().positive(),
@@ -125,6 +132,8 @@ export const worldSchema: z.ZodType<World> = z.strictObject({
   freeActions: z.array(freeActionDefSchema),
   obstacles: z.array(obstacleSchema),
   meadows: z.array(meadowSchema),
+  // Worlds saved before there was water have none (they're moved into the new world anyway).
+  waters: z.array(waterSchema).default([]),
 });
 
 const commitmentSchema: z.ZodType<Commitment> = z.strictObject({

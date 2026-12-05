@@ -101,6 +101,35 @@ function tree(): THREE.Group {
   return withShadows(group);
 }
 
+/**
+ * A little rowing boat: a red hull with a pointed bow, a plank seat and two oars. Its front is
+ * +z. The scene moors it in the water by the shore, and rows it round the lake.
+ */
+function boat(): THREE.Group {
+  const group = new THREE.Group();
+  const hullGeometry = new THREE.BoxGeometry(0.9, 0.32, 2);
+  // Pinch the front corners together into a bow.
+  const corners = hullGeometry.getAttribute("position");
+  for (let i = 0; i < corners.count; i++) {
+    if (corners.getZ(i) > 0) corners.setX(i, corners.getX(i) * 0.15);
+  }
+  hullGeometry.computeVertexNormals();
+  const hull = new THREE.Mesh(hullGeometry, material("#c0504d", 0.7));
+  hull.position.y = 0.1;
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.05, 0.3), material("#8b6a4e"));
+  seat.position.set(0, 0.28, -0.2);
+  group.add(hull, seat);
+  for (const side of [-1, 1]) {
+    const oar = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.5, 6), material("#a87a4d"));
+    oar.name = "oar";
+    // Shipped: lying along the sides. The scene swings them out to row (garden-scene.ts).
+    oar.rotation.set(Math.PI / 2, 0, 0);
+    oar.position.set(side * 0.3, 0.3, -0.1);
+    group.add(oar);
+  }
+  return group;
+}
+
 function unknownObject(): THREE.Group {
   const group = new THREE.Group();
   const box = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.8, 0.8), material("#cccccc"));
@@ -109,18 +138,28 @@ function unknownObject(): THREE.Group {
   return group;
 }
 
+/** Art for each object, by its id. */
 const BUILDERS: Readonly<Record<string, () => THREE.Group>> = {
   bowl,
   ball,
   pond,
   tree,
+  boat,
   house: doormat,
-  shed: doormat,
 };
+/** Art for objects there are many of, by name: every cottage has a mat at its door. */
+const BY_NAME: Readonly<Record<string, () => THREE.Group>> = {
+  cottage: doormat,
+};
+
+/** Whether an object has art of its own, rather than the grey placeholder box. */
+export function hasArt(object: Pick<WorldObject, "id" | "name">): boolean {
+  return object.id in BUILDERS || object.name in BY_NAME;
+}
 
 /** Builds the mesh for a world object, or a grey box for objects without art yet. */
 export function createObjectMesh(object: WorldObject): THREE.Group {
-  const build = BUILDERS[object.id] ?? unknownObject;
+  const build = BUILDERS[object.id] ?? BY_NAME[object.name] ?? unknownObject;
   const group = withShadows(build());
   group.name = object.id;
   return group;

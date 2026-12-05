@@ -2,6 +2,7 @@ import { NEED_FEELINGS } from "./describe.ts";
 import type { BrainEvent } from "./events.ts";
 import type { Decision } from "./scoring.ts";
 import type { Tuning } from "./tuning.ts";
+import { activityOf } from "./world.ts";
 
 /** What kind of thing a moment was about. */
 export type MomentKind = "activity" | "visitor" | "needLow" | "needEmpty";
@@ -18,8 +19,12 @@ export interface Moment {
   readonly feeling: number;
 }
 
-/** How much the pet likes an action: -1 (can't stand it) to 1 (its favourite thing). */
+/**
+ * How much the pet likes an activity, wherever it does it: -1 (can't stand it) to 1 (its
+ * favourite thing).
+ */
 export interface Like {
+  /** The activity (`activityOf` an action key): `"play"`, `"explore"`. */
   readonly key: string;
   readonly label: string;
   readonly like: number;
@@ -43,9 +48,10 @@ export function isSleepKey(key: string, tuning: Tuning): boolean {
   return tuning.sleepActionIds.some((id) => key === id || key.endsWith(`.${id}`));
 }
 
-/** How much the pet likes this action, 0 if it has no opinion yet. */
+/** How much the pet likes this action (by its activity), 0 if it has no opinion yet. */
 export function likeOf(memory: Memory, key: string): number {
-  return memory.likes.find((like) => like.key === key)?.like ?? 0;
+  const activity = activityOf(key);
+  return memory.likes.find((like) => like.key === activity)?.like ?? 0;
 }
 
 /** Its favourite thing, if it likes anything enough to call it that. */
@@ -182,14 +188,20 @@ export function consolidate(memory: Memory, tuning: Tuning): Consolidation {
   }
   kept.sort((a, b) => a.atMs - b.atMs);
 
-  // How each activity felt today, on average. Map ≈ Dictionary<TKey, TValue>.
+  // How each activity felt today, on average, wherever it was done (the latest wording names
+  // it). Map ≈ Dictionary<TKey, TValue>.
   const today = new Map<string, { label: string; total: number; count: number }>();
   for (const moment of memory.shortTerm) {
     if (moment.kind !== "activity" || moment.key === null) continue;
     // A night's sleep is a need, not a pastime: it never becomes a favourite.
     if (isSleepKey(moment.key, tuning)) continue;
-    const sum = today.get(moment.key) ?? { label: moment.label, total: 0, count: 0 };
-    today.set(moment.key, { ...sum, total: sum.total + moment.feeling, count: sum.count + 1 });
+    const activity = activityOf(moment.key);
+    const sum = today.get(activity) ?? { label: moment.label, total: 0, count: 0 };
+    today.set(activity, {
+      label: moment.label,
+      total: sum.total + moment.feeling,
+      count: sum.count + 1,
+    });
   }
   const likes = new Map(memory.likes.map((like) => [like.key, like]));
   for (const like of likes.values()) {

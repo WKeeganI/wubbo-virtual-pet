@@ -14,17 +14,16 @@ import { createBiomeMap, type Biome } from "./biomes.ts";
 import { distanceToObstacle } from "./paths.ts";
 import { cellAt, createSphereGrid, neighboursOf } from "./sphere-grid.ts";
 import { createRng, randomBetween, type Rng } from "./rng.ts";
-import type { Meadow, Obstacle, World, WorldObject } from "./world.ts";
+import type { ActionDef, Meadow, Obstacle, World, WorldObject } from "./world.ts";
 
 const MINUTE = 60;
 const HOUR = 60 * MINUTE;
 
 /**
  * Bump this whenever the layout changes: saved pets in an older layout move to the new one.
- * (7 and 8 were a city planet, tried and reverted; 9 skips past them so no save is mistaken
- * for this layout.)
+ * (7 and 8 were a city planet, tried and reverted.)
  */
-export const STARTER_WORLD_VERSION = 9;
+export const STARTER_WORLD_VERSION = 10;
 
 /** The planet's radius: about 628 m round, room for its biomes. */
 export const PLANET_RADIUS = 100;
@@ -58,6 +57,17 @@ const SPREAD = 1.3;
 const fromHome = (east: number, south: number): Point =>
   offset(HOME, east * SPREAD, -south * SPREAD);
 
+/** Having a look around inside a building: something to do for fun, curious pets most. */
+function exploreAction(label: string): ActionDef {
+  return {
+    id: "explore",
+    label,
+    durationSeconds: 20 * MINUTE,
+    effects: { fun: 14, energy: -1 },
+    tags: ["explore"],
+  };
+}
+
 /**
  * Where everything the pet uses sits. Each building's object is just outside its door: the
  * pet walks to the door and goes in. The buildings themselves are obstacles, behind it.
@@ -67,26 +77,9 @@ const OBJECTS: readonly WorldObject[] = [
     id: "house",
     name: "house",
     position: fromHome(-15, -12),
-    actions: [
-      {
-        id: "nap",
-        label: "napping in the house",
-        durationSeconds: 45 * MINUTE,
-        // A daytime pick-me-up. A proper sleep is still what a tired pet wants at night
-        // (see bedtimePull in tuning.ts).
-        effects: { energy: 12 },
-        tags: ["rest"],
-      },
-      {
-        id: "sleep",
-        label: "sleeping in the house",
-        // A night's sleep: 8 hours, about +80 energy net of what drains while asleep.
-        // Pulled towards night and pushed away by day (bedtimePull in tuning.ts).
-        durationSeconds: 8 * HOUR,
-        effects: { energy: 120 },
-        tags: ["rest"],
-      },
-    ],
+    // Like any building, somewhere to have a look round. Wubbo sleeps wherever he is now:
+    // camping and naps are free actions (createStarterWorld).
+    actions: [exploreAction("having a look around the house")],
   },
   {
     id: "bowl",
@@ -145,16 +138,22 @@ const OBJECTS: readonly WorldObject[] = [
     ],
   },
   {
-    id: "shed",
-    name: "shed",
-    position: fromHome(15.4, 5),
+    id: "boat",
+    name: "rowing boat",
+    // Moored at the lake's shore, on the side facing town. The pet walks down to it and rows
+    // out; the 3D scene draws the boat out on the water while it does.
+    position: travel(
+      STARTER_BIOMES.lake.at,
+      bearing(STARTER_BIOMES.lake.at, HOME),
+      STARTER_BIOMES.lake.radius + 1.2,
+    ),
     actions: [
       {
-        id: "potter",
-        label: "pottering about in the shed",
-        durationSeconds: 20 * MINUTE,
-        effects: { fun: 14, energy: -1 },
-        tags: ["explore"],
+        id: "row",
+        label: "rowing about on the lake",
+        durationSeconds: 25 * MINUTE,
+        effects: { fun: 18, energy: -3 },
+        tags: ["play", "explore"],
       },
     ],
   },
@@ -186,10 +185,9 @@ function building(
   };
 }
 
-/** The buildings: the house's door faces south, the shed's west. */
+/** Wubbo's house, its door facing south. (The town's cottages are laid out with the rest.) */
 const BUILDINGS: readonly Obstacle[] = [
   building("house", Math.PI, 4, { halfWidth: 3, halfDepth: 2.6, height: 3.2 }),
-  building("shed", (3 * Math.PI) / 2, 3.6, { halfWidth: 2, halfDepth: 2.2, height: 2.6 }),
 ];
 
 /** Open space kept around things: nothing grows here, so the garden reads clearly. */
@@ -297,7 +295,7 @@ const SHARE = { forest: 0.6 } as const;
  * Clearings round everything the pet uses and trails between them stay open, so it can
  * always get about; the pet finds its way round the rest (paths.ts).
  */
-function layOutPlanet(): Obstacle[] {
+function layOutPlanet(): { obstacles: Obstacle[]; doors: WorldObject[] } {
   const rng = createRng(LAYOUT_SEED);
   const placed = createPlacement();
   for (const b of BUILDINGS) placed.add(b);
@@ -306,8 +304,11 @@ function layOutPlanet(): Obstacle[] {
   placed.add({ shape: "circle", kind: "lake", at: lake.at, radius: lake.radius, height: 1.5 });
 
   const cottages: Obstacle[] = [];
+  /** The cottages' doors: something to do inside each (see the cottage loop below). */
+  const doors: WorldObject[] = [];
   const nearCottage = (p: Point, margin: number) =>
-    cottages.some((c) => distanceToObstacle(c, p) < margin);
+    cottages.some((c) => distanceToObstacle(c, p) < margin) ||
+    doors.some((d) => distance(d.position, p) < margin + 2);
   const open = (p: Point, margin: number) =>
     !inClearing(p, margin) &&
     !onTrail(p, margin) &&
@@ -364,21 +365,34 @@ function layOutPlanet(): Obstacle[] {
   };
 
   // The town: cottages round home, a little way out, each facing home across the green.
+  // Each has a door object just outside its front with something to do inside. The
+  // cottage's kind is its door's id, which is how the 3D scene knows it's a building you
+  // can walk into, and which door is whose.
   for (let attempt = 0; attempt < 200 && cottages.length < 10; attempt++) {
     const at = travel(HOME, rng.next() * Math.PI * 2, randomBetween(rng, 17, 31));
     if (STARTER_BIOMES.at(at) !== "town" || !open(at, 4.5)) continue;
     if (cottages.some((c) => distance(c.at, at) < 10)) continue;
+    const id = `cottage-${(cottages.length + 1).toString()}`;
+    const facing = bearing(at, HOME);
+    const halfDepth = randomBetween(rng, 1.9, 2.4);
     const cottage: Obstacle = {
       shape: "box",
-      kind: "cottage",
+      kind: id,
       at,
-      facing: bearing(at, HOME),
+      facing,
       halfWidth: randomBetween(rng, 2.2, 2.8),
-      halfDepth: randomBetween(rng, 1.9, 2.4),
+      halfDepth,
       height: randomBetween(rng, 3.4, 4.2),
     };
     cottages.push(cottage);
     placed.add(cottage);
+    doors.push({
+      id,
+      name: "cottage",
+      // As far out as the house's door spot, so it's clearly clear of the wall.
+      position: travel(at, facing, halfDepth + 1.2),
+      actions: [exploreAction("having a look around a cottage")],
+    });
   }
   scatter(["town"], 12, 4, tree);
   scatter(["town"], 18, 2, (p) =>
@@ -410,7 +424,7 @@ function layOutPlanet(): Obstacle[] {
     const radius = randomBetween(rng, 0.3, 0.75);
     return circle("rock", p, radius, radius * 0.9);
   });
-  return placed.all;
+  return { obstacles: placed.all, doors };
 }
 
 /** The long grass has its own seed, so adding it didn't move a single tree. */
@@ -423,7 +437,7 @@ const MEADOWS = Math.round(7 * AREA * 0.7);
  * things the pet uses (so they stay easy to see) and of each other. A tree or bush in one is
  * fine; a patch that's mostly trees isn't.
  */
-function layOutMeadows(obstacles: readonly Obstacle[]): Meadow[] {
+function layOutMeadows(obstacles: readonly Obstacle[], doors: readonly WorldObject[]): Meadow[] {
   const rng = createRng(MEADOW_SEED);
   const placed = createPlacement();
   for (const o of obstacles) placed.add(o);
@@ -439,6 +453,7 @@ function layOutMeadows(obstacles: readonly Obstacle[]): Meadow[] {
       !grassy ||
       crowded ||
       inClearing(p, radius * 0.8) ||
+      doors.some((d) => distance(d.position, p) < radius + 2) ||
       nearBuilding(p, radius + 1) ||
       meadows.some((m) => distance(p, m.at) < m.radius + radius + 2) // few enough to check all
     ) {
@@ -450,23 +465,26 @@ function layOutMeadows(obstacles: readonly Obstacle[]): Meadow[] {
 }
 
 /** Computed once: the layout never changes. */
-let obstacles: readonly Obstacle[] | null = null;
+let layout: { obstacles: readonly Obstacle[]; doors: readonly WorldObject[] } | null = null;
 let meadows: readonly Meadow[] | null = null;
 
 /**
- * A small planet with the basics in a town at home: a house to sleep in, food, a ball, a pond,
- * a tree full of birds and a shed to potter about in. Round it: a lake with a beach, forest
- * with long grass to hide in, a desert on the far side and snow at the poles.
+ * A small planet with the basics in a town at home: food, a ball, a pond, a tree full of birds,
+ * and a house and cottages to look round. Wubbo naps and camps for the night wherever it is.
+ * Round the town: a lake to fish in with a beach, forest with long grass to hide in, a desert
+ * on the far side and snow at the poles.
  */
 export function createStarterWorld(): World {
-  obstacles ??= layOutPlanet();
-  meadows ??= layOutMeadows(obstacles);
+  layout ??= layOutPlanet();
+  meadows ??= layOutMeadows(layout.obstacles, layout.doors);
+  const { lake } = STARTER_BIOMES;
   return {
     version: STARTER_WORLD_VERSION,
     radius: PLANET_RADIUS,
-    objects: OBJECTS,
-    obstacles,
+    objects: [...OBJECTS, ...layout.doors],
+    obstacles: layout.obstacles,
     meadows,
+    waters: [{ at: lake.at, radius: lake.radius }],
     freeActions: [
       {
         id: "wander",
@@ -474,7 +492,8 @@ export function createStarterWorld(): World {
         where: "anywhere",
         durationSeconds: 10 * MINUTE,
         // A pastime: it restores nothing, so the pet only wanders when it feels like it
-        // (curiosity) or is bored of sitting. Fun comes from the ball, the birds and the pond.
+        // (curiosity) or is bored of sitting. Fun comes from the ball, the birds, the pond,
+        // the buildings and fishing.
         effects: {},
         tags: ["explore"],
       },
@@ -497,6 +516,40 @@ export function createStarterWorld(): World {
         // still runs down so the ball gets played too. Grass seeds get in its fur.
         effects: { hygiene: -3 },
         tags: ["play", "explore"],
+      },
+      {
+        id: "sleep",
+        label: "camping out for the night",
+        where: "here",
+        // A night's sleep, wherever the pet happens to be: it rolls out a sleeping bag and
+        // lights a little fire. 8 hours, about +80 energy net of what drains while asleep.
+        // Pulled towards night and pushed away by day (bedtimePull in tuning.ts).
+        durationSeconds: 8 * HOUR,
+        effects: { energy: 120 },
+        tags: ["rest"],
+      },
+      {
+        id: "nap",
+        label: "curled up for a nap",
+        where: "here",
+        // A daytime pick-me-up, on the spot. A proper sleep is still what a tired pet wants
+        // at night (see bedtimePull in tuning.ts).
+        durationSeconds: 45 * MINUTE,
+        effects: { energy: 12 },
+        tags: ["rest"],
+        // Settling down takes a little doing, as the walk to the house used to: without it a
+        // content pet naps whenever it's bored of sitting.
+        costsEffort: true,
+      },
+      {
+        id: "fish",
+        label: "fishing at the lake",
+        where: "lakeside",
+        // A calm afternoon at the water's edge: fun, and a nibble of what it catches.
+        durationSeconds: 30 * MINUTE,
+        effects: { fun: 14, hunger: 4, energy: -2 },
+        tags: ["play", "food"],
+        costsEffort: true,
       },
     ],
   };

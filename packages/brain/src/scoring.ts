@@ -8,7 +8,7 @@ import { randomBetween, type Rng } from "./rng.ts";
 import type { Tuning } from "./tuning.ts";
 import { isWalkable, lineIsClear, routeTo, travelDistance } from "./paths.ts";
 import { distance, travel, type Point } from "./planet.ts";
-import { actionKey, type ActionDef, type World } from "./world.ts";
+import { actionKey, type ActionDef, type World, type WorldObject } from "./world.ts";
 
 /** How much one need contributes to an action's appeal. */
 export interface NeedContribution {
@@ -82,11 +82,11 @@ const WANDER_FAR = 14;
 /**
  * Every action the pet could start now, and where. Objects it can't get to are left out.
  * "Anywhere" actions get a random spot it can see and walk straight to; "long grass" ones a
- * spot deep in a patch of long grass.
+ * spot deep in a patch of long grass; "lakeside" ones a spot at the water's edge.
  */
 export function listOptions(state: PetState, world: World, rng: Rng): Commitment[] {
   const options: Commitment[] = [];
-  for (const object of world.objects) {
+  for (const object of nearestOfEachKind(state.position, world.objects)) {
     if (!Number.isFinite(travelDistance(world, state.position, object.position))) continue;
     for (const action of object.actions) {
       options.push({ action, objectId: object.id, target: object.position, path: [] });
@@ -100,10 +100,42 @@ export function listOptions(state: PetState, world: World, rng: Rng): Commitment
       continue;
     }
     const spot =
-      where === "anywhere" ? wanderSpot(state, world, rng) : hidingSpot(state, world, rng);
+      where === "anywhere"
+        ? wanderSpot(state, world, rng)
+        : nearbySpot(
+            state,
+            world,
+            rng,
+            where === "long grass" ? hidingSpots(world) : shoreSpots(world),
+          );
     if (spot) options.push({ action, objectId: null, target: spot, path: [] });
   }
   return options;
+}
+
+/** Of several objects that are the same kind of thing (ten cottages, say), how many to weigh. */
+const SAME_KIND_CHOICES = 2;
+
+/**
+ * The objects worth weighing from `here`: all of them, except that of several of the same kind
+ * (by name) only the nearest few, as the crow flies. Ten cottages offer one thing to do, and
+ * the pet likes and tires of it the same in each, so the nearest wins on the walk anyway;
+ * weighing every one would mean a search for the way to each at every decision.
+ */
+function nearestOfEachKind(here: Point, objects: readonly WorldObject[]): WorldObject[] {
+  const byName = new Map<string, WorldObject[]>();
+  for (const object of objects)
+    byName.set(object.name, [...(byName.get(object.name) ?? []), object]);
+  const kept = new Set<WorldObject>();
+  for (const group of byName.values()) {
+    group
+      .map((object) => ({ object, metres: distance(here, object.position) }))
+      .sort((a, b) => a.metres - b.metres)
+      .slice(0, SAME_KIND_CHOICES)
+      .forEach(({ object }) => kept.add(object));
+  }
+  // In the world's own order, so ties and the jitter fall the same way as ever.
+  return objects.filter((object) => kept.has(object));
 }
 
 /** A random spot nearby that the pet can see and walk straight to, or null if none turned up. */
@@ -117,12 +149,18 @@ function wanderSpot(state: PetState, world: World, rng: Rng): Point | null {
 }
 
 /**
- * A spot in one of the nearer patches of long grass that the pet can get to (around things
- * if need be), or null if there's none. Only the nearest few are considered (on a big planet
- * the far ones aren't worth the trip), and only the one picked is checked for a way there.
+ * One of the nearer of some fixed `spots` (in long grass, at a lake's edge) that the pet can
+ * get to, around things if need be, or null if there's none. Only the nearest few are
+ * considered (on a big planet the far ones aren't worth the trip), and only the one picked
+ * is checked for a way there.
  */
-function hidingSpot(state: PetState, world: World, rng: Rng): Point | null {
-  const nearest = hidingSpots(world)
+function nearbySpot(
+  state: PetState,
+  world: World,
+  rng: Rng,
+  spots: readonly Point[],
+): Point | null {
+  const nearest = spots
     .map((spot) => ({ spot, metres: distance(state.position, spot) }))
     .sort((a, b) => a.metres - b.metres)
     .slice(0, NEAREST_SPOTS);
@@ -134,7 +172,7 @@ function hidingSpot(state: PetState, world: World, rng: Rng): Point | null {
   return null;
 }
 
-/** How many of the nearest hiding spots the pet chooses between. */
+/** How many of the nearest spots (to hide, to fish) the pet chooses between. */
 const NEAREST_SPOTS = 6;
 /** Hiding spots per patch of long grass. */
 const SPOTS_PER_MEADOW = 3;
@@ -158,6 +196,32 @@ export function hidingSpots(world: World): Point[] {
     }
   });
   hidingSpotsCache.set(world.meadows, spots);
+  return spots;
+}
+
+/** How far from the water's edge the pet stands to fish, metres: just clear of the water. */
+const SHORE_GAP = 0.9;
+/** About how far apart the fishing spots are round a shore, metres. */
+const SHORE_SPACING = 5;
+const shoreSpotsCache = new WeakMap<World["waters"], Point[]>();
+
+/**
+ * Fixed spots all round the edge of each lake, where the pet can stand and fish. Fixed for
+ * the same reason as the hiding spots: each one's distance map is worked out once.
+ */
+export function shoreSpots(world: World): Point[] {
+  const cached = shoreSpotsCache.get(world.waters);
+  if (cached) return cached;
+  const spots: Point[] = [];
+  for (const water of world.waters) {
+    const reach = water.radius + SHORE_GAP;
+    const count = Math.max(4, Math.round((2 * Math.PI * reach) / SHORE_SPACING));
+    for (let i = 0; i < count; i++) {
+      const spot = travel(water.at, (i / count) * Math.PI * 2, reach);
+      if (isWalkable(world, spot)) spots.push(spot);
+    }
+  }
+  shoreSpotsCache.set(world.waters, spots);
   return spots;
 }
 
@@ -226,8 +290,9 @@ export function scoreOption(
     opportunity += (drained / NEED_MAX) * urgency(felt[need]);
   }
 
-  // Only going to an object costs effort: wandering about (or off to hide) is its own reward.
-  const effort = commitment.objectId === null ? 0 : tuning.effort;
+  // Going to an object costs effort, and so do actions that say so (settling down for a nap,
+  // a trip to the lake); wandering about or off to hide is its own reward.
+  const effort = commitment.objectId !== null || action.costsEffort ? tuning.effort : 0;
   const benefit = helps.reduce((sum, help) => sum + help.utility, 0);
   const personality = personalityMultiplier(state.personality, action.tags);
   const key = actionKey(commitment.objectId, action.id);

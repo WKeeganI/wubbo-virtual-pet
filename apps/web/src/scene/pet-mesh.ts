@@ -72,6 +72,11 @@ export function createPetMesh(): PetMesh {
 
   const pose: Pose = { hop: 0, squash: 1, lean: 0, eyesOpen: 1 };
 
+  // A fishing rod, held out over the water, with a line down to a float. Shown while fishing.
+  const rod = createFishingRod();
+  rod.group.visible = false;
+  group.add(rod.group);
+
   // Props for reactions: a snack that drops in front of it, and hearts that float up. Hidden
   // until needed; children of the group, so they move and turn with the pet.
   const snack = createSnack();
@@ -135,6 +140,22 @@ export function createPetMesh(): PetMesh {
         const phase = Math.max(0, Math.sin(t * 4));
         return { hop: phase * 0.12, squash: 1, lean: -0.35, eyesOpen: 1 };
       }
+      case "explore": {
+        // Having a look round: little hops now and then, peering up at things.
+        const hop = Math.max(0, Math.sin(t * 1.7) * 3 - 2);
+        return {
+          hop: hop * 0.15,
+          squash: 1 + breathe,
+          lean: -0.2 + Math.sin(t * 0.8) * 0.12,
+          eyesOpen: 1,
+        };
+      }
+      case "fish":
+        // Settled on the bank, watching the float.
+        return { hop: 0, squash: 0.9 + breathe, lean: 0.12, eyesOpen: 0.85 };
+      case "row":
+        // Sitting in the boat, rocking with each stroke.
+        return { hop: 0, squash: 0.88, lean: Math.sin(t * 2.2) * 0.14, eyesOpen: 1 };
       default:
         return { hop: 0, squash: 1 + breathe, lean: 0, eyesOpen: 1 };
     }
@@ -165,6 +186,11 @@ export function createPetMesh(): PetMesh {
       cheekMaterial.opacity = CHEEK_OPACITY + (1 - CHEEK_OPACITY) * (reacting?.blush ?? 0);
       cheekMaterial.color.set(reacting && reacting.blush > 0.5 ? "#ff7f9b" : "#ff9fb2");
 
+      const fishing =
+        state.activity.kind === "performing" && state.activity.commitment.action.id === "fish";
+      rod.group.visible = fishing;
+      if (fishing) rod.bob(t);
+
       const food = reaction?.kind === "feed" ? snackAt(age) : null;
       snack.visible = food !== null;
       if (food) {
@@ -178,6 +204,57 @@ export function createPetMesh(): PetMesh {
         heart.position.set(floating.drift, 1.25 + floating.rise, 0.2);
         heart.material.opacity = floating.opacity;
       });
+    },
+  };
+}
+
+/** Where the rod's tip is and where its float sits on the water, in the pet's own frame. */
+const ROD_TIP = new THREE.Vector3(0.45, 1.5, 1.45);
+const FLOAT_AT = new THREE.Vector3(0.45, 0.14, 2.3);
+
+/**
+ * A fishing rod held out in front, its line hanging to a red and white float that bobs on the
+ * water (the pet sits a metre back from the lake's edge, facing it).
+ */
+function createFishingRod(): { readonly group: THREE.Group; bob(t: number): void } {
+  const group = new THREE.Group();
+  const grip = new THREE.Vector3(0.4, 0.45, 0.35);
+  const along = ROD_TIP.clone().sub(grip);
+  const pole = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.012, 0.025, along.length(), 6),
+    new THREE.MeshStandardMaterial({ color: "#8b6a4e", roughness: 0.8 }),
+  );
+  // A cylinder stands along y: turn it to run from the grip to the tip.
+  pole.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), along.clone().normalize());
+  pole.position.copy(grip).addScaledVector(along, 0.5);
+  const line = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.004, 0.004, 1, 4),
+    new THREE.MeshBasicMaterial({ color: "#e5e7eb" }),
+  );
+  const float = new THREE.Group();
+  const top = new THREE.Mesh(
+    new THREE.SphereGeometry(0.06, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2),
+    new THREE.MeshStandardMaterial({ color: "#e5484d", roughness: 0.5 }),
+  );
+  const bottom = new THREE.Mesh(
+    new THREE.SphereGeometry(0.06, 10, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
+    new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.5 }),
+  );
+  float.add(top, bottom);
+  group.add(pole, line, float);
+  const up = new THREE.Vector3(0, 1, 0);
+  const span = new THREE.Vector3();
+  return {
+    group,
+    bob(t) {
+      // A gentle bob, and now and then a sharper dip: a nibble.
+      const nibble = Math.max(0, Math.sin(t * 0.7) * 6 - 5) * 0.06;
+      float.position.copy(FLOAT_AT).setY(FLOAT_AT.y + Math.sin(t * 2.4) * 0.02 - nibble);
+      // The line runs from the tip to the float, wherever it's bobbed to.
+      span.copy(float.position).sub(ROD_TIP);
+      line.scale.y = span.length();
+      line.quaternion.setFromUnitVectors(up, span.clone().normalize());
+      line.position.copy(ROD_TIP).addScaledVector(span, 0.5);
     },
   };
 }

@@ -36,9 +36,11 @@ describe("the planet's biomes", () => {
     expect(distance(biomes.desert, HOME)).toBeGreaterThan(PLANET_RADIUS * 2.5);
   });
 
-  it("puts home in town, with everything the pet uses", () => {
+  it("puts home in town, with everything the pet uses but the boat, which is on the beach", () => {
     expect(biomes.at(HOME)).toBe("town");
-    for (const object of world.objects) expect(biomes.at(object.position)).toBe("town");
+    for (const object of world.objects) {
+      expect(biomes.at(object.position)).toBe(object.id === "boat" ? "beach" : "town");
+    }
   });
 
   it("has a lake near town with a beach all round it", () => {
@@ -92,7 +94,7 @@ describe("what grows in each biome", () => {
   });
 
   it("puts cottages in town, facing home", () => {
-    const cottages = world.obstacles.filter((o) => o.kind === "cottage");
+    const cottages = world.obstacles.filter((o) => o.kind.startsWith("cottage-"));
     expect(cottages.length).toBeGreaterThanOrEqual(6);
     for (const cottage of cottages) {
       expect(biomes.at(cottage.at)).toBe("town");

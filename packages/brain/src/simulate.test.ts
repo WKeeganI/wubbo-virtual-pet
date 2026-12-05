@@ -11,7 +11,7 @@ import type { Personality } from "./personality.ts";
 import { simulate } from "./simulate.ts";
 import { createStarterWorld } from "./starter-world.ts";
 import { DEFAULT_TUNING } from "./tuning.ts";
-import { actionKey } from "./world.ts";
+import { actionKey, activityOf } from "./world.ts";
 
 const world = createStarterWorld();
 const DAY = 24 * 3600;
@@ -48,14 +48,21 @@ describe("a simulated day", () => {
     const done = new Set(summarizeActivities(runDay(seed).events).map((a) => a.label));
     for (const label of [
       "eating from the bowl",
-      "sleeping in the house",
+      "camping out for the night",
       "splashing in the pond",
       "chatting with the birds in the tree",
     ]) {
       expect(done).toContain(label);
     }
-    // Something for fun: the ball, or pottering about in the shed.
-    expect(done.has("playing with the ball") || done.has("pottering about in the shed")).toBe(true);
+    // Something for fun: the ball, a look round a building, fishing or the boat.
+    const fun = [
+      "playing with the ball",
+      "having a look around a cottage",
+      "having a look around the house",
+      "fishing at the lake",
+      "rowing about on the lake",
+    ];
+    expect(fun.some((label) => done.has(label))).toBe(true);
   });
 
   it("a lazy pet spends more of its day resting and less on the move than an average one", () => {
@@ -101,27 +108,59 @@ describe("hiding in the long grass", () => {
 describe("a simulated week", () => {
   const WEEK = 7 * DAY;
 
-  it.each(SEEDS)(
-    "the pet develops a favourite thing, and it draws the pet more than it would a newborn (seed %i)",
-    (seed) => {
-      const { state } = simulate({
-        pet: createPet({ name: "Testy" }),
-        world,
-        seed,
-        durationSeconds: WEEK,
-        startMs: 7 * 3600 * 1000,
-      });
-      const top = favourite(state.memory, DEFAULT_TUNING);
-      expect(top).not.toBeNull();
+  /**
+   * A mildly playful newborn's week from 07:00 (the example config's pet), and its favourite
+   * thing at the end, if any. Mild, not average: with so much to do, a pet with no leanings at
+   * all spreads its fun thin and may not settle on a favourite in a week. Each seed's week is
+   * simulated once and shared between the tests below (a week takes about a second).
+   */
+  const MILD = { playful: 0.5, lazy: -0.2 };
+  const weeks = new Map<number, { state: PetState; top: ReturnType<typeof favourite> }>();
+  const weekOf = (seed: number) => {
+    const known = weeks.get(seed);
+    if (known) return known;
+    const { state } = simulate({
+      pet: createPet({ name: "Testy", personality: MILD }),
+      world,
+      seed,
+      durationSeconds: WEEK,
+      startMs: 7 * 3600 * 1000,
+    });
+    const week = { state, top: favourite(state.memory, DEFAULT_TUNING) };
+    weeks.set(seed, week);
+    return week;
+  };
 
-      // The same needs, place and moment, with and without the week's memories.
+  // A minute is plenty: five simulated weeks, each about a second.
+  it("a mildly playful pet develops a favourite thing within a week", { timeout: 60_000 }, () => {
+    for (const seed of SEEDS) expect(weekOf(seed).top, `seed ${seed.toString()}`).not.toBeNull();
+  });
+
+  it.each(SEEDS)(
+    "a favourite thing draws the pet more than it would a newborn (seed %i)",
+    (seed) => {
+      const { state, top } = weekOf(seed);
+      // The same ordinary needs, place and moment, with and without the week's memories. (Not
+      // the week's final needs: a need that happens to be full mutes a learned like.)
       const noon = 7 * 24 * 3_600_000 + 12 * 3_600_000;
+      const settled: PetState = {
+        ...state,
+        needs: { hunger: 60, energy: 80, fun: 50, social: 60, hygiene: 60 },
+      };
+      // Likes are kept by activity: the best-liked one is the favourite, or nearly.
+      const liked = top ?? state.memory.likes[0];
+      if (!liked) throw new Error("a week without liking anything");
       const scoreOf = (pet: PetState) =>
-        rankOptions(pet, world, { ...DEFAULT_TUNING, jitter: 0 }, createRng(1), noon).find(
-          (o) => actionKey(o.commitment.objectId, o.commitment.action.id) === top?.key,
-        )?.score ?? -Infinity;
-      const newborn = { ...state, memory: EMPTY_MEMORY };
-      expect(scoreOf(state)).toBeGreaterThan(scoreOf(newborn));
+        Math.max(
+          ...rankOptions(pet, world, { ...DEFAULT_TUNING, jitter: 0 }, createRng(1), noon)
+            .filter(
+              (o) =>
+                activityOf(actionKey(o.commitment.objectId, o.commitment.action.id)) === liked.key,
+            )
+            .map((o) => o.score),
+        );
+      const newborn = { ...settled, memory: EMPTY_MEMORY };
+      expect(scoreOf(settled)).toBeGreaterThan(scoreOf(newborn));
     },
   );
 
@@ -143,7 +182,7 @@ describe("a simulated week", () => {
     }
   });
 
-  it("a pet's personality decides what becomes its favourite", () => {
+  it("a pet's personality decides what becomes its favourite", { timeout: 60_000 }, () => {
     const favouriteOf = (personality: Partial<Personality>) =>
       favourite(
         simulate({
@@ -154,10 +193,12 @@ describe("a simulated week", () => {
         }).state.memory,
         DEFAULT_TUNING,
       )?.key;
-    expect(favouriteOf({ playful: 1 })).toBe("ball.play");
-    expect(favouriteOf({ sociable: 1 })).toBe("tree.chat");
-    // Curiosity is about exploring: wandering, or pottering about in the shed.
-    expect(["wander", "shed.potter"]).toContain(favouriteOf({ curious: 1 }));
-    expect(favouriteOf({ tidy: 1 })).toBe("pond.bathe");
+    // Favourites are activities, wherever they're done.
+    expect(favouriteOf({ playful: 1 })).toBe("fish");
+    expect(favouriteOf({ sociable: 1 })).toBe("chat");
+    // Curiosity is about exploring: looking round buildings, or wandering.
+    expect(["explore", "wander"]).toContain(favouriteOf({ curious: 1 }));
+    expect(favouriteOf({ tidy: 1 })).toBe("bathe");
+    expect(favouriteOf({ foodie: 1 })).toBe("eat");
   });
 });

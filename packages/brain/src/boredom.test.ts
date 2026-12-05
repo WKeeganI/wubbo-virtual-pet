@@ -34,4 +34,11 @@ describe("boredom", () => {
     const recent = rememberChoice([old], { key: "wander", atMs: now, seconds: 600 }, tuning);
     expect(recent.map((r) => r.key)).toEqual(["wander"]);
   });
+
+  it("gets bored of an activity wherever it's done: one cottage after another is just as dull", () => {
+    const recent = [{ key: "cottage-1.explore", atMs: 0, seconds: 3600 }];
+    expect(boredomFor(recent, "cottage-2.explore", 0, tuning)).toBeCloseTo(tuning.boredomPerHour);
+    expect(boredomFor(recent, "house.explore", 0, tuning)).toBeCloseTo(tuning.boredomPerHour);
+    expect(boredomFor(recent, "bowl.eat", 0, tuning)).toBe(0);
+  });
 });

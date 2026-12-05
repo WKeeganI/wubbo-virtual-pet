@@ -17,12 +17,8 @@ type Box = Extract<Obstacle, { shape: "box" }>;
 
 /** How thick the walls are, metres. */
 export const WALL = 0.2;
-/** How wide each kind of building's doorway is, metres: the shed's front is mostly open. */
-const DOORWAYS: Readonly<Record<string, number>> = { house: 1.4, shed: 2.2 };
-/** How wide a building's doorway is, metres. */
-export function doorwayOf(kind: string): number {
-  return DOORWAYS[kind] ?? 1.4;
-}
+/** How wide a building's doorway is, metres: the same for every building. */
+export const DOORWAY = 1.4;
 /** Walls are this share of the building's height; the roof is the rest. */
 export const WALL_SHARE = 0.62;
 
@@ -44,11 +40,8 @@ export interface BuildingLayout {
   readonly inside: { readonly position: Point; readonly facing: Point; readonly lift: number };
 }
 
-/** What's inside each kind of building, against the back wall. */
-const INTERIOR: Readonly<Record<string, { fromBack: number; lift: number }>> = {
-  house: { fromBack: 1.3, lift: 0.25 }, // curled up on the bed
-  shed: { fromBack: 1.2, lift: 0 }, // standing at the workbench
-};
+/** Where the pet stands inside a building: this far in from the doorway, having a look round. */
+const INSIDE_FROM_DOOR = 1.2;
 
 /**
  * A point given in a building's own frame (door towards +z), on the planet. The model's +x is
@@ -84,7 +77,7 @@ export function layOutBuilding(box: Box): BuildingLayout {
   const halfW = width / 2;
   const halfD = depth / 2;
   const t = WALL / 2;
-  const doorWidth = doorwayOf(box.kind);
+  const doorWidth = DOORWAY;
   const frontPiece = (halfW - doorWidth / 2) / 2;
   const walls = [
     wall(0, -halfD + t, halfW, t), // back
@@ -94,8 +87,7 @@ export function layOutBuilding(box: Box): BuildingLayout {
     wall(halfW - frontPiece, halfD - t, frontPiece, t), // front, the other side
   ];
 
-  const interior = INTERIOR[box.kind] ?? { fromBack: 1, lift: 0 };
-  const position = fromBuildingFrame(box, 0, -halfD + interior.fromBack);
+  const position = fromBuildingFrame(box, 0, halfD - INSIDE_FROM_DOOR);
   const doorway = fromBuildingFrame(box, 0, halfD);
   return {
     kind: box.kind,
@@ -110,7 +102,7 @@ export function layOutBuilding(box: Box): BuildingLayout {
     inside: {
       position,
       facing: directionAt(position, bearing(position, doorway)),
-      lift: interior.lift,
+      lift: 0,
     },
   };
 }
@@ -118,7 +110,8 @@ export function layOutBuilding(box: Box): BuildingLayout {
 const layouts = new WeakMap<World["obstacles"], BuildingLayout[]>();
 
 /**
- * Every building in the world (box obstacles whose kind matches an object, like "house").
+ * Every building in the world: box obstacles whose kind matches an object's id, like the
+ * house and each cottage (its door). Any of them can be walked into.
  * Worked out once per world: it's asked for every frame while walking.
  */
 export function buildingsOf(world: World): BuildingLayout[] {

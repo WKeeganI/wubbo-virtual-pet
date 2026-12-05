@@ -32,6 +32,8 @@ import { startSpotNear } from "../player/start-spot.ts";
 import { createTouchControls } from "../player/touch-controls.ts";
 import { obstaclesFor } from "./obstacles.ts";
 import { createPetMesh } from "./pet-mesh.ts";
+import { createCamp } from "./camp.ts";
+import { fishingFacing, mooredBoat, rowingBoat } from "./outings.ts";
 import { alongGround, placePet } from "./placement.ts";
 import { orient, standOn, toVector } from "./planet-frame.ts";
 import { buildingsOf } from "./buildings.ts";
@@ -220,6 +222,21 @@ export async function createGardenScene(
 
   /** Which way each object faces: a building's doormat faces out of its door, the rest south. */
   const objectFacing = (id: string) => buildings.find((b) => b.kind === id)?.facing ?? Math.PI;
+  /** Fishing, the pet looks out across the water rather than the way it came. */
+  function facingTheLake(
+    state: PetState,
+    waters: World["waters"],
+    placement: ReturnType<typeof placePet>,
+  ): ReturnType<typeof placePet> {
+    const { activity } = state;
+    if (activity.kind !== "performing" || activity.commitment.action.id !== "fish") {
+      return placement;
+    }
+    const look = fishingFacing(placement.position, waters);
+    return look === null
+      ? placement
+      : { ...placement, facing: directionAt(placement.position, look) };
+  }
 
   /** A planet point raised `lift` metres, in the planet's own coordinates. */
   function raised(p: Point, lift: number, out: THREE.Vector3): THREE.Vector3 {
@@ -231,6 +248,10 @@ export async function createGardenScene(
 
   const pet = createPetMesh();
   planet.add(pet.group);
+  const camp = createCamp();
+  planet.add(camp.group);
+  /** When the current boat trip started (seconds into the page), so the boat rows on smoothly. */
+  let rowingSince: number | null = null;
   /** Which way the pet is drawn facing (eased towards where it's heading), along the ground. */
   let facing: Point = directionAt(focus, 0);
   let elapsed = 0;
@@ -395,6 +416,39 @@ export async function createGardenScene(
         toVector(object.position, mesh.position);
         standOn(object.position, objectFacing(object.id), mesh.quaternion);
       }
+      // The boat's object is on the shore, where the pet gets in; the boat itself floats just
+      // out from there, or rows round the lake while the pet's out in it.
+      const lake = currentWorld.waters[0];
+      const mooring = currentWorld.objects.find((o) => o.id === "boat")?.position;
+      const boatMesh = objectMeshes.get("boat");
+      const rowing =
+        state.activity.kind === "performing" && state.activity.commitment.objectId === "boat";
+      if (rowing) rowingSince ??= elapsed;
+      else rowingSince = null;
+      const boat =
+        lake && mooring
+          ? rowingSince !== null
+            ? rowingBoat(lake, mooring, elapsed - rowingSince)
+            : mooredBoat(lake, mooring)
+          : null;
+      if (boat && boatMesh) {
+        // Afloat: the lake's surface is a little above the ground.
+        raised(boat.position, 0.12, boatMesh.position);
+        standOn(boat.position, boat.facing, boatMesh.quaternion);
+        boatMesh.children
+          .filter((child) => child.name === "oar")
+          .forEach((oar, i) => {
+            const side = i === 0 ? -1 : 1;
+            if (rowing) {
+              // Out over the water either side, sweeping together with each stroke.
+              oar.rotation.set(Math.sin(elapsed * 2.2) * 0.5, 0, side * 1.15);
+              oar.position.x = side * 0.7;
+            } else {
+              oar.rotation.set(Math.PI / 2, 0, 0);
+              oar.position.x = side * 0.3;
+            }
+          });
+      }
       // A thrown ball flies to where it lands (in an arc, with a couple of bounces) rather
       // than jumping there. Whoever threw it, every visitor sees it fly.
       const ballNow = currentWorld.objects.find((o) => o.id === "ball")?.position;
@@ -421,7 +475,12 @@ export async function createGardenScene(
           ? activity.commitment.objectId
           : null;
       const building = insideKind ? buildings.find((b) => b.kind === insideKind) : undefined;
-      const placement = building ? building.inside : placePet(state, facing);
+      const placement = building
+        ? building.inside
+        : boat && rowing
+          ? // Sat in the boat, out on the water.
+            { position: boat.position, lift: 0.3, facing: directionAt(boat.position, boat.facing) }
+          : facingTheLake(state, currentWorld.waters, placePet(state, facing));
       // Turn the short way round towards where it's heading, eased.
       const up = frameAt(placement.position).up;
       const current = alongGround(placement.position, facing);
@@ -436,6 +495,7 @@ export async function createGardenScene(
       petAt = state.position;
       petFacing = placement.facing;
       pet.animate(state, elapsed, dt);
+      camp.update(state, placement.position, facing, elapsed);
       grass.update(
         placement.position,
         activity.kind === "moving",

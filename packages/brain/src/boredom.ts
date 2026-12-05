@@ -1,4 +1,5 @@
 import type { Tuning } from "./tuning.ts";
+import { activityOf } from "./world.ts";
 
 /** Something the pet chose to do, for working out how bored of it it is. */
 export interface RecentAction {
@@ -14,6 +15,9 @@ export interface RecentAction {
  * fading by half every `boredomHalfLifeSeconds`. An hour of sitting gets dull; a six-minute
  * meal five hours after the last one doesn't. Measuring time rather than counting choices
  * means long activities wear off as fast as short ones.
+ *
+ * It's the activity that gets dull, wherever it's done: an afternoon of looking round
+ * cottages is just as dull in the next cottage along.
  */
 export function boredomFor(
   recent: readonly RecentAction[],
@@ -23,7 +27,7 @@ export function boredomFor(
 ): number {
   let boredom = 0;
   for (const entry of recent) {
-    if (entry.key !== key) continue;
+    if (activityOf(entry.key) !== activityOf(key)) continue;
     const ageSeconds = Math.max(0, (nowMs - entry.atMs) / 1000);
     const hours = entry.seconds / 3600;
     boredom += tuning.boredomPerHour * hours * 0.5 ** (ageSeconds / tuning.boredomHalfLifeSeconds);

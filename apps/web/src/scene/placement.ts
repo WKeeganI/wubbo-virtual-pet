@@ -22,7 +22,8 @@ export const USE_SPOTS: Readonly<Record<string, { standOff: number; lift: number
   bowl: { standOff: 0.95, lift: 0 },
   // The pet goes in through the door (and out of sight): no stand-off.
   house: { standOff: 0, lift: 0 },
-  shed: { standOff: 0, lift: 0 },
+  // Stepping into the boat at the shore (it's then drawn out on the water: garden-scene.ts).
+  boat: { standOff: 0, lift: 0 },
   ball: { standOff: 0.75, lift: 0 },
   pond: { standOff: 0, lift: -0.25 },
   tree: { standOff: 1.3, lift: 0 },

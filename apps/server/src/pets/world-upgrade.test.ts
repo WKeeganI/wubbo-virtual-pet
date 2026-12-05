@@ -2,7 +2,7 @@ import { createStarterWorld, HOME, offset, STARTER_WORLD_VERSION } from "@wubbo/
 import { describe, expect, it } from "vitest";
 import { createNewPet } from "./new-pet.ts";
 import type { StoredPet } from "./pet-store.ts";
-import { fromFlatSave, moveIntoCurrentWorld } from "./world-upgrade.ts";
+import { carryLikesInto, fromFlatSave, moveIntoCurrentWorld } from "./world-upgrade.ts";
 
 const NOW = new Date(2026, 11, 3, 14, 0).getTime();
 
@@ -49,6 +49,37 @@ describe("moving a saved pet into the current world", () => {
   it("a pet already in the current world is left alone", () => {
     const current = storedPet();
     expect(moveIntoCurrentWorld(current)).toEqual({ pet: current, moved: false });
+  });
+});
+
+describe("carrying likes into a new world", () => {
+  const world = createStarterWorld();
+  const memory = {
+    shortTerm: [],
+    longTerm: [],
+    likes: [
+      { key: "ball.play", label: "playing with the ball", like: 0.6 },
+      { key: "shed.potter", label: "pottering about in the shed", like: 0.5 },
+      { key: "house.nap", label: "napping in the house", like: 0.3 },
+      { key: "nap", label: "curled up for a nap", like: 0.1 },
+    ],
+  };
+
+  it("keeps likes by activity, wherever they were done", () => {
+    const { likes } = carryLikesInto(memory, world);
+    expect(likes[0]).toEqual({ key: "play", label: "playing with the ball", like: 0.6 });
+  });
+
+  it("drops likes for things the world no longer has, so no favourite is a shed", () => {
+    const { likes } = carryLikesInto(memory, world);
+    expect(likes.map((l) => l.key)).not.toContain("potter");
+  });
+
+  it("keeps the stronger of two likes that become one", () => {
+    const { likes } = carryLikesInto(memory, world);
+    expect(likes.filter((l) => l.key === "nap")).toEqual([
+      { key: "nap", label: "napping in the house", like: 0.3 },
+    ]);
   });
 });
 

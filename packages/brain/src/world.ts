@@ -18,6 +18,11 @@ export interface ActionDef {
    */
   readonly effects: NeedChanges;
   readonly tags: readonly ActionTag[];
+  /**
+   * Whether getting started takes effort, as going to an object always does: settling down
+   * for a nap, a trip to the lake. Leave it out for pastimes that are their own reward.
+   */
+  readonly costsEffort?: boolean | undefined;
 }
 
 /**
@@ -32,11 +37,22 @@ export interface WorldObject {
 }
 
 /**
- * An action that doesn't need an object: done on the spot (`here`), at a random spot the pet
- * can walk straight to (`anywhere`), or somewhere in a patch of long grass (`long grass`).
+ * An action that doesn't need an object: done on the spot (`here`, like camping for the night),
+ * at a random spot the pet can walk straight to (`anywhere`), somewhere in a patch of long
+ * grass (`long grass`), or at the edge of open water (`lakeside`, for fishing).
  */
 export interface FreeActionDef extends ActionDef {
-  readonly where: "here" | "anywhere" | "long grass";
+  readonly where: "here" | "anywhere" | "long grass" | "lakeside";
+}
+
+/**
+ * Open water, roughly round, like a lake. The pet can't walk into it (it's an obstacle too),
+ * but it can stand at its edge.
+ */
+export interface Water {
+  readonly at: Point;
+  /** Metres, along the ground. */
+  readonly radius: number;
 }
 
 /**
@@ -92,6 +108,8 @@ export interface World {
   readonly obstacles: readonly Obstacle[];
   /** Patches of long grass. */
   readonly meadows: readonly Meadow[];
+  /** Lakes and the like. */
+  readonly waters: readonly Water[];
 }
 
 /**
@@ -100,4 +118,13 @@ export interface World {
  */
 export function actionKey(objectId: string | null, actionId: string): string {
   return objectId === null ? actionId : `${objectId}.${actionId}`;
+}
+
+/**
+ * The activity part of an action key, the same wherever it's done: `"cottage-3.explore"` →
+ * `"explore"`, `"sit"` → `"sit"`. What the pet gets bored of (boredom.ts) and comes to like
+ * (memory.ts) is the activity: looking round one cottage is much like looking round the next.
+ */
+export function activityOf(key: string): string {
+  return key.slice(key.indexOf(".") + 1);
 }

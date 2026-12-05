@@ -15,8 +15,8 @@ import { groundMatrix, standOn, toVector } from "./planet-frame.ts";
 
 /*
  * Everything in the world that isn't an object the pet uses, biome by biome: trees and bushes,
- * the town's cottages, palms, cacti, snowy pines and rocks, and the house and shed, drawn from
- * the world's obstacle list.
+ * palms, cacti, snowy pines and rocks, and the buildings (the house and the cottages), drawn
+ * from the world's obstacle list.
  *
  * Kept light on purpose. Each kind of repeated thing is one InstancedMesh: one draw call for
  * all 160-odd trees, however many there are, with each copy given its own size, turn and
@@ -199,16 +199,16 @@ function bed(): THREE.Group {
   return group;
 }
 
-/** A workbench for the shed: a top on four legs, merged into one mesh. */
-function workbench(): THREE.Mesh {
-  const parts = [new THREE.BoxGeometry(1.6, 0.1, 0.7).translate(0, 0.85, 0)];
+/** A little table for a cottage: a top on four legs, merged into one mesh. */
+function table(): THREE.Mesh {
+  const parts = [new THREE.BoxGeometry(1, 0.08, 0.7).translate(0, 0.72, 0)];
   for (const [x, z] of [
-    [-0.7, -0.28],
-    [0.7, -0.28],
-    [-0.7, 0.28],
-    [0.7, 0.28],
+    [-0.42, -0.28],
+    [0.42, -0.28],
+    [-0.42, 0.28],
+    [0.42, 0.28],
   ] as const) {
-    parts.push(new THREE.BoxGeometry(0.1, 0.85, 0.1).translate(x, 0.425, z));
+    parts.push(new THREE.BoxGeometry(0.08, 0.72, 0.08).translate(x, 0.36, z));
   }
   return new THREE.Mesh(mergeGeometries(parts), wood);
 }
@@ -298,123 +298,54 @@ function houseShell(
   return { parts: [walls, roof, door, ...windows] };
 }
 
-const planks = new THREE.MeshStandardMaterial({ color: "#9c6b43", roughness: 0.9 });
-const plankSeams = new THREE.MeshStandardMaterial({ color: "#6b4528", roughness: 0.95 });
-const tin = new THREE.MeshStandardMaterial({ color: "#7d8a92", roughness: 0.6, metalness: 0.3 });
-
 /**
- * The shed: plank walls (no windows), a roof sloping down from the back to the front, and a
- * wide open front with two barn doors swung back. Tools lean against the wall inside.
+ * Bakes a building's parts into two meshes: everything solid as one mesh coloured per vertex
+ * (from each part's own material), and the windows as another (they glow at night). Two draw
+ * calls a building, however many parts it has.
  */
-function shedShell(layout: BuildingLayout, height: number): Shell {
-  const { width, depth, wallHeight, doorway } = layout;
-  const halfW = width / 2;
-  const halfD = depth / 2;
-  const t = WALL / 2;
-  const frontPiece = (halfW - doorway / 2) / 2;
-  // Lower at the front, higher at the back: a sloping, one-sided roof.
-  const front = wallHeight + 0.25;
-  const back = height - 0.1;
-  const doorHeight = front - 0.15;
-  /** How tall the walls are at `z` (front to back). */
-  const heightAt = (z: number) => front + ((back - front) * (halfD - z)) / depth;
-
-  // The side walls: a slope along the top, so each is a five-sided slab (a shape pushed out
-  // to the wall's thickness, then turned to run front to back).
-  const side = (x: number) => {
-    const shape = new THREE.Shape();
-    shape.moveTo(-halfD, 0);
-    shape.lineTo(halfD, 0);
-    shape.lineTo(halfD, front);
-    shape.lineTo(-halfD, back);
-    shape.closePath();
-    const slab = new THREE.ExtrudeGeometry(shape, { depth: WALL, bevelEnabled: false });
-    // The shape's x becomes front-to-back (z), and its thickness runs across (x).
-    return slab.rotateY(-Math.PI / 2).translate(x, 0, 0);
-  };
-  const door = (sideOf: number) =>
-    new THREE.BoxGeometry(0.06, doorHeight, doorway / 2).translate(
-      sideOf * (doorway / 2 + 0.04),
-      doorHeight / 2,
-      halfD + doorway / 4,
-    );
-  const walls = new THREE.Mesh(
-    mergeGeometries(
-      [
-        new THREE.BoxGeometry(width, back, WALL).translate(0, back / 2, -halfD + t),
-        side(-halfW + WALL),
-        side(halfW),
-        new THREE.BoxGeometry(frontPiece * 2, front, WALL).translate(
-          -halfW + frontPiece,
-          front / 2,
-          halfD - t,
-        ),
-        new THREE.BoxGeometry(frontPiece * 2, front, WALL).translate(
-          halfW - frontPiece,
-          front / 2,
-          halfD - t,
-        ),
-        new THREE.BoxGeometry(doorway, front - doorHeight, WALL).translate(
-          0,
-          (front + doorHeight) / 2,
-          halfD - t,
-        ),
-        // The barn doors, swung right back against the front.
-        door(-1),
-        door(1),
-      ].map(loose),
+function baked(parts: readonly THREE.Object3D[]): THREE.Mesh[] {
+  const holder = new THREE.Group();
+  holder.add(...parts);
+  holder.updateMatrixWorld(true);
+  const solid: THREE.BufferGeometry[] = [];
+  const panes: THREE.BufferGeometry[] = [];
+  holder.traverse((child) => {
+    if (!(child instanceof THREE.Mesh)) return;
+    const material: unknown = child.material;
+    const colour = material instanceof THREE.MeshStandardMaterial ? material.color : null;
+    // Just where and which way each corner faces: merged geometries must match.
+    const source = loose(child.geometry as THREE.BufferGeometry).clone();
+    const geometry = new THREE.BufferGeometry();
+    for (const name of ["position", "normal"]) {
+      const attribute = source.getAttribute(name);
+      geometry.setAttribute(name, attribute);
+    }
+    geometry.applyMatrix4(child.matrixWorld);
+    if (material === windowMaterial) {
+      panes.push(geometry);
+      return;
+    }
+    const count = geometry.getAttribute("position").count;
+    const colours = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      colours.set([colour?.r ?? 1, colour?.g ?? 1, colour?.b ?? 1], i * 3);
+    }
+    geometry.setAttribute("color", new THREE.BufferAttribute(colours, 3));
+    solid.push(geometry);
+  });
+  const meshes = [
+    new THREE.Mesh(
+      mergeGeometries(solid),
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }),
     ),
-    planks,
-  );
-
-  // Dark seams between the planks, outside: thin strips standing up the walls, one mesh.
-  const seams: THREE.BufferGeometry[] = [];
-  for (let x = -halfW + 0.45; x < halfW; x += 0.45) {
-    seams.push(new THREE.BoxGeometry(0.03, back, 0.02).translate(x, back / 2, -halfD - 0.01));
-    if (Math.abs(x) > doorway / 2 + 0.05) {
-      seams.push(new THREE.BoxGeometry(0.03, front, 0.02).translate(x, front / 2, halfD + 0.01));
-    }
-  }
-  for (let z = -halfD + 0.45; z < halfD; z += 0.45) {
-    const tall = heightAt(z);
-    for (const x of [-halfW - 0.01, halfW + 0.01]) {
-      seams.push(new THREE.BoxGeometry(0.02, tall, 0.03).translate(x, tall / 2, z));
-    }
-  }
-  const seamMesh = new THREE.Mesh(mergeGeometries(seams), plankSeams);
-
-  // The roof: one sloping sheet of tin, overhanging a little all round.
-  const slope = Math.atan2(back - front, depth);
-  const roof = new THREE.Mesh(
-    new THREE.BoxGeometry(width + 0.5, 0.08, Math.hypot(depth, back - front) + 0.5),
-    tin,
-  );
-  roof.rotation.x = slope;
-  roof.position.y = (front + back) / 2 + 0.04;
-
-  // Inside: a rake and a spade leaning on a side wall, and a crate in the corner.
-  const handles = [
-    new THREE.CylinderGeometry(0.025, 0.025, 1.5, 6)
-      .rotateZ(0.12)
-      .translate(-halfW + 0.35, 0.75, -0.4),
-    new THREE.CylinderGeometry(0.025, 0.025, 1.2, 6)
-      .rotateZ(-0.1)
-      .translate(-halfW + 0.35, 0.6, 0.3),
-    new THREE.BoxGeometry(0.55, 0.45, 0.55).translate(halfW - 0.5, 0.225, -halfD + 0.55),
   ];
-  const heads = [
-    new THREE.BoxGeometry(0.06, 0.06, 0.45).translate(-halfW + 0.27, 1.48, -0.4), // the rake
-    new THREE.BoxGeometry(0.04, 0.3, 0.22).translate(-halfW + 0.38, 0.15, 0.3), // the spade
-  ];
-  const tools = new THREE.Mesh(mergeGeometries(handles.map(loose)), wood);
-  const metal = new THREE.Mesh(mergeGeometries(heads.map(loose)), tin);
-  return { parts: [walls, seamMesh, roof, tools, metal] };
+  if (panes.length > 0) meshes.push(new THREE.Mesh(mergeGeometries(panes), windowMaterial));
+  return meshes;
 }
 
 /**
- * A little building you can walk into: a shell (the house's or the shed's), a floor, a
- * footing, and what's inside (the bed in the house, a workbench
- * in the shed). Drawn facing south, then stood on the planet facing its door's way.
+ * A building you can walk into: walls with a doorway, a roof, windows, a floor, and inside,
+ * the pet's old bed (the house) or a little table (a cottage). The house also has a warm lamp.
  */
 function building(
   layout: BuildingLayout,
@@ -426,8 +357,8 @@ function building(
   standOn(layout.at, layout.facing, group.quaternion);
   const { width, depth, wallHeight } = layout;
   const halfD = depth / 2;
-  const shell =
-    layout.kind === "shed" ? shedShell(layout, height) : houseShell(layout, height, colours);
+  const house = layout.kind === "house";
+  const shell = houseShell(layout, height, colours);
 
   const floor = new THREE.Mesh(
     new THREE.BoxGeometry(width - WALL, 0.04, depth - WALL).translate(0, 0.02, 0),
@@ -439,27 +370,24 @@ function building(
     new THREE.BoxGeometry(width + 0.1, 0.8, depth + 0.1).translate(0, -0.4, 0),
     new THREE.MeshStandardMaterial({ color: "#8b6a4e", roughness: 0.95 }),
   );
-
   // What's inside, against the back wall.
-  const furniture = layout.kind === "house" ? bed() : workbench();
-  furniture.position.set(0, 0, -halfD + (layout.kind === "house" ? 1.3 : 0.6));
+  const furniture = house ? bed() : table();
+  furniture.position.set(0, 0, -halfD + (house ? 1.3 : 0.8));
 
-  group.add(...shell.parts, floor, furniture, footing);
+  for (const mesh of baked([...shell.parts, floor, furniture, footing])) {
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
 
-  // A warm lamp in the house, so you can see the pet asleep at night. One light, no shadows:
-  // cheap. It's switched on and off with the night (setNight).
+  // A warm lamp in the house. One light, no shadows: cheap. It's switched on and off with the
+  // night (setNight).
   let lamp: THREE.PointLight | null = null;
-  if (layout.kind === "house") {
+  if (house) {
     lamp = new THREE.PointLight("#ffc98a", 0, 7, 2);
     lamp.position.set(0, wallHeight - 0.3, -halfD + 1.6);
     group.add(lamp);
   }
-  group.traverse((child) => {
-    if (child instanceof THREE.Mesh) {
-      child.castShadow = true;
-      child.receiveShadow = true;
-    }
-  });
   return { group, lamp };
 }
 
@@ -570,109 +498,9 @@ function snowPines(circles: readonly Circle[]): NearbyBatch[] {
   ];
 }
 
-/** A gable roof, 1 wide (x), 1 deep (z) and 1 tall, sitting on y = 0 with its ridge along x. */
-function gableRoof(): THREE.BufferGeometry {
-  const w = 0.56; // a little past the walls, for eaves
-  const d = 0.6;
-  const ridge = (x: number) => [x, 1, 0];
-  const eave = (x: number, z: number) => [x, 0, z];
-  const triangles = [
-    // The two slopes.
-    [eave(-w, d), eave(w, d), ridge(w)],
-    [eave(-w, d), ridge(w), ridge(-w)],
-    [eave(w, -d), eave(-w, -d), ridge(-w)],
-    [eave(w, -d), ridge(-w), ridge(w)],
-    // The two gable ends.
-    [eave(w, d), eave(w, -d), ridge(w)],
-    [eave(-w, -d), eave(-w, d), ridge(-w)],
-  ];
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(triangles.flat(2), 3));
-  geometry.computeVertexNormals();
-  return geometry;
-}
-
+/** Each cottage's walls and roof, picked in turn. */
 const WALL_COLOURS = ["#f6e7c8", "#f3d1c4", "#d7e8f4", "#e3f0d0", "#f7f0d9"];
 const ROOF_COLOURS = ["#c0504d", "#a8553a", "#5b7aa8", "#6b8f4e", "#8a5a9e"];
-
-/**
- * The town's cottages: pastel walls, a coloured gable roof, a door facing home and two windows
- * either side of it that glow at night. Each part is one batch for all the cottages.
- */
-function cottages(boxes: readonly Box[]): NearbyBatch[] {
-  const rng = createRng(31);
-  const looks = boxes.map((b) => ({
-    b,
-    wall: b.height * 0.62,
-    walls: WALL_COLOURS[Math.floor(rng.next() * WALL_COLOURS.length)] ?? "#f6e7c8",
-    roof: ROOF_COLOURS[Math.floor(rng.next() * ROOF_COLOURS.length)] ?? "#c0504d",
-  }));
-  type Look = (typeof looks)[number];
-  const unitBox = () => new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
-  const size = ({ b }: Look) => ({ height: b.height, reach: Math.hypot(b.halfWidth, b.halfDepth) });
-  const facing = ({ b }: Look) => b.facing;
-  const material = (color = "#ffffff") =>
-    new THREE.MeshStandardMaterial({ color, roughness: 0.85 });
-
-  const walls = instanced(
-    unitBox(),
-    material(),
-    looks,
-    ({ b }) => b.at,
-    size,
-    (look, dummy) => {
-      dummy.scale.set(look.b.halfWidth * 2, look.wall, look.b.halfDepth * 2);
-      return new THREE.Color(look.walls);
-    },
-    facing,
-  );
-  const roofs = instanced(
-    gableRoof(),
-    material(),
-    looks,
-    ({ b }) => b.at,
-    size,
-    (look, dummy) => {
-      dummy.position.y = look.wall;
-      dummy.scale.set(look.b.halfWidth * 2, look.b.height - look.wall, look.b.halfDepth * 2);
-      return shade(rng, look.roof, 0.5);
-    },
-    facing,
-  );
-  const doors = instanced(
-    unitBox(),
-    material("#6b4a32"),
-    looks,
-    ({ b }) => b.at,
-    size,
-    (look, dummy) => {
-      dummy.position.set(0, 0, look.b.halfDepth + 0.02);
-      dummy.scale.set(0.9, 1.8, 0.06);
-      return null;
-    },
-    facing,
-  );
-  // Two windows each, either side of the door.
-  const panes = looks.flatMap((look) => [-1, 1].map((side) => ({ ...look, side })));
-  const windows = instanced(
-    unitBox(),
-    windowMaterial,
-    panes,
-    ({ b }) => b.at,
-    size,
-    (pane, dummy) => {
-      dummy.position.set(
-        pane.side * pane.b.halfWidth * 0.55,
-        pane.wall * 0.42,
-        pane.b.halfDepth + 0.02,
-      );
-      dummy.scale.set(0.7, 0.6, 0.05);
-      return null;
-    },
-    facing,
-  );
-  return [walls, roofs, doors, windows];
-}
 
 /** Builds the scenery for a world. */
 export function createScenery(world: World): Scenery {
@@ -687,7 +515,6 @@ export function createScenery(world: World): Scenery {
     ...palms(circles.filter((c) => c.kind === "palm")),
     cacti(circles.filter((c) => c.kind === "cactus")),
     ...snowPines(circles.filter((c) => c.kind === "snowpine")),
-    ...cottages(boxes.filter((b) => b.kind === "cottage")),
   ];
   for (const batch of batches) group.add(batch.mesh);
 
@@ -695,13 +522,16 @@ export function createScenery(world: World): Scenery {
   const roofs = new Map<string, { at: Point; top: number }>();
   const lamps: THREE.PointLight[] = [];
   const buildingObjects: Scenery["buildings"][number][] = [];
-  for (const layout of buildingsOf(world)) {
+  for (const [index, layout] of buildingsOf(world).entries()) {
     const box = boxes.find((b) => b.kind === layout.kind);
     if (!box) continue;
     const colours =
-      layout.kind === "shed"
-        ? { walls: "#a9774f", roof: "#5b6b7a" }
-        : { walls: "#f3e3c3", roof: "#c0504d" };
+      layout.kind === "house"
+        ? { walls: "#f3e3c3", roof: "#c0504d" }
+        : {
+            walls: WALL_COLOURS[index % WALL_COLOURS.length] ?? "#f6e7c8",
+            roof: ROOF_COLOURS[(index * 3) % ROOF_COLOURS.length] ?? "#c0504d",
+          };
     const meshes = building(layout, box.height, colours);
     group.add(meshes.group);
     buildingObjects.push({

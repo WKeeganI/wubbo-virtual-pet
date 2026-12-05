@@ -8,21 +8,25 @@ import {
   type Obstacle,
 } from "@wubbo/brain";
 import { describe, expect, it } from "vitest";
-import { buildingsOf, doorwayOf, fromBuildingFrame, WALL } from "./buildings.ts";
+import { buildingsOf, DOORWAY, fromBuildingFrame, WALL } from "./buildings.ts";
 
 const world = createStarterWorld();
 const all = buildingsOf(world);
 const house = all.find((b) => b.kind === "house");
-const shed = all.find((b) => b.kind === "shed");
+const cottage = all.find((b) => b.kind === "cottage-1");
 const boxOf = (kind: string) =>
   world.obstacles.find(
     (o): o is Extract<Obstacle, { shape: "box" }> => o.kind === kind && o.shape === "box",
   );
 
 describe("buildings you can walk into", () => {
-  it("finds the house and the shed, each with its door facing its mat", () => {
-    for (const building of [house, shed]) {
-      if (!building) throw new Error("missing building");
+  it("finds every building: the house and each cottage", () => {
+    const cottages = world.obstacles.filter((o) => o.kind.startsWith("cottage-"));
+    expect(all.map((b) => b.kind).sort()).toEqual(["house", ...cottages.map((c) => c.kind)].sort());
+  });
+
+  it("each building's door faces its mat", () => {
+    for (const building of all) {
       const mat = world.objects.find((o) => o.id === building.kind)?.position;
       if (!mat) throw new Error("missing mat");
       const towardsMat = bearing(building.at, mat);
@@ -39,7 +43,7 @@ describe("buildings you can walk into", () => {
     if (!left || !right || !house) throw new Error("missing walls");
     // Between the two front pieces, the gap is the width of the doorway.
     const gap = distance(left.at, right.at) - left.halfWidth - right.halfWidth;
-    expect(gap).toBeCloseTo(doorwayOf("house"), 1);
+    expect(gap).toBeCloseTo(DOORWAY, 1);
   });
 
   it("the doorway is open and the walls are solid", () => {
@@ -53,26 +57,21 @@ describe("buildings you can walk into", () => {
   });
 
   it("the walls fit inside the building's footprint", () => {
-    const box = boxOf("shed");
-    if (!box || !shed) throw new Error("no shed");
-    for (const wall of shed.walls) expect(distanceToObstacle(box, wall.at)).toBeLessThan(0);
+    for (const building of [house, cottage]) {
+      if (!building) throw new Error("missing building");
+      const box = boxOf(building.kind);
+      if (!box) throw new Error("missing box");
+      for (const wall of building.walls) expect(distanceToObstacle(box, wall.at)).toBeLessThan(0);
+    }
   });
 
-  it("the pet sleeps inside the house on the bed, facing the door", () => {
+  it("the pet has a look round just inside the door, facing out", () => {
     const box = boxOf("house");
     const inside = house?.inside;
     if (!box || !inside) throw new Error("no house");
     expect(distanceToObstacle(box, inside.position)).toBeLessThan(0);
-    expect(inside.lift).toBeGreaterThan(0);
+    expect(inside.lift).toBe(0);
     // Facing out of the door: the way the house faces.
     expect(dot(inside.facing, directionAt(inside.position, box.facing))).toBeCloseTo(1, 2);
-  });
-
-  it("the shed's front is mostly open: a wider doorway than the house's", () => {
-    expect(shed?.doorway).toBeGreaterThan(house?.doorway ?? Infinity);
-    const [, , , left, right] = shed?.walls ?? [];
-    if (!left || !right) throw new Error("missing walls");
-    const gap = distance(left.at, right.at) - left.halfWidth - right.halfWidth;
-    expect(gap).toBeCloseTo(doorwayOf("shed"), 1);
   });
 });

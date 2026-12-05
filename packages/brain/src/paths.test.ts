@@ -7,7 +7,15 @@ import type { Obstacle, World } from "./world.ts";
 
 /** A small bare planet, 10 m in radius (about 63 m round), with whatever a test needs. */
 function worldWith(obstacles: Obstacle[]): World {
-  return { version: 1, radius: 10, objects: [], freeActions: [], obstacles, meadows: [] };
+  return {
+    version: 1,
+    radius: 10,
+    objects: [],
+    freeActions: [],
+    obstacles,
+    meadows: [],
+    waters: [],
+  };
 }
 
 const ORIGIN = pointAt(10, 0, 0);
@@ -112,9 +120,11 @@ describe("the starter planet", () => {
     expect(createStarterWorld().obstacles).toEqual(world.obstacles);
   });
 
-  it("has groves, bushes, rocks, a house and a shed", () => {
+  it("has groves, bushes, rocks, the house and cottages, and no shed", () => {
     const kinds = new Set(world.obstacles.map((o) => o.kind));
-    for (const kind of ["tree", "bush", "rock", "house", "shed"]) expect(kinds).toContain(kind);
+    for (const kind of ["tree", "bush", "rock", "house", "cottage-1"])
+      expect(kinds).toContain(kind);
+    expect(kinds).not.toContain("shed");
   });
 
   it("has patches of long grass, clear of everything the pet uses so it stays easy to see", () => {

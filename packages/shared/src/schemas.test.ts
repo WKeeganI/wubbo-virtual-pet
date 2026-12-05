@@ -62,6 +62,7 @@ describe("brain schemas", () => {
       freeActions: [],
       obstacles: [],
       meadows: [],
+      waters: [],
     };
     expect(worldSchema.safeParse(flat).success).toBe(false);
   });

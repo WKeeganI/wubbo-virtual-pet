@@ -97,8 +97,8 @@ describe("the tick loop", () => {
   });
 
   it("reports a need dropping below 20", () => {
-    const napping = petPerforming("house", "nap", 2700, { hunger: 20.5 });
-    const { events } = tick(napping, { world, dtSeconds: 600, nowMs: 0, rng: createRng(1) });
+    const chatting = petPerforming("tree", "chat", 700, { hunger: 20.5 });
+    const { events } = tick(chatting, { world, dtSeconds: 600, nowMs: 0, rng: createRng(1) });
     expect(events).toContainEqual(expect.objectContaining({ type: "needLow", need: "hunger" }));
   });
 

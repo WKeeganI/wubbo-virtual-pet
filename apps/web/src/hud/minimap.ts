@@ -1,11 +1,4 @@
-import {
-  obstaclesNear,
-  offset,
-  type BiomeMap,
-  type Obstacle,
-  type Point,
-  type World,
-} from "@wubbo/brain";
+import { obstaclesNear, type BiomeMap, type Point, type World } from "@wubbo/brain";
 import { GROUND_COLOURS } from "../scene/biome-ground.ts";
 import { buildingsOf, fromBuildingFrame } from "../scene/buildings.ts";
 import { atEdge, fromMap, onMap, toMap, type MapSpot } from "./minimap-maths.ts";
@@ -39,30 +32,12 @@ const COLOURS = {
   cottage: "#c98a5e",
   lake: "#4fb8e8",
   house: "#c0504d",
-  shed: "#7a5233",
   pond: "#4aa8d8",
   ball: "#e5484d",
   pet: "#7fd6c2",
   you: "#ffffff",
   edge: "rgb(255 255 255 / 0.85)",
 } as const;
-
-/** A box obstacle's four corners on the ground (see distanceToObstacle in the brain). */
-function boxCorners(box: Extract<Obstacle, { shape: "box" }>): Point[] {
-  const sin = Math.sin(box.facing);
-  const cos = Math.cos(box.facing);
-  return [
-    [-1, -1],
-    [1, -1],
-    [1, 1],
-    [-1, 1],
-  ].map(([sx = 0, sz = 0]) => {
-    // Across the front is (cos, -sin) in east and north; towards the front, (sin, cos).
-    const across = sx * box.halfWidth;
-    const along = sz * box.halfDepth;
-    return offset(box.at, across * cos + along * sin, -across * sin + along * cos);
-  });
-}
 
 export interface Minimap {
   /**
@@ -159,14 +134,8 @@ export function createMinimap(hud: HTMLElement, world: World, biomes: BiomeMap):
       if (pond) dot(pond.position, metres(2.3), COLOURS.pond);
       for (const o of obstaclesNear(current.obstacles, me, RANGE)) {
         if (o.kind === "lake") continue;
-        if (o.shape === "box") {
-          if (o.kind === "cottage")
-            polygon(
-              boxCorners(o).map((p) => map(place(p))),
-              COLOURS.cottage,
-            );
-          continue;
-        }
+        // Buildings (boxes) are drawn below, walls and all.
+        if (o.shape === "box") continue;
         const colour = DOT_COLOURS[o.kind] ?? COLOURS.rock;
         dot(o.at, Math.max(1.5, metres(o.radius) * 1.6), colour);
       }
@@ -179,7 +148,7 @@ export function createMinimap(hud: HTMLElement, world: World, biomes: BiomeMap):
         ].map(([sx = 0, sz = 0]) =>
           map(place(fromBuildingFrame(b, (sx * b.width) / 2, (sz * b.depth) / 2))),
         );
-        polygon(corners, b.kind === "shed" ? COLOURS.shed : COLOURS.house);
+        polygon(corners, b.kind === "house" ? COLOURS.house : COLOURS.cottage);
       }
       const ball = current.objects.find((o) => o.id === "ball");
       if (ball) dot(ball.position, 2, COLOURS.ball);
