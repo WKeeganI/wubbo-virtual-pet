@@ -11,6 +11,7 @@ import { createHud, type Hud } from "./hud/hud.ts";
 import { connectToServer, type ConnectionStatus } from "./live/server-pet.ts";
 import type { PetView } from "./pet-view.ts";
 import { isTouchDevice } from "./player/touch-controls.ts";
+import { createMinimap } from "./hud/minimap.ts";
 import { createGardenScene } from "./scene/garden-scene.ts";
 import { createPetSim } from "./sim/pet-sim.ts";
 
@@ -22,10 +23,9 @@ function msSinceMidnight(now: Date): number {
   return ((now.getHours() * 60 + now.getMinutes()) * 60 + now.getSeconds()) * 1000;
 }
 
-/** The HUD's camera buttons, which need the scene (made after the HUD). */
+/** The HUD's buttons that need the scene (made after the HUD). */
 interface ViewHandlers {
-  readonly onToggleView: () => void;
-  readonly onFollow: () => void;
+  readonly onFindPet: () => void;
   /** Plays the pet's reaction to what a visitor just did. */
   readonly react: (kind: Reaction) => void;
 }
@@ -164,20 +164,16 @@ async function main() {
   if (!worldElement || !hudElement) throw new Error("index.html is missing #world or #hud");
 
   const params = new URLSearchParams(window.location.search);
-  // The HUD is built before the scene exists, so its view button calls through this, which
-  // is filled in once the scene is ready.
-  let toggleView: () => void = () => undefined;
-  let follow: () => void = () => undefined;
+  // The HUD is built before the scene exists, so its buttons call through these, which are
+  // filled in once the scene is ready.
+  let findPet: () => void = () => undefined;
   let react: (kind: Reaction) => void = () => undefined;
   const viewHandlers: ViewHandlers = {
     react: (kind) => {
       react(kind);
     },
-    onToggleView: () => {
-      toggleView();
-    },
-    onFollow: () => {
-      follow();
+    onFindPet: () => {
+      findPet();
     },
   };
   const mode = params.has("local")
@@ -186,25 +182,21 @@ async function main() {
   const { view, hud } = mode;
 
   const scene = await createGardenScene(worldElement, view.world);
-  follow = () => {
-    scene.follow();
+  findPet = () => {
+    scene.goToPet();
   };
+  const minimap = createMinimap(hudElement, view.world);
   react = (kind) => {
     scene.react(kind);
   };
-  toggleView = () => {
-    scene.setView(scene.view === "walk" ? "birdseye" : "walk");
-    hud.setView(scene.view);
-    hud.setWalking(scene.view === "walk");
-    if (scene.view === "walk") {
-      hud.notify(
-        isTouchDevice()
-          ? "Slide on the left to walk · drag on the right to look · tap to jump"
-          : "WASD to walk · arrow keys or the mouse to look (click the garden to grab it, Esc lets go) · Shift to run · Space to jump · V for bird's eye",
-        8000,
-      );
-    }
-  };
+  // How to get about, once, on arrival.
+  hud.notify(
+    isTouchDevice()
+      ? "Slide on the left to walk · drag on the right to look · tap to jump"
+      : "WASD to walk · arrow keys or the mouse to look (click to grab the mouse, Esc lets go) · Shift to run · Space to jump · F to find " +
+          view.state.name,
+    9000,
+  );
   hud.setFooter(mode.footer());
   // Which graphics API the garden ended up on (WebGPU, or the WebGL 2 fallback): for
   // whoever's debugging, not for visitors.
@@ -228,7 +220,8 @@ async function main() {
     mode.advance(dt);
     scene.update(view.state, view.world, dt, view.nowMs);
     hud.update(view);
-    hud.setFollowOffer(scene.view === "birdseye" && !scene.following ? view.state.name : null);
+    const you = scene.whereYouAre();
+    minimap.draw(you.at, you.facing, view.state.position, view.world, performance.now());
   });
 }
 

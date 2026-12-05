@@ -46,18 +46,11 @@ export interface Scenery {
   }[];
   /** Draws only the trees, bushes and rocks that can be seen from `eye` (on the planet). */
   refresh(eye: Point): void;
-  /**
-   * Whether trees, bushes and rocks cast shadows. Off when zoomed far out, where shadows are
-   * too small to see and drawing everything a second time for them is all cost.
-   */
-  castShadows(on: boolean): void;
+
   /** Windows glow at night: 0 (day) to 1 (night). */
   setNight(nightness: number): void;
-  /**
-   * The pet is inside this building (by its kind), or none. With `lookIn` the roof lifts
-   * away so you can see in from above; otherwise a marker floats over the roof.
-   */
-  setInside(buildingKind: string | null, lookIn: boolean, elapsedSeconds: number): void;
+  /** The pet is inside this building (by its kind), or none: a marker floats over its roof. */
+  setInside(buildingKind: string | null, elapsedSeconds: number): void;
 }
 
 function shade(rng: Rng, base: string, spread: number): THREE.Color {
@@ -219,8 +212,6 @@ function workbench(): THREE.Mesh {
 
 interface BuildingMeshes {
   readonly group: THREE.Group;
-  /** Lifted away so you can look in from above. */
-  readonly roof: THREE.Object3D;
   /** A warm lamp inside that comes on at night (the house only). */
   readonly lamp: THREE.PointLight | null;
 }
@@ -228,8 +219,6 @@ interface BuildingMeshes {
 /** A building's outside: walls, roof and door, as meshes in its own frame (door towards +z). */
 interface Shell {
   readonly parts: readonly THREE.Object3D[];
-  /** Lifted away so you can look in from above. */
-  readonly roof: THREE.Object3D;
 }
 
 /** Plain boxes and other shapes merged into one mesh need matching attributes: no index. */
@@ -303,7 +292,7 @@ function houseShell(
     pane.position.set(x * (halfW - frontPiece), wallHeight * 0.6, halfD + 0.01);
     return pane;
   });
-  return { parts: [walls, roof, door, ...windows], roof };
+  return { parts: [walls, roof, door, ...windows] };
 }
 
 const planks = new THREE.MeshStandardMaterial({ color: "#9c6b43", roughness: 0.9 });
@@ -416,12 +405,12 @@ function shedShell(layout: BuildingLayout, height: number): Shell {
   ];
   const tools = new THREE.Mesh(mergeGeometries(handles.map(loose)), wood);
   const metal = new THREE.Mesh(mergeGeometries(heads.map(loose)), tin);
-  return { parts: [walls, seamMesh, roof, tools, metal], roof };
+  return { parts: [walls, seamMesh, roof, tools, metal] };
 }
 
 /**
- * A little building you can see into: a shell (the house's or the shed's) with a roof that
- * can be lifted off, a floor, a footing, and what's inside (the bed in the house, a workbench
+ * A little building you can walk into: a shell (the house's or the shed's), a floor, a
+ * footing, and what's inside (the bed in the house, a workbench
  * in the shed). Drawn facing south, then stood on the planet facing its door's way.
  */
 function building(
@@ -468,7 +457,7 @@ function building(
       child.receiveShadow = true;
     }
   });
-  return { group, roof: shell.roof, lamp };
+  return { group, lamp };
 }
 
 /** A floating pin in the pet's colour: "it's in here". */
@@ -498,7 +487,8 @@ export function createScenery(world: World): Scenery {
   ];
   for (const batch of batches) group.add(batch.mesh);
 
-  const roofs = new Map<string, { at: Point; top: number; roof: THREE.Object3D }>();
+  /** Where the marker goes over each building: its spot and the height of its roof. */
+  const roofs = new Map<string, { at: Point; top: number }>();
   const lamps: THREE.PointLight[] = [];
   const buildingObjects: Scenery["buildings"][number][] = [];
   for (const layout of buildingsOf(world)) {
@@ -517,7 +507,7 @@ export function createScenery(world: World): Scenery {
       reach: Math.hypot(box.halfWidth, box.halfDepth),
     });
     if (meshes.lamp) lamps.push(meshes.lamp);
-    roofs.set(layout.kind, { at: box.at, top: box.height + 0.6, roof: meshes.roof });
+    roofs.set(layout.kind, { at: box.at, top: box.height + 0.6 });
   }
 
   const pin = marker();
@@ -532,10 +522,6 @@ export function createScenery(world: World): Scenery {
       for (const batch of batches) batch.refresh(eye);
     },
 
-    castShadows(on) {
-      for (const batch of batches) batch.mesh.castShadow = on;
-    },
-
     setNight(nightness) {
       windowMaterial.emissiveIntensity = nightness * 1.4;
       // Only the brightness changes: adding or removing a light would make the renderer
@@ -543,11 +529,9 @@ export function createScenery(world: World): Scenery {
       for (const lamp of lamps) lamp.intensity = nightness * 6;
     },
 
-    setInside(kind, lookIn, elapsed) {
-      for (const [k, { roof }] of roofs) roof.visible = !(lookIn && k === kind);
+    setInside(kind, elapsed) {
       const inside = kind ? roofs.get(kind) : undefined;
-      // With the roof lifted the pet's in plain view: the marker would only get in the way.
-      pin.visible = inside !== undefined && !lookIn;
+      pin.visible = inside !== undefined;
       if (!inside) return;
       // Bobbing over the roof, upright on the planet, slowly turning.
       const up = toVector(frameAt(inside.at).up, pinUp);

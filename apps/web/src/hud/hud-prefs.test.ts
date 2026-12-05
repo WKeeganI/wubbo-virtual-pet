@@ -21,13 +21,14 @@ function memoryStorage(initial: Record<string, string> = {}): PrefsStorage & {
 }
 
 describe("HUD preferences", () => {
-  it("start with everything open on a big screen, and the log minimised on a small one", () => {
+  it("start with everything open on a big screen, and both cards folded on a small one", () => {
     expect(defaultHudPrefs(false)).toEqual({
       statusMinimised: false,
       logMinimised: false,
       hidden: false,
     });
     expect(defaultHudPrefs(true).logMinimised).toBe(true);
+    expect(defaultHudPrefs(true).statusMinimised).toBe(true);
   });
 
   it("are remembered between visits", () => {
@@ -45,7 +46,7 @@ describe("HUD preferences", () => {
   it("keep the good parts of an odd saved value and default the rest", () => {
     const odd = memoryStorage({ [HUD_PREFS_KEY]: '{"hidden":true,"logMinimised":"yes"}' });
     expect(loadHudPrefs(odd, true)).toEqual({
-      statusMinimised: false,
+      statusMinimised: true,
       logMinimised: true,
       hidden: true,
     });

@@ -144,7 +144,7 @@ export interface PlanetGround {
 }
 
 /** Flowers and pebbles this far from the camera aren't drawn: too small to see. */
-const SMALL_THINGS_DISTANCE = 70;
+const SMALL_THINGS_DISTANCE = 40;
 
 /** The planet itself: a ball of grass, with flowers and pebbles dotted over it. */
 export function createPlanetGround(world: World): PlanetGround {

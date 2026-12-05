@@ -25,7 +25,8 @@ const savedSchema = z.object({
 
 /** On a small screen the log starts minimised; everything else starts open. */
 export function defaultHudPrefs(smallScreen: boolean): HudPrefs {
-  return { statusMinimised: false, logMinimised: smallScreen, hidden: false };
+  // On a phone both cards start folded, so you can see where you're walking.
+  return { statusMinimised: smallScreen, logMinimised: smallScreen, hidden: false };
 }
 
 export function loadHudPrefs(storage: PrefsStorage | null, smallScreen: boolean): HudPrefs {

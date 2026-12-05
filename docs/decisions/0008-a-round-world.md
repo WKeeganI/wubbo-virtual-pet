@@ -1,6 +1,6 @@
 # 8. A round world: Wubbo lives on a mini planet
 
-- **Status:** accepted; the planet's size, route-finding and drawing were changed for a 100 m planet by [ADR 9](0009-route-finding-for-a-big-planet.md)
+- **Status:** accepted; the bird's-eye view and zooming out to the whole planet were removed by [ADR 10](0010-first-person-with-a-corner-map.md); the planet's size, route-finding and drawing were changed for a 100 m planet by [ADR 9](0009-route-finding-for-a-big-planet.md)
 - **Date:** 2026-12-03
 
 ## Context
