@@ -3,11 +3,23 @@ import type { BrainEvent } from "./events.ts";
 import { createPet, type PetState } from "./pet.ts";
 import { createRng } from "./rng.ts";
 import { simulate } from "./simulate.ts";
-import { createStarterWorld } from "./starter-world.ts";
+import { distance } from "./planet.ts";
+import { travelDistance } from "./paths.ts";
+import { createStarterWorld, HOME } from "./starter-world.ts";
 import { tick } from "./tick.ts";
 import type { ActionDef } from "./world.ts";
 
 const world = createStarterWorld();
+/** The nearest of a kind of thing to home (a berry bush, say), by name. */
+function nearestNamed(name: string) {
+  const found = world.objects
+    .filter((o) => o.name === name)
+    .sort((a, b) => distance(a.position, HOME) - distance(b.position, HOME))[0];
+  if (!found) throw new Error(`no ${name} in the starter world`);
+  return found;
+}
+const berries = nearestNamed("berry bush");
+const birds = nearestNamed("bird tree");
 
 function findAction(objectId: string, actionId: string): ActionDef {
   const action = world.objects
@@ -55,25 +67,27 @@ describe("the tick loop", () => {
 
   it("a pet walks to an object before using it, taking as long as the walk takes", () => {
     const pet = createPet({ name: "Testy", needs: { hunger: 10 } });
-    const bowl = world.objects.find((o) => o.id === "bowl")?.position;
-    // The bowl is about 13.5 m away at 1 m/s: on the way after 5 s, there after 20.
-    const early = tick(pet, { world, dtSeconds: 5, nowMs: 0, rng: createRng(1) });
+    // Hungry, it heads for the nearest berry bush, at 1 m/s: on the way half way there, and
+    // eating once it's had the whole walk.
+    const walk = travelDistance(world, pet.position, berries.position);
+    const halfway = Math.floor(walk / 2);
+    const early = tick(pet, { world, dtSeconds: halfway, nowMs: 0, rng: createRng(1) });
     expect(typesOf(early.events)).toEqual(["decided"]);
     expect(early.state.activity.kind).toBe("moving");
     const { state, events } = tick(early.state, {
       world,
-      dtSeconds: 15,
-      nowMs: 5000,
+      dtSeconds: walk,
+      nowMs: halfway * 1000,
       rng: createRng(1),
     });
     expect(typesOf(events)).toContain("started");
-    expect(state.position).toEqual(bowl);
+    expect(state.position).toEqual(berries.position);
     expect(state.activity.kind).toBe("performing");
   });
 
   it("a pet commits to its action until it's finished, even if another need becomes urgent", () => {
-    const playing = petPerforming("ball", "play", 600, { hunger: 1 });
-    const halfway = tick(playing, { world, dtSeconds: 300, nowMs: 0, rng: createRng(1) });
+    const chatting = petPerforming(birds.id, "chat", 600, { hunger: 1 });
+    const halfway = tick(chatting, { world, dtSeconds: 300, nowMs: 0, rng: createRng(1) });
     expect(halfway.state.activity.kind).toBe("performing");
     expect(typesOf(halfway.events)).not.toContain("decided");
 
@@ -84,20 +98,20 @@ describe("the tick loop", () => {
 
   it("an action's effects are spread evenly over its duration", () => {
     // Eating takes 6 minutes and restores 45 hunger; 3 minutes in is halfway, minus decay.
-    const eating = petPerforming("bowl", "eat", 360, { hunger: 20 });
+    const eating = petPerforming(berries.id, "eat", 360, { hunger: 20 });
     const { state } = tick(eating, { world, dtSeconds: 180, nowMs: 0, rng: createRng(1) });
     expect(state.needs.hunger).toBeCloseTo(20 + 22.5 - 7 * (180 / 3600));
   });
 
   it("when an action finishes mid-tick, the pet decides its next move in the same tick", () => {
-    const eating = petPerforming("bowl", "eat", 10, { hunger: 90 });
+    const eating = petPerforming(berries.id, "eat", 10, { hunger: 90 });
     const { events } = tick(eating, { world, dtSeconds: 30, nowMs: 0, rng: createRng(1) });
     expect(typesOf(events).slice(0, 2)).toEqual(["finished", "decided"]);
     expect(events[1]?.atMs).toBe(10_000);
   });
 
   it("reports a need dropping below 20", () => {
-    const chatting = petPerforming("tree", "chat", 700, { hunger: 20.5 });
+    const chatting = petPerforming(birds.id, "chat", 700, { hunger: 20.5 });
     const { events } = tick(chatting, { world, dtSeconds: 600, nowMs: 0, rng: createRng(1) });
     expect(events).toContainEqual(expect.objectContaining({ type: "needLow", need: "hunger" }));
   });

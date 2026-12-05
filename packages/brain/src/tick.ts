@@ -60,6 +60,7 @@ export function tick(state: PetState, input: TickInput): TickResult {
               key: actionKey(commitment.objectId, commitment.action.id),
               atMs,
               seconds: commitment.action.durationSeconds,
+              at: commitment.target,
             },
             tuning,
           ),

@@ -15,19 +15,21 @@ import {
 } from "@wubbo/brain";
 
 /**
- * Where the pet stands to use each object: how far back from its centre (`standOff`) and how
- * high (`lift`: up on the bed, sunk into the pond). The brain walks the pet to an object's
- * centre; this only changes where the blob is drawn.
+ * Where the pet stands to use each kind of object (by name): how far back from its centre
+ * (`standOff`) and how high (`lift`: sunk into a spring). The brain walks the pet to an
+ * object's centre; this only changes where the blob is drawn.
  */
 export const USE_SPOTS: Readonly<Record<string, { standOff: number; lift: number }>> = {
-  bowl: { standOff: 0.95, lift: 0 },
+  "berry bush": { standOff: 0.95, lift: 0 },
+  "cactus fruit": { standOff: 0.85, lift: 0 },
   // The pet goes in through the door (and out of sight): no stand-off.
-  house: { standOff: 0, lift: 0 },
+  cottage: { standOff: 0, lift: 0 },
   // Stepping into the boat at the shore (it's then drawn out on the water: garden-scene.ts).
-  boat: { standOff: 0, lift: 0 },
-  ball: { standOff: 0.75, lift: 0 },
-  pond: { standOff: 0, lift: -0.25 },
-  tree: { standOff: 1.3, lift: 0 },
+  "rowing boat": { standOff: 0, lift: 0 },
+  spring: { standOff: 0, lift: -0.25 },
+  "hot spring": { standOff: 0, lift: -0.3 },
+  oasis: { standOff: 0, lift: -0.25 },
+  "bird tree": { standOff: 1.3, lift: 0 },
 };
 const DEFAULT_SPOT = { standOff: 0.8, lift: 0 };
 
@@ -73,7 +75,7 @@ export function clearOfObjects(
   lastDrawn: Point,
 ): Point {
   for (const object of objects) {
-    const standOff = USE_SPOTS[object.id]?.standOff ?? 0;
+    const standOff = USE_SPOTS[object.name]?.standOff ?? 0;
     if (standOff <= 0 || distance(position, object.position) >= standOff) continue;
     const side =
       distance(lastDrawn, object.position) > 1e-3
@@ -114,7 +116,10 @@ export function placePet(
   }
 
   const { target, objectId } = activity.commitment;
-  const spot = USE_SPOTS[objectId] ?? DEFAULT_SPOT;
+  // By the object's name (several berry bushes stand the same way); the id will do if the
+  // objects weren't given.
+  const name = around?.objects.find((o) => o.id === objectId)?.name ?? objectId;
+  const spot = USE_SPOTS[name] ?? DEFAULT_SPOT;
   // Stop `standOff` metres short of the object, on the side the pet came from; further away,
   // draw the pet where it is.
   const back = Math.max(spot.standOff, distance(position, target));

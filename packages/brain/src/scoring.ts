@@ -82,7 +82,8 @@ const WANDER_FAR = 14;
 /**
  * Every action the pet could start now, and where. Objects it can't get to are left out.
  * "Anywhere" actions get a random spot it can see and walk straight to; "long grass" ones a
- * spot deep in a patch of long grass; "lakeside" ones a spot at the water's edge.
+ * spot deep in a patch of long grass; "lakeside" ones a spot at the water's edge; "afar" ones
+ * a spot a good way off, away from where the pet's been lately.
  */
 export function listOptions(state: PetState, world: World, rng: Rng): Commitment[] {
   const options: Commitment[] = [];
@@ -102,12 +103,14 @@ export function listOptions(state: PetState, world: World, rng: Rng): Commitment
     const spot =
       where === "anywhere"
         ? wanderSpot(state, world, rng)
-        : nearbySpot(
-            state,
-            world,
-            rng,
-            where === "long grass" ? hidingSpots(world) : shoreSpots(world),
-          );
+        : where === "afar"
+          ? journeySpot(state, world, rng)
+          : nearbySpot(
+              state,
+              world,
+              rng,
+              where === "long grass" ? hidingSpots(world) : shoreSpots(world),
+            );
     if (spot) options.push({ action, objectId: null, target: spot, path: [] });
   }
   return options;
@@ -115,27 +118,69 @@ export function listOptions(state: PetState, world: World, rng: Rng): Commitment
 
 /** Of several objects that are the same kind of thing (ten cottages, say), how many to weigh. */
 const SAME_KIND_CHOICES = 2;
+/**
+ * How far away, as the crow flies, a thing can be and still be weighed at all, metres. A pet
+ * out roaming doesn't think of a trip half way round the planet (and finding the way that far,
+ * at every decision, would be slow).
+ */
+const IN_REACH = 60;
 
 /**
- * The objects worth weighing from `here`: all of them, except that of several of the same kind
- * (by name) only the nearest few, as the crow flies. Ten cottages offer one thing to do, and
- * the pet likes and tires of it the same in each, so the nearest wins on the walk anyway;
- * weighing every one would mean a search for the way to each at every decision.
+ * The objects worth weighing from `here`: the nearest few of each kind (by name) within reach.
+ * Ten cottages offer one thing to do, and the pet likes and tires of it the same in each, so
+ * the nearest wins on the walk anyway; weighing every one would mean a search for the way to
+ * each at every decision. Out of reach, only the nearest thing for each need (somewhere to
+ * eat, to wash, company) is kept, so the pet can't be stranded without one.
  */
 function nearestOfEachKind(here: Point, objects: readonly WorldObject[]): WorldObject[] {
-  const byName = new Map<string, WorldObject[]>();
-  for (const object of objects)
-    byName.set(object.name, [...(byName.get(object.name) ?? []), object]);
+  const byDistance = objects
+    .map((object) => ({ object, metres: distance(here, object.position) }))
+    .sort((a, b) => a.metres - b.metres);
   const kept = new Set<WorldObject>();
-  for (const group of byName.values()) {
-    group
-      .map((object) => ({ object, metres: distance(here, object.position) }))
-      .sort((a, b) => a.metres - b.metres)
-      .slice(0, SAME_KIND_CHOICES)
-      .forEach(({ object }) => kept.add(object));
+  const perName = new Map<string, number>();
+  const offered = new Set<string>();
+  for (const { object, metres } of byDistance) {
+    // The nearest thing for each need (food, a wash, company, rest), however far: never
+    // stranded. Fun things (the ball, the boat) only count when they're within reach.
+    const forNeeds = object.actions.filter((action) =>
+      Object.entries(action.effects).some(([need, change]) => need !== "fun" && change > 0),
+    );
+    const firstFor = forNeeds.some((action) => !offered.has(action.id));
+    for (const action of forNeeds) offered.add(action.id);
+    const ofItsName = perName.get(object.name) ?? 0;
+    if (firstFor || (metres <= IN_REACH && ofItsName < SAME_KIND_CHOICES)) {
+      kept.add(object);
+      perName.set(object.name, ofItsName + 1);
+    }
   }
   // In the world's own order, so ties and the jitter fall the same way as ever.
   return objects.filter((object) => kept.has(object));
+}
+
+/** How far one leg of exploring goes, metres: far enough to be somewhere new. */
+const JOURNEY_NEAR = 25;
+const JOURNEY_FAR = 40;
+
+/**
+ * Somewhere a good way off to explore: of a few spots `JOURNEY_NEAR`–`JOURNEY_FAR` metres away,
+ * the one furthest from everywhere the pet has been lately (`recent`), so it keeps moving on
+ * into new country rather than circling one spot. Null if none can be reached.
+ */
+function journeySpot(state: PetState, world: World, rng: Rng): Point | null {
+  const been = state.recent.flatMap((r) => (r.at ? [r.at] : []));
+  let best: { spot: Point; novelty: number } | null = null;
+  for (let attempt = 0; attempt < SPOT_TRIES * 2; attempt++) {
+    const heading = rng.next() * Math.PI * 2;
+    const spot = travel(state.position, heading, randomBetween(rng, JOURNEY_NEAR, JOURNEY_FAR));
+    if (!isWalkable(world, spot)) continue;
+    // How new it is: how far from the nearest place it's been lately.
+    const novelty = been.length === 0 ? 0 : Math.min(...been.map((b) => distance(b, spot)));
+    if (!best || novelty > best.novelty) best = { spot, novelty };
+  }
+  // Only the one picked is checked for a way there.
+  return best && Number.isFinite(travelDistance(world, state.position, best.spot))
+    ? best.spot
+    : null;
 }
 
 /** A random spot nearby that the pet can see and walk straight to, or null if none turned up. */

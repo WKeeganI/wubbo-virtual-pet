@@ -15,7 +15,7 @@ import { groundMatrix, standOn, toVector } from "./planet-frame.ts";
 
 /*
  * Everything in the world that isn't an object the pet uses, biome by biome: trees and bushes,
- * palms, cacti, snowy pines and rocks, and the buildings (the house and the cottages), drawn
+ * palms, cacti, snowy pines and rocks, and the town's cottages, drawn
  * from the world's obstacle list.
  *
  * Kept light on purpose. Each kind of repeated thing is one InstancedMesh: one draw call for
@@ -183,21 +183,7 @@ function rocks(circles: readonly Circle[]): NearbyBatch {
 }
 
 /** Shared interior furniture materials. */
-const bedRim = new THREE.MeshStandardMaterial({ color: "#9b7fd1", roughness: 0.8 });
-const bedCushion = new THREE.MeshStandardMaterial({ color: "#d9ccf5", roughness: 0.9 });
 const wood = new THREE.MeshStandardMaterial({ color: "#8b6a4e", roughness: 0.85 });
-
-/** The pet's bed (the same one as ever): a soft rim around a cushion. */
-function bed(): THREE.Group {
-  const group = new THREE.Group();
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.24, 10, 24), bedRim);
-  rim.rotation.x = -Math.PI / 2;
-  rim.position.y = 0.24;
-  const cushion = new THREE.Mesh(new THREE.CylinderGeometry(0.82, 0.82, 0.2, 24), bedCushion);
-  cushion.position.y = 0.1;
-  group.add(rim, cushion);
-  return group;
-}
 
 /** A little table for a cottage: a top on four legs, merged into one mesh. */
 function table(): THREE.Mesh {
@@ -215,8 +201,6 @@ function table(): THREE.Mesh {
 
 interface BuildingMeshes {
   readonly group: THREE.Group;
-  /** A warm lamp inside that comes on at night (the house only). */
-  readonly lamp: THREE.PointLight | null;
 }
 
 /** A building's outside: walls, roof and door, as meshes in its own frame (door towards +z). */
@@ -229,7 +213,7 @@ const loose = (geometry: THREE.BufferGeometry) =>
   geometry.index ? geometry.toNonIndexed() : geometry;
 
 /**
- * The house: plastered walls with a doorway and a door standing open, windows either side
+ * A cottage: plastered walls with a doorway and a door standing open, windows either side
  * that glow at night, and a pitched roof.
  */
 function houseShell(
@@ -344,8 +328,8 @@ function baked(parts: readonly THREE.Object3D[]): THREE.Mesh[] {
 }
 
 /**
- * A building you can walk into: walls with a doorway, a roof, windows, a floor, and inside,
- * the pet's old bed (the house) or a little table (a cottage). The house also has a warm lamp.
+ * A building you can walk into: walls with a doorway, a roof, windows, a floor, and a little
+ * table inside.
  */
 function building(
   layout: BuildingLayout,
@@ -355,9 +339,8 @@ function building(
   const group = new THREE.Group();
   toVector(layout.at, group.position);
   standOn(layout.at, layout.facing, group.quaternion);
-  const { width, depth, wallHeight } = layout;
+  const { width, depth } = layout;
   const halfD = depth / 2;
-  const house = layout.kind === "house";
   const shell = houseShell(layout, height, colours);
 
   const floor = new THREE.Mesh(
@@ -370,9 +353,9 @@ function building(
     new THREE.BoxGeometry(width + 0.1, 0.8, depth + 0.1).translate(0, -0.4, 0),
     new THREE.MeshStandardMaterial({ color: "#8b6a4e", roughness: 0.95 }),
   );
-  // What's inside, against the back wall.
-  const furniture = house ? bed() : table();
-  furniture.position.set(0, 0, -halfD + (house ? 1.3 : 0.8));
+  // A little table inside, against the back wall.
+  const furniture = table();
+  furniture.position.set(0, 0, -halfD + 0.8);
 
   for (const mesh of baked([...shell.parts, floor, furniture, footing])) {
     mesh.castShadow = true;
@@ -380,15 +363,7 @@ function building(
     group.add(mesh);
   }
 
-  // A warm lamp in the house. One light, no shadows: cheap. It's switched on and off with the
-  // night (setNight).
-  let lamp: THREE.PointLight | null = null;
-  if (house) {
-    lamp = new THREE.PointLight("#ffc98a", 0, 7, 2);
-    lamp.position.set(0, wallHeight - 0.3, -halfD + 1.6);
-    group.add(lamp);
-  }
-  return { group, lamp };
+  return { group };
 }
 
 /** A floating pin in the pet's colour: "it's in here". */
@@ -520,18 +495,14 @@ export function createScenery(world: World): Scenery {
 
   /** Where the marker goes over each building: its spot and the height of its roof. */
   const roofs = new Map<string, { at: Point; top: number }>();
-  const lamps: THREE.PointLight[] = [];
   const buildingObjects: Scenery["buildings"][number][] = [];
   for (const [index, layout] of buildingsOf(world).entries()) {
     const box = boxes.find((b) => b.kind === layout.kind);
     if (!box) continue;
-    const colours =
-      layout.kind === "house"
-        ? { walls: "#f3e3c3", roof: "#c0504d" }
-        : {
-            walls: WALL_COLOURS[index % WALL_COLOURS.length] ?? "#f6e7c8",
-            roof: ROOF_COLOURS[(index * 3) % ROOF_COLOURS.length] ?? "#c0504d",
-          };
+    const colours = {
+      walls: WALL_COLOURS[index % WALL_COLOURS.length] ?? "#f6e7c8",
+      roof: ROOF_COLOURS[(index * 3) % ROOF_COLOURS.length] ?? "#c0504d",
+    };
     const meshes = building(layout, box.height, colours);
     group.add(meshes.group);
     buildingObjects.push({
@@ -540,7 +511,6 @@ export function createScenery(world: World): Scenery {
       height: box.height,
       reach: Math.hypot(box.halfWidth, box.halfDepth),
     });
-    if (meshes.lamp) lamps.push(meshes.lamp);
     roofs.set(layout.kind, { at: box.at, top: box.height + 0.6 });
   }
 
@@ -558,9 +528,6 @@ export function createScenery(world: World): Scenery {
 
     setNight(nightness) {
       windowMaterial.emissiveIntensity = nightness * 1.4;
-      // Only the brightness changes: adding or removing a light would make the renderer
-      // rebuild its shaders, a stutter at every dusk and dawn.
-      for (const lamp of lamps) lamp.intensity = nightness * 6;
     },
 
     setInside(kind, elapsed) {

@@ -15,20 +15,27 @@ describe("obstacles for walking around", () => {
 
   it("buildings are walls with a doorway, not solid boxes, so you can walk in", () => {
     const obstacles = obstaclesFor(world, null);
-    expect(obstacles.some((o) => o.kind === "house")).toBe(false);
-    expect(obstacles.filter((o) => o.kind === "house-wall")).toHaveLength(5);
+    expect(obstacles.some((o) => o.kind === "cottage-0")).toBe(false);
+    expect(obstacles.filter((o) => o.kind === "cottage-0-wall")).toHaveLength(5);
   });
 
-  it("adds the bowl, the ball, the bird tree's trunk and the pet, but not the pond", () => {
+  /** The first of a kind of wild thing, by name. */
+  const first = (name: string) => {
+    const found = world.objects.find((o) => o.name === name);
+    if (!found) throw new Error(`no ${name}`);
+    return found;
+  };
+
+  it("adds the berry bushes, the bird trees' trunks and the pet, but not the springs", () => {
     const obstacles = obstaclesFor(world, HOME);
-    expect(obstacles.some((o) => o.kind === "pond")).toBe(false);
+    expect(obstacles.some((o) => o.kind === first("berry bush").id)).toBe(true);
+    expect(obstacles.some((o) => o.kind === first("bird tree").id)).toBe(true);
+    expect(obstacles.some((o) => o.kind === first("spring").id)).toBe(false);
     expect(obstacles.at(-1)).toMatchObject({ shape: "circle", kind: "pet", at: HOME });
-    expect(obstacles.some((o) => o.kind === "bowl")).toBe(true);
   });
 
-  it("you can't jump over the bird tree", () => {
-    const trunk = obstaclesFor(world, null).find((o) => o.kind === "tree" && o.height === Infinity);
-    expect(trunk).toBeDefined();
+  it("you can't jump over a bird tree", () => {
+    const trunk = obstaclesFor(world, null).find((o) => o.kind === first("bird tree").id);
     expect(trunk?.height).toBe(Infinity);
   });
 });

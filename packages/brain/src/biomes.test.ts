@@ -36,11 +36,28 @@ describe("the planet's biomes", () => {
     expect(distance(biomes.desert, HOME)).toBeGreaterThan(PLANET_RADIUS * 2.5);
   });
 
-  it("puts home in town, with everything the pet uses but the boat, which is on the beach", () => {
+  it("starts the pet in town among the cottages; the boat's on the beach", () => {
     expect(biomes.at(HOME)).toBe("town");
-    for (const object of world.objects) {
-      expect(biomes.at(object.position)).toBe(object.id === "boat" ? "beach" : "town");
+    for (const object of world.objects.filter((o) => o.name === "cottage")) {
+      expect(biomes.at(object.position)).toBe("town");
     }
+    const boat = world.objects.find((o) => o.id === "boat");
+    expect(boat && biomes.at(boat.position)).toBe("beach");
+  });
+
+  it("scatters food, springs and bird trees over the planet, each in the biome it belongs to", () => {
+    const wild = world.objects.filter((o) => /-(town|forest|beach|desert|snow)$/.test(o.id));
+    expect(wild.length).toBeGreaterThan(50);
+    for (const thing of wild) expect(thing.id.endsWith(`-${biomes.at(thing.position)}`)).toBe(true);
+    const where = (name: string) =>
+      new Set(wild.filter((o) => o.name === name).map((o) => biomes.at(o.position)));
+    expect([...where("hot spring")]).toEqual(["snow"]);
+    expect([...where("oasis")]).toEqual(["desert"]);
+    expect([...where("cactus fruit")]).toEqual(["desert"]);
+    // Wild food everywhere the pet might roam but the lake.
+    const food = new Set([...where("berry bush"), ...where("cactus fruit")]);
+    for (const biome of ["town", "forest", "beach", "desert", "snow"])
+      expect(food).toContain(biome);
   });
 
   it("has a lake near town with a beach all round it", () => {
@@ -94,7 +111,10 @@ describe("what grows in each biome", () => {
   });
 
   it("puts cottages in town, facing home", () => {
-    const cottages = world.obstacles.filter((o) => o.kind.startsWith("cottage-"));
+    // The town's cottages round the green (the first, once Wubbo's house, faces south).
+    const cottages = world.obstacles.filter(
+      (o) => o.kind.startsWith("cottage-") && o.kind !== "cottage-0",
+    );
     expect(cottages.length).toBeGreaterThanOrEqual(6);
     for (const cottage of cottages) {
       expect(biomes.at(cottage.at)).toBe("town");

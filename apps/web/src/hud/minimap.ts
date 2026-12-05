@@ -26,14 +26,21 @@ const DOT_COLOURS: Readonly<Record<string, string>> = {
   snowpine: "#2f5d46",
 };
 
+/** Dots for the wild things Wubbo uses, by name. */
+const WILD_DOTS: Readonly<Record<string, string>> = {
+  "berry bush": "#d62f4b",
+  "cactus fruit": "#e85a9a",
+  spring: "#4aa8d8",
+  "hot spring": "#5fd0c8",
+  oasis: "#3fa9d6",
+  "bird tree": "#f7c948",
+};
+
 const COLOURS = {
   meadow: "#b9db7f",
   rock: "#8b9096",
   cottage: "#c98a5e",
   lake: "#4fb8e8",
-  house: "#c0504d",
-  pond: "#4aa8d8",
-  ball: "#e5484d",
   pet: "#7fd6c2",
   you: "#ffffff",
   edge: "rgb(255 255 255 / 0.85)",
@@ -130,8 +137,11 @@ export function createMinimap(hud: HTMLElement, world: World, biomes: BiomeMap):
         context.fill();
       }
       for (const meadow of current.meadows) dot(meadow.at, metres(meadow.radius), COLOURS.meadow);
-      const pond = current.objects.find((o) => o.id === "pond");
-      if (pond) dot(pond.position, metres(2.3), COLOURS.pond);
+      // The wild things: berries, springs and bird trees, coloured by kind.
+      for (const object of current.objects) {
+        const colour = WILD_DOTS[object.name];
+        if (colour) dot(object.position, 2.4, colour);
+      }
       for (const o of obstaclesNear(current.obstacles, me, RANGE)) {
         if (o.kind === "lake") continue;
         // Buildings (boxes) are drawn below, walls and all.
@@ -148,10 +158,8 @@ export function createMinimap(hud: HTMLElement, world: World, biomes: BiomeMap):
         ].map(([sx = 0, sz = 0]) =>
           map(place(fromBuildingFrame(b, (sx * b.width) / 2, (sz * b.depth) / 2))),
         );
-        polygon(corners, b.kind === "house" ? COLOURS.house : COLOURS.cottage);
+        polygon(corners, COLOURS.cottage);
       }
-      const ball = current.objects.find((o) => o.id === "ball");
-      if (ball) dot(ball.position, 2, COLOURS.ball);
 
       // North, on the rim: straight up when you face north, and turning as you turn.
       context.fillStyle = COLOURS.edge;

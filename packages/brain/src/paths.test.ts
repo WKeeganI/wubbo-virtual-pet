@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isWalkable, lineIsClear, routeTo, travelDistance } from "./paths.ts";
+import { isWalkable, lineIsClear, reachableFrom, routeTo, travelDistance } from "./paths.ts";
 import { distance, offset, pointAt, scale, travel, type Point } from "./planet.ts";
 import { hidingSpots } from "./scoring.ts";
 import { createStarterWorld, HOME } from "./starter-world.ts";
@@ -120,10 +120,12 @@ describe("the starter planet", () => {
     expect(createStarterWorld().obstacles).toEqual(world.obstacles);
   });
 
-  it("has groves, bushes, rocks, the house and cottages, and no shed", () => {
+  it("has groves, bushes, rocks and cottages, and no house or shed", () => {
     const kinds = new Set(world.obstacles.map((o) => o.kind));
-    for (const kind of ["tree", "bush", "rock", "house", "cottage-1"])
+    for (const kind of ["tree", "bush", "rock", "cottage-0", "cottage-1"]) {
       expect(kinds).toContain(kind);
+    }
+    expect(kinds).not.toContain("house");
     expect(kinds).not.toContain("shed");
   });
 
@@ -136,23 +138,33 @@ describe("the starter planet", () => {
     }
   });
 
-  it("every hiding spot near home can be reached from everything the pet uses", () => {
-    const spots = hidingSpots(world).filter((spot) => distance(spot, HOME) < 60);
-    expect(spots.length).toBeGreaterThanOrEqual(6);
-    for (const spot of spots) {
-      for (const object of world.objects) {
-        expect(travelDistance(world, object.position, spot)).toBeLessThan(Infinity);
-      }
+  it("every hiding spot can be walked to from home", () => {
+    const reachable = reachableFrom(world, HOME);
+    const spots = hidingSpots(world);
+    expect(spots.filter((spot) => distance(spot, HOME) < 60).length).toBeGreaterThanOrEqual(6);
+    for (const spot of spots) expect(reachable(spot)).toBe(true);
+  });
+
+  it("everything the pet uses, all over the planet, can be stood at and walked to from home", () => {
+    // Joined to home means joined to each other: the walkable ground is one piece.
+    const reachable = reachableFrom(world, HOME);
+    for (const object of world.objects) {
+      expect(isWalkable(world, object.position), object.id).toBe(true);
+      expect(reachable(object.position), object.id).toBe(true);
     }
   });
 
-  it("everything the pet uses can be stood at, and reached from everything else", () => {
-    for (const object of world.objects) {
-      expect(isWalkable(world, object.position)).toBe(true);
-      for (const other of world.objects) {
-        expect(travelDistance(world, object.position, other.position)).toBeLessThan(Infinity);
-      }
-    }
+  it("knows somewhere walled in can't be walked to", () => {
+    const ring: Obstacle[] = Array.from({ length: 16 }, (_, i) => ({
+      shape: "circle",
+      kind: "rock",
+      at: travel(ORIGIN, (i / 16) * Math.PI * 2, 3),
+      radius: 1,
+      height: 1,
+    }));
+    const walled = worldWith(ring);
+    expect(reachableFrom(walled, ORIGIN)(ORIGIN)).toBe(true);
+    expect(reachableFrom(walled, ORIGIN)(at(6, 0))).toBe(false);
   });
 
   it("finds its way around the big planet quickly: 100 routes near home in well under a second", () => {

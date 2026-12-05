@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { consolidate, EMPTY_MEMORY, likeOf, type Moment } from "./memory.ts";
 import { isWalkable } from "./paths.ts";
+import type { PetState } from "./pet.ts";
 import { createPet } from "./pet.ts";
-import { distance, offset } from "./planet.ts";
+import { distance, offset, randomPoint } from "./planet.ts";
 import { createRng } from "./rng.ts";
-import { listOptions, rankOptions, shoreSpots } from "./scoring.ts";
-import { createStarterWorld, HOME } from "./starter-world.ts";
+import { decide, listOptions, rankOptions, shoreSpots } from "./scoring.ts";
+import { createStarterWorld, HOME, PLANET_RADIUS, STARTER_BIOMES } from "./starter-world.ts";
 import { DEFAULT_TUNING } from "./tuning.ts";
 
 const world = createStarterWorld();
@@ -38,9 +39,10 @@ describe("sleeping and napping wherever the pet is", () => {
     expect(option("sit").breakdown.effort).toBe(0);
   });
 
-  it("has nowhere it must go to sleep: the house is just somewhere to look round", () => {
-    const house = world.objects.find((o) => o.id === "house");
-    expect(house?.actions.map((a) => a.id)).toEqual(["explore"]);
+  it("has no home: the cottage that was Wubbo's house is just somewhere to look round", () => {
+    expect(world.objects.some((o) => o.id === "house")).toBe(false);
+    const first = world.objects.find((o) => o.id === "cottage-0");
+    expect(first?.actions.map((a) => a.id)).toEqual(["explore"]);
   });
 
   it("has no shed any more", () => {
@@ -128,5 +130,70 @@ describe("liking an activity wherever it's done", () => {
     expect(next.likes.map((like) => like.key)).toEqual(["explore"]);
     expect(likeOf(next, "cottage-7.explore")).toBeGreaterThan(0);
     expect(likeOf(next, "house.explore")).toBe(likeOf(next, "cottage-7.explore"));
+  });
+});
+
+describe("roaming, with no home", () => {
+  const { biomes } = { biomes: STARTER_BIOMES };
+  /** A walkable spot well out in a biome. */
+  function spotIn(biome: string, seed = 5) {
+    const rng = createRng(seed);
+    for (let i = 0; i < 20_000; i++) {
+      const p = randomPoint(rng, PLANET_RADIUS);
+      if (biomes.at(p) === biome && isWalkable(world, p)) return p;
+    }
+    throw new Error(`nowhere in the ${biome}`);
+  }
+
+  it("spawns its own bowl, ball and tub right where it is, anywhere on the planet", () => {
+    const desert = spotIn("desert");
+    for (const id of ["eat", "play", "bathe"]) {
+      const spawned = optionsAt(desert).find(
+        (o) => o.commitment.action.id === id && o.commitment.objectId === null,
+      );
+      expect(spawned?.commitment.target, id).toEqual(desert);
+    }
+  });
+
+  it("would rather eat wild berries than from its bowl when a bush is right there", () => {
+    const bush = world.objects.find((o) => o.name === "berry bush");
+    if (!bush) throw new Error("no berry bushes");
+    const hungry = createPet({ name: "Testy", position: bush.position, needs: { hunger: 20 } });
+    const { decision } = decide(hungry, world, noJitter, createRng(1), NOON);
+    expect(decision.actionId).toBe("eat");
+    expect(decision.objectId).toBe(bush.id);
+  });
+
+  it("sets off to explore away from the places it's been lately", () => {
+    const here = spotIn("forest", 9);
+    // It's spent the morning a little to the north and east.
+    const been = [offset(here, 6, 8), offset(here, 10, 2), offset(here, 3, 12)];
+    const pet: PetState = {
+      ...createPet({ name: "Testy", position: here }),
+      recent: been.map((at, i) => ({ key: "sit", atMs: i * 600_000, seconds: 300, at })),
+    };
+    const journey = rankOptions(pet, world, noJitter, createRng(3), NOON).find(
+      (o) => o.commitment.action.id === "journey",
+    );
+    if (!journey) throw new Error("no journey on offer");
+    const target = journey.commitment.target;
+    expect(distance(target, here)).toBeGreaterThan(20);
+    // Further from where it's been than from where it is.
+    for (const place of been) expect(distance(target, place)).toBeGreaterThan(20);
+  });
+
+  it("far from anything, still weighs the nearest berries and springs, but not far-off fun", () => {
+    const desert = spotIn("desert", 11);
+    const pet = createPet({ name: "Testy", position: desert });
+    const objects = new Set(
+      listOptions(pet, world, createRng(1)).flatMap((o) => (o.objectId ? [o.objectId] : [])),
+    );
+    // Something to eat and somewhere to wash is always weighed, however far...
+    const food = world.objects.filter(
+      (o) => objects.has(o.id) && o.actions.some((a) => a.id === "eat"),
+    );
+    expect(food.length).toBeGreaterThan(0);
+    // ...but the boat on the far-off lake isn't worth thinking about from out here.
+    expect(objects.has("boat")).toBe(false);
   });
 });

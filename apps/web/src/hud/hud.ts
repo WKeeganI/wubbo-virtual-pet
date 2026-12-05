@@ -9,7 +9,7 @@ import {
   NEED_NAMES,
   type NeedName,
 } from "@wubbo/brain";
-import { isUsingObject, type DigestEntry } from "@wubbo/shared";
+import { isPlaying, type DigestEntry } from "@wubbo/shared";
 import { loadHudPrefs, saveHudPrefs, type HudPrefs, type PrefsStorage } from "./hud-prefs.ts";
 import type { PetView } from "../pet-view.ts";
 import { SPEEDS, type Speed } from "../sim/pet-sim.ts";
@@ -307,9 +307,9 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
         row.value.textContent = value.toString();
       }
 
-      const playing = isUsingObject(state, "ball");
+      const playing = isPlaying(state);
       throwButton.disabled = playing;
-      throwButton.title = playing ? `${state.name} has the ball right now` : "";
+      throwButton.title = playing ? `${state.name} is already playing with its ball` : "";
       for (const button of speedButtons) {
         button.setAttribute("aria-pressed", String(Number(button.dataset.speed) === view.speed));
       }

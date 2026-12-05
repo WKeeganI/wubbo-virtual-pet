@@ -1,4 +1,5 @@
 import type { WorldObject } from "@wubbo/brain";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import * as THREE from "three/webgpu";
 
 // Placeholder art: every object is a few simple shapes. Real models come in M6.
@@ -16,19 +17,6 @@ function withShadows<T extends THREE.Object3D>(object: T): T {
   return object;
 }
 
-function bowl(): THREE.Group {
-  const group = new THREE.Group();
-  const dish = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.35, 0.3, 24), material("#f28c38"));
-  dish.position.y = 0.15;
-  const food = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.42, 0.42, 0.06, 24),
-    material("#8a5a2b"),
-  );
-  food.position.y = 0.29;
-  group.add(dish, food);
-  return group;
-}
-
 /** The mat outside a building's door, where the pet goes in. */
 function doormat(): THREE.Group {
   const group = new THREE.Group();
@@ -38,26 +26,22 @@ function doormat(): THREE.Group {
   return group;
 }
 
-function ball(): THREE.Group {
+/**
+ * A round pool of water ringed with stones: a spring, a hot spring or an oasis, by size and
+ * colour.
+ */
+function pool(radius: number, water: string): THREE.Group {
   const group = new THREE.Group();
-  const sphere = new THREE.Mesh(new THREE.SphereGeometry(0.3, 24, 16), material("#e5484d", 0.5));
-  sphere.position.y = 0.3;
-  group.add(sphere);
-  return group;
-}
-
-function pond(): THREE.Group {
-  const group = new THREE.Group();
-  const water = new THREE.Mesh(
-    new THREE.CircleGeometry(2.2, 40),
-    new THREE.MeshStandardMaterial({ color: "#4aa8d8", roughness: 0.15, metalness: 0.1 }),
+  const surface = new THREE.Mesh(
+    new THREE.CircleGeometry(radius, 32),
+    new THREE.MeshStandardMaterial({ color: water, roughness: 0.15, metalness: 0.1 }),
   );
-  water.rotation.x = -Math.PI / 2;
-  water.position.y = 0.03;
-  water.receiveShadow = true;
-  group.add(water);
+  surface.rotation.x = -Math.PI / 2;
+  surface.position.y = 0.03;
+  surface.receiveShadow = true;
+  group.add(surface);
   // The ring of stones: one batched mesh rather than one per stone.
-  const stones = 14;
+  const stones = Math.round(radius * 6);
   const ring = new THREE.InstancedMesh(
     new THREE.DodecahedronGeometry(1),
     material("#a8a29e"),
@@ -66,8 +50,8 @@ function pond(): THREE.Group {
   const dummy = new THREE.Object3D();
   for (let i = 0; i < stones; i++) {
     const angle = (i / stones) * Math.PI * 2;
-    const size = 0.28 + (i % 3) * 0.06;
-    dummy.position.set(Math.cos(angle) * 2.35, 0.1, Math.sin(angle) * 2.35);
+    const size = 0.22 + (i % 3) * 0.05;
+    dummy.position.set(Math.cos(angle) * (radius + 0.15), 0.08, Math.sin(angle) * (radius + 0.15));
     dummy.scale.set(size, size * 0.6, size);
     dummy.updateMatrix();
     ring.setMatrixAt(i, dummy.matrix);
@@ -76,7 +60,117 @@ function pond(): THREE.Group {
   return group;
 }
 
-/** The tree, plus two little birds that circle it (the pet's company). */
+const spring = () => pool(1.4, "#4aa8d8");
+/** A hot spring in the snow: milky turquoise water and a wisp of steam. */
+function hotSpring(): THREE.Group {
+  const group = pool(1.5, "#5fd0c8");
+  const steam = new THREE.MeshStandardMaterial({
+    color: "#ffffff",
+    transparent: true,
+    opacity: 0.55,
+    roughness: 1,
+  });
+  for (const [x, y, z, r] of [
+    [0.2, 0.6, 0.1, 0.35],
+    [-0.3, 1.1, -0.1, 0.28],
+    [0.1, 1.55, 0.2, 0.22],
+  ] as const) {
+    const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), steam);
+    puff.position.set(x, y, z);
+    puff.name = "steam";
+    group.add(puff);
+  }
+  return group;
+}
+/** An oasis: a pool with two little palms leaning over it. */
+function oasis(): THREE.Group {
+  const group = pool(2, "#3fa9d6");
+  for (const [x, z, lean] of [
+    [1.9, 0.6, -0.25],
+    [-1.6, -1.2, 0.2],
+  ] as const) {
+    const palm = new THREE.Group();
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.16, 3, 6), material("#a87a4d"));
+    trunk.position.y = 1.5;
+    const crown = new THREE.Mesh(new THREE.ConeGeometry(1, 0.5, 6), material("#3fa34d"));
+    crown.position.y = 3.1;
+    palm.add(trunk, crown);
+    palm.position.set(x, 0, z);
+    palm.rotation.z = lean;
+    group.add(palm);
+  }
+  return group;
+}
+
+/** Copies of a shape coloured by vertex, merged into one mesh: one draw call however many. */
+function merged(parts: readonly { geometry: THREE.BufferGeometry; colour: string }[]): THREE.Mesh {
+  const geometries = parts.map(({ geometry, colour }) => {
+    const loose = geometry.index ? geometry.toNonIndexed() : geometry;
+    const tint = new THREE.Color(colour);
+    const count = loose.getAttribute("position").count;
+    const colours = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) colours.set([tint.r, tint.g, tint.b], i * 3);
+    loose.setAttribute("color", new THREE.BufferAttribute(colours, 3));
+    loose.deleteAttribute("uv");
+    return loose;
+  });
+  return new THREE.Mesh(
+    mergeGeometries(geometries),
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }),
+  );
+}
+
+/** A berry bush: a round green bush dotted with red berries. One mesh. */
+function berryBush(): THREE.Group {
+  const parts: { geometry: THREE.BufferGeometry; colour: string }[] = [
+    {
+      geometry: new THREE.IcosahedronGeometry(0.6, 1).scale(1, 0.8, 1).translate(0, 0.5, 0),
+      colour: "#3f8f3f",
+    },
+  ];
+  for (let i = 0; i < 10; i++) {
+    const angle = i * 2.4;
+    const up = 0.3 + (i % 4) * 0.15;
+    const out = Math.sqrt(Math.max(0, 0.36 - (up - 0.5) ** 2 * 1.5)) + 0.03;
+    parts.push({
+      geometry: new THREE.SphereGeometry(0.07, 6, 4).translate(
+        Math.cos(angle) * out,
+        up,
+        Math.sin(angle) * out,
+      ),
+      colour: "#d62f4b",
+    });
+  }
+  const group = new THREE.Group();
+  group.add(merged(parts));
+  return group;
+}
+
+/** Cactus fruit: a round barrel cactus topped with pink fruit. One mesh. */
+function cactusFruit(): THREE.Group {
+  const parts: { geometry: THREE.BufferGeometry; colour: string }[] = [
+    {
+      geometry: new THREE.SphereGeometry(0.45, 10, 8).scale(1, 1.2, 1).translate(0, 0.5, 0),
+      colour: "#5f9e4a",
+    },
+  ];
+  for (let i = 0; i < 4; i++) {
+    const angle = (i / 4) * Math.PI * 2;
+    parts.push({
+      geometry: new THREE.SphereGeometry(0.1, 6, 5).translate(
+        Math.cos(angle) * 0.18,
+        1.02,
+        Math.sin(angle) * 0.18,
+      ),
+      colour: "#e85a9a",
+    });
+  }
+  const group = new THREE.Group();
+  group.add(merged(parts));
+  return group;
+}
+
+/** A bird tree: a leafy tree with two little birds that circle it (the pet's company). */
 function tree(): THREE.Group {
   const group = new THREE.Group();
   const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.4, 2.4, 12), material("#7c5a3a"));
@@ -140,16 +234,20 @@ function unknownObject(): THREE.Group {
 
 /** Art for each object, by its id. */
 const BUILDERS: Readonly<Record<string, () => THREE.Group>> = {
-  bowl,
-  ball,
-  pond,
-  tree,
   boat,
-  house: doormat,
 };
-/** Art for objects there are many of, by name: every cottage has a mat at its door. */
+/**
+ * Art for objects there are many of, by name: a mat at every cottage's door, and the wild
+ * things scattered over the planet.
+ */
 const BY_NAME: Readonly<Record<string, () => THREE.Group>> = {
   cottage: doormat,
+  "berry bush": berryBush,
+  "cactus fruit": cactusFruit,
+  spring,
+  "hot spring": hotSpring,
+  oasis,
+  "bird tree": tree,
 };
 
 /** Whether an object has art of its own, rather than the grey placeholder box. */

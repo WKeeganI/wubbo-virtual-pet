@@ -1,4 +1,5 @@
 import {
+  ballLanding,
   between,
   cross,
   distance,
@@ -36,13 +37,14 @@ import { createTouchControls } from "../player/touch-controls.ts";
 import { obstaclesFor } from "./obstacles.ts";
 import { createPetMesh } from "./pet-mesh.ts";
 import { createCamp } from "./camp.ts";
+import { createProps } from "./props.ts";
 import { fishingFacing, mooredBoat, rowingBoat } from "./outings.ts";
 import { alongGround, placePet } from "./placement.ts";
 import { orient, standOn, toVector } from "./planet-frame.ts";
 import { buildingsOf } from "./buildings.ts";
 import { createScenery } from "./scenery.ts";
 import { createTallGrass } from "./tall-grass.ts";
-import { ballFlight, type Reaction } from "./reactions.ts";
+import type { Reaction } from "./reactions.ts";
 import { overHorizon } from "./horizon.ts";
 import { createSky } from "./sky.ts";
 import {
@@ -204,9 +206,13 @@ export async function createGardenScene(
   }
   /** How tall and wide each object is drawn, for hiding it once it's round the back. */
   const OBJECT_SIZES: Readonly<Record<string, { height: number; reach: number }>> = {
-    tree: { height: 4.5, reach: 2.2 },
-    pond: { height: 0.3, reach: 2.6 },
+    "bird tree": { height: 4.5, reach: 2.2 },
+    spring: { height: 0.3, reach: 1.8 },
+    "hot spring": { height: 2, reach: 1.9 },
+    oasis: { height: 3.5, reach: 2.6 },
   };
+  /** Small things out in the wild aren't worth drawing from further than this, metres. */
+  const WILD_THINGS_DISTANCE = 70;
   /** Everything that can be hidden while it's round the back of the planet. */
   const cullables: {
     object: THREE.Object3D;
@@ -225,13 +231,14 @@ export async function createGardenScene(
     })),
     ...scenery.buildings.map((b) => ({ ...b, at: () => b.at })),
     ...world.objects.map((o) => {
-      const size = OBJECT_SIZES[o.id] ?? { height: 1, reach: 1 };
+      const size = OBJECT_SIZES[o.name] ?? { height: 1, reach: 1 };
       const mesh = objectMeshes.get(o.id) ?? new THREE.Group();
       // Where it is now (the ball moves), from its mesh: placed on the planet each frame.
       return {
         object: mesh,
         at: () => ({ x: mesh.position.x, y: mesh.position.y, z: mesh.position.z }),
         ...size,
+        maxDistance: WILD_THINGS_DISTANCE,
       };
     }),
   ];
@@ -281,7 +288,6 @@ export async function createGardenScene(
   function raised(p: Point, lift: number, out: THREE.Vector3): THREE.Vector3 {
     return toVector(p, out).addScaledVector(toVector(frameAt(p).up, scratch), lift);
   }
-  const distanceBetween = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
   /** The top of the planet in the scene: where you're standing. */
   const ORIGIN = new THREE.Vector3(0, 0, 0);
 
@@ -289,14 +295,15 @@ export async function createGardenScene(
   planet.add(pet.group);
   const camp = createCamp();
   planet.add(camp.group);
+  /** The bowl, ball and tub the pet spawns where it is, and a ball a visitor throws it. */
+  const props = createProps();
+  planet.add(props.group);
   /** When the current boat trip started (seconds into the page), so the boat rows on smoothly. */
   let rowingSince: number | null = null;
   /** Which way the pet is drawn facing (eased towards where it's heading), along the ground. */
   let facing: Point = directionAt(focus, 0);
   let elapsed = 0;
   /** Where the ball was last frame, and the throw it's flying through, if any. */
-  let ballAt: Point | null = null;
-  let ballThrow: { from: Point; to: Point; startedAt: number } | null = null;
   setFocus(focus);
 
   // Follow the container's size, not just the window's: an embedded view (or a panel being
@@ -542,6 +549,10 @@ export async function createGardenScene(
 
     react(kind) {
       pet.react(kind, elapsed);
+      // A throw: the pet's ball pops up and flies from you to land near it.
+      if (kind === "throw") {
+        props.throwBall(focus, ballLanding(latestWorld, petAt, Math.random), elapsed);
+      }
     },
 
     flight: {
@@ -603,23 +614,6 @@ export async function createGardenScene(
             }
           });
       }
-      // A thrown ball flies to where it lands (in an arc, with a couple of bounces) rather
-      // than jumping there. Whoever threw it, every visitor sees it fly.
-      const ballNow = currentWorld.objects.find((o) => o.id === "ball")?.position;
-      if (ballNow) {
-        if (ballAt && distanceBetween(ballNow, ballAt) > 0.5) {
-          ballThrow = { from: ballAt, to: ballNow, startedAt: elapsed };
-        }
-        ballAt = ballNow;
-      }
-      const flying = ballThrow
-        ? ballFlight(ballThrow.from, ballThrow.to, elapsed - ballThrow.startedAt)
-        : null;
-      if (!flying) ballThrow = null;
-      const ballMesh = objectMeshes.get("ball");
-      if (flying && ballMesh) {
-        raised(flying.position, flying.height, ballMesh.position);
-      }
 
       // Inside a building, the pet is drawn in there (on its bed, at the workbench) rather
       // than at the door, where the brain has it.
@@ -662,6 +656,7 @@ export async function createGardenScene(
       petFacing = placement.facing;
       pet.animate(state, elapsed, dt);
       camp.update(state, placement.position, facing, elapsed);
+      props.update(state, drawnAt, facing, elapsed);
       grass.update(
         placement.position,
         activity.kind === "moving",
@@ -672,35 +667,21 @@ export async function createGardenScene(
       // A marker floats over the building the pet's in: walk in to see it curled up inside.
       scenery.setInside(building ? building.kind : null, elapsed);
 
-      // While playing, the ball bounces around in front of the pet.
-      if (
-        ballMesh &&
-        state.activity.kind === "performing" &&
-        state.activity.commitment.objectId === "ball"
-      ) {
-        const bounce = Math.abs(Math.sin(elapsed * 6 + 1)) * 0.6;
-        const inFront = scale(
-          normalise({
-            x: placement.position.x + facing.x * 0.8,
-            y: placement.position.y + facing.y * 0.8,
-            z: placement.position.z + facing.z * 0.8,
-          }),
-          currentWorld.radius,
-        );
-        raised(inFront, bounce, ballMesh.position);
+      // The birds circle every bird tree, and hop about when the pet comes to chat.
+      for (const object of currentWorld.objects) {
+        if (object.name !== "bird tree") continue;
+        const tree = objectMeshes.get(object.id);
+        if (!tree?.visible) continue;
+        const chatting =
+          state.activity.kind === "performing" && state.activity.commitment.objectId === object.id;
+        tree.children
+          .filter((child) => child.name === "bird")
+          .forEach((bird, i) => {
+            const angle = elapsed * (chatting ? 1.6 : 0.6) + i * Math.PI;
+            const hop = chatting ? Math.abs(Math.sin(elapsed * 8 + i)) * 0.3 : 0;
+            bird.position.set(Math.cos(angle) * 1.7, 3.1 + hop + i * 0.4, Math.sin(angle) * 1.7);
+          });
       }
-
-      // The birds circle the tree, and hop about when the pet comes to chat.
-      const tree = objectMeshes.get("tree");
-      const chatting =
-        state.activity.kind === "performing" && state.activity.commitment.objectId === "tree";
-      tree?.children
-        .filter((child) => child.name === "bird")
-        .forEach((bird, i) => {
-          const angle = elapsed * (chatting ? 1.6 : 0.6) + i * Math.PI;
-          const hop = chatting ? Math.abs(Math.sin(elapsed * 8 + i)) * 0.3 : 0;
-          bird.position.set(Math.cos(angle) * 1.7, 3.1 + hop + i * 0.4, Math.sin(angle) * 1.7);
-        });
 
       // The first time the pet is known, start next to it.
       if (!arrived) {

@@ -39,10 +39,11 @@ export interface WorldObject {
 /**
  * An action that doesn't need an object: done on the spot (`here`, like camping for the night),
  * at a random spot the pet can walk straight to (`anywhere`), somewhere in a patch of long
- * grass (`long grass`), or at the edge of open water (`lakeside`, for fishing).
+ * grass (`long grass`), at the edge of open water (`lakeside`, for fishing), or a good way
+ * off, away from where it's been lately (`afar`, for exploring).
  */
 export interface FreeActionDef extends ActionDef {
-  readonly where: "here" | "anywhere" | "long grass" | "lakeside";
+  readonly where: "here" | "anywhere" | "long grass" | "lakeside" | "afar";
 }
 
 /**

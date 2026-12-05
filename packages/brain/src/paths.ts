@@ -417,12 +417,21 @@ function searchBetween(grid: Grid, from: Point, to: Point): ReturnType<typeof se
 const DETOUR = 1.5;
 
 /**
+ * Further than this, as the crow flies, the way isn't searched for at all: it's counted as
+ * reachable at `DETOUR` times the straight distance, like a search that gives up. Searching
+ * that far, at every decision, is slow; the way is found properly once the pet is nearer.
+ */
+const PLANNING_RANGE = 80;
+
+/**
  * How far it is to walk from one place to another, around obstacles (Infinity if there's no
  * way through). Cheap: the straight distance when nothing's in the way (the usual case),
  * otherwise a search, remembered for a while.
  */
 export function travelDistance(world: World, from: Point, to: Point): number {
-  if (lineIsClear(world, from, to)) return distance(from, to);
+  const straight = distance(from, to);
+  if (straight > PLANNING_RANGE) return straight * DETOUR;
+  if (lineIsClear(world, from, to)) return straight;
   const grid = gridFor(world);
   let remembered = recent.get(grid);
   if (!remembered) {
@@ -447,11 +456,42 @@ export function travelDistance(world: World, from: Point, to: Point): number {
 }
 
 /**
+ * Which places can be walked to from `from`, at all, however far: the whole stretch of
+ * walkable ground joined to it, found once (a flood fill over the grid, a few tens of
+ * milliseconds for the whole planet). Exact where `travelDistance` only estimates far off; for
+ * checking a layout (tests), not for every decision.
+ */
+export function reachableFrom(world: World, from: Point): (to: Point) => boolean {
+  const grid = gridFor(world);
+  const start = nearestFree(grid, cellAt(grid.cells, from));
+  const joined = new Uint8Array(grid.cells.count);
+  if (start >= 0) {
+    joined[start] = 1;
+    const queue = [start];
+    const neighbours: number[] = [];
+    while (queue.length > 0) {
+      const cell = queue.pop() ?? start;
+      for (const n of neighboursOf(grid.cells, cell, neighbours)) {
+        if (joined[n] || grid.blocked[n]) continue;
+        joined[n] = 1;
+        queue.push(n);
+      }
+    }
+  }
+  return (to) => {
+    const cell = nearestFree(grid, cellAt(grid.cells, to));
+    return cell >= 0 && joined[cell] === 1;
+  };
+}
+
+/**
  * A route from one place to another, around obstacles, or null if there's no way through.
  * Goes straight there when nothing's in the way.
  */
 export function routeTo(world: World, from: Point, to: Point): Route | null {
-  if (lineIsClear(world, from, to)) return { waypoints: [to], length: distance(from, to) };
+  const straight = distance(from, to);
+  if (straight > PLANNING_RANGE) return { waypoints: [to], length: straight * DETOUR };
+  if (lineIsClear(world, from, to)) return { waypoints: [to], length: straight };
   const grid = gridFor(world);
   const found = searchBetween(grid, from, to);
   if (found === "no way") return null;

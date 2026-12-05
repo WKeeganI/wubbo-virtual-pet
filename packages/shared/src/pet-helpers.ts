@@ -4,3 +4,8 @@ import type { PetState } from "@wubbo/brain";
 export function isUsingObject(state: PetState, objectId: string): boolean {
   return state.activity.kind !== "idle" && state.activity.commitment.objectId === objectId;
 }
+
+/** Whether the pet is playing with its ball (which it spawns wherever it is). */
+export function isPlaying(state: PetState): boolean {
+  return state.activity.kind !== "idle" && state.activity.commitment.action.id === "play";
+}

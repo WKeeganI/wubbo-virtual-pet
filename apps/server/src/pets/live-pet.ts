@@ -1,8 +1,6 @@
 import {
-  ballLanding,
   createRng,
   interact,
-  moveObject,
   tick,
   type BrainEvent,
   type InteractionKind,
@@ -10,18 +8,13 @@ import {
   type PetState,
   type World,
 } from "@wubbo/brain";
-import { isUsingObject, logLinesFor, type LogLine, type PetSnapshot } from "@wubbo/shared";
+import { isPlaying, logLinesFor, type LogLine, type PetSnapshot } from "@wubbo/shared";
 import type { StoredPet } from "./pet-store.ts";
 
 export interface LivePetOptions {
   readonly stored: StoredPet;
   /** The pet's latest events from the database, oldest first, to refill the log. */
   readonly recentEvents: readonly BrainEvent[];
-  /**
-   * Where a thrown ball lands (numbers in [0, 1), see the brain's `ballLanding`). The ball
-   * isn't the brain, so this needn't be seeded, but the tests pass a fixed one.
-   */
-  readonly random: () => number;
   /** How many log lines to keep in memory. */
   readonly logLimit?: number;
 }
@@ -70,11 +63,12 @@ const EPSILON_MS = 1e-6;
  * tests can drive it step by step, like the brain itself.
  */
 export function createLivePet(options: LivePetOptions): LivePet {
-  const { stored, random } = options;
+  const { stored } = options;
   const logLimit = options.logLimit ?? DEFAULT_LOG_LIMIT;
   const rng = createRng(stored.rngState);
   let state = stored.state;
-  let world: World = stored.world;
+  // The world doesn't change as the pet lives in it (it spawns what it uses, and puts it away).
+  const world: World = stored.world;
   let simNowMs = stored.simNowMs;
   let unsaved: BrainEvent[] = [];
 
@@ -142,17 +136,14 @@ export function createLivePet(options: LivePetOptions): LivePet {
     },
 
     interact(kind) {
-      let worldChanged = false;
-      if (kind === "throwBall") {
-        if (isUsingObject(state, "ball")) {
-          return { ok: false, error: `${state.name} has the ball right now` };
-        }
-        world = moveObject(world, "ball", ballLanding(world, state.position, random));
-        worldChanged = true;
+      // Its ball is something it spawns: a throw just pops it up and sends it flying to it
+      // (the page draws that), unless it's busy playing with it already.
+      if (kind === "throwBall" && isPlaying(state)) {
+        return { ok: false, error: `${state.name} is already playing with its ball` };
       }
       const result = interact(state, kind, simNowMs);
       state = result.state;
-      return { ok: true, lines: record([result.event]), worldChanged };
+      return { ok: true, lines: record([result.event]), worldChanged: false };
     },
 
     applySettings(name, personality) {

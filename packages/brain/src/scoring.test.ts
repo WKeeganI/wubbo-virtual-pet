@@ -70,17 +70,17 @@ describe("choosing what to do", () => {
     expect(choiceFor({ hunger: 25, energy: 35 }).decision.actionId).toBe("eat");
   });
 
-  it("of two identical bowls, the pet walks to the nearer one", () => {
-    const bowl = world.objects.find((o) => o.id === "bowl");
-    if (!bowl) throw new Error("starter world has no bowl");
-    const twoBowls: World = {
+  it("of two identical berry bushes, the pet walks to the nearer one", () => {
+    const bush = world.objects.find((o) => o.name === "berry bush");
+    if (!bush) throw new Error("starter world has no berry bushes");
+    const twoBushes: World = {
       ...world,
       objects: [
-        { ...bowl, id: "far-bowl", position: offset(HOME, 10, 10) },
-        { ...bowl, id: "near-bowl", position: offset(HOME, 1, 0) },
+        { ...bush, id: "far-bush", position: offset(HOME, 10, 10) },
+        { ...bush, id: "near-bush", position: offset(HOME, 1, 0) },
       ],
     };
-    expect(choiceFor({ hunger: 15 }, {}, twoBowls).decision.objectId).toBe("near-bowl");
+    expect(choiceFor({ hunger: 15 }, {}, twoBushes).decision.objectId).toBe("near-bush");
   });
 });
 
@@ -112,7 +112,7 @@ describe("explaining a decision", () => {
     const { decision } = choiceFor(
       { hunger: 90 },
       {},
-      { ...world, freeActions: [], objects: world.objects.filter((o) => o.id === "bowl") },
+      { ...world, freeActions: [], objects: world.objects.filter((o) => o.name === "berry bush") },
     );
     expect(decision.breakdown.helps[0]?.gain).toBe(10);
   });
@@ -152,8 +152,10 @@ describe("enjoyment and boredom", () => {
     const choose = (personality: Partial<Personality>) =>
       decide(petWith(personality), world, noJitter, createRng(1), NOON).decision.actionId;
     expect(choose({ sociable: 1 })).toBe("chat");
-    expect(choose({ tidy: 1 })).toBe("bathe");
-    expect(choose({ curious: 1 })).toBe("wander");
+    // A wash in a spring, or a swim.
+    expect(["bathe", "swim"]).toContain(choose({ tidy: 1 }));
+    // Off exploring: wandering, setting off somewhere new, or looking round a building.
+    expect(["wander", "journey", "explore"]).toContain(choose({ curious: 1 }));
   });
 
   it("a playful pet enjoys hiding in the long grass; a lazy one doesn't", () => {
@@ -198,7 +200,7 @@ describe("enjoyment and boredom", () => {
         needs: { ...content, hunger: 10 },
         personality: { playful: 1 },
       }),
-      recent: [{ key: "bowl.eat", atMs: 0, seconds: 2 * HOUR }],
+      recent: [{ key: "berries-1-town.eat", atMs: 0, seconds: 2 * HOUR }],
     };
     expect(decide(pet, world, noJitter, createRng(1), NOON).decision.actionId).toBe("eat");
   });

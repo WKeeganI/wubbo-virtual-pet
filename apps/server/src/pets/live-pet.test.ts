@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { distance } from "@wubbo/brain";
 import { openDatabase } from "../db/database.ts";
 import { createLivePet } from "./live-pet.ts";
 import { createNewPet } from "./new-pet.ts";
@@ -16,11 +15,9 @@ function newStoredPet(overrides: Partial<StoredPet> = {}): StoredPet {
   };
 }
 
-const fixedRandom = () => 0.75;
-
 describe("live pet", () => {
   it("advances in whole steps up to the target time and keeps a log", () => {
-    const pet = createLivePet({ stored: newStoredPet(), recentEvents: [], random: fixedRandom });
+    const pet = createLivePet({ stored: newStoredPet(), recentEvents: [] });
     const start = pet.simNowMs;
     const lines = pet.advanceTo(start + 2 * HOUR_MS + 500, 1);
     expect(pet.simNowMs).toBe(start + 2 * HOUR_MS);
@@ -37,11 +34,11 @@ describe("live pet", () => {
     const start = created.simNowMs;
 
     // One pet runs for two hours without stopping.
-    const uninterrupted = createLivePet({ stored: created, recentEvents: [], random: fixedRandom });
+    const uninterrupted = createLivePet({ stored: created, recentEvents: [] });
     uninterrupted.advanceTo(start + 2 * HOUR_MS, 1);
 
     // Another runs for one hour, is saved, "restarts" from the database and runs one more.
-    const first = createLivePet({ stored: created, recentEvents: [], random: fixedRandom });
+    const first = createLivePet({ stored: created, recentEvents: [] });
     first.advanceTo(start + HOUR_MS, 1);
     const { pet, events } = first.takeUnsaved();
     store.save(pet, events, BORN + HOUR_MS);
@@ -51,7 +48,6 @@ describe("live pet", () => {
     const second = createLivePet({
       stored: reloaded,
       recentEvents: store.recentEvents(reloaded.id, 200),
-      random: fixedRandom,
     });
     second.advanceTo(start + 2 * HOUR_MS, 1);
 
@@ -69,7 +65,6 @@ describe("live pet", () => {
         state: { ...stored.state, needs: { ...stored.state.needs, hunger: 30 } },
       },
       recentEvents: [],
-      random: fixedRandom,
     });
     const result = pet.interact("feed");
     expect(result).toMatchObject({ ok: true, worldChanged: false });
@@ -77,42 +72,42 @@ describe("live pet", () => {
     expect(pet.log(1)[0]?.text).toBe("Pebble was given a snack");
   });
 
-  it("throwing the ball lands it a few metres from the pet", () => {
-    const pet = createLivePet({ stored: newStoredPet(), recentEvents: [], random: fixedRandom });
-    const before = pet.snapshot().world.objects.find((o) => o.id === "ball")?.position;
+  it("throwing its ball gives the pet a moment of fun, and moves nothing in the world", () => {
+    const pet = createLivePet({ stored: newStoredPet(), recentEvents: [] });
+    const before = pet.snapshot().world;
     const result = pet.interact("throwBall");
-    const after = pet.snapshot().world.objects.find((o) => o.id === "ball")?.position;
-    expect(result).toMatchObject({ ok: true, worldChanged: true });
-    expect(after).not.toEqual(before);
-    if (!after) throw new Error("the ball went missing");
-    expect(distance(pet.snapshot().pet.position, after)).toBeLessThanOrEqual(12.001);
+    expect(result).toMatchObject({ ok: true, worldChanged: false });
+    expect(pet.snapshot().world).toEqual(before);
+    expect(pet.log(1)[0]?.text).toBe("Pebble caught its ball");
   });
 
-  it("won't throw the ball while the pet is playing with it", () => {
+  it("won't throw its ball while it's busy playing with it", () => {
     const stored = newStoredPet();
-    const ball = stored.world.objects.find((o) => o.id === "ball");
-    const action = ball?.actions[0];
-    if (!ball || !action) throw new Error("the starter world has no ball to play with");
+    const action = stored.world.freeActions.find((a) => a.id === "play");
+    if (!action) throw new Error("the starter world has no ball to play with");
+    // Done on the spot, wherever it is: the commitment keeps the plain action.
+    const { where, ...play } = action;
+    expect(where).toBe("here");
     const playing: StoredPet = {
       ...stored,
       state: {
         ...stored.state,
         activity: {
           kind: "performing",
-          commitment: { action, objectId: "ball", target: ball.position, path: [] },
+          commitment: { action: play, objectId: null, target: stored.state.position, path: [] },
           remainingSeconds: 60,
         },
       },
     };
-    const pet = createLivePet({ stored: playing, recentEvents: [], random: fixedRandom });
+    const pet = createLivePet({ stored: playing, recentEvents: [] });
     expect(pet.interact("throwBall")).toEqual({
       ok: false,
-      error: "Pebble has the ball right now",
+      error: "Pebble is already playing with its ball",
     });
   });
 
   it("catches up on missed time, up to the cap, then jumps the clock", () => {
-    const pet = createLivePet({ stored: newStoredPet(), recentEvents: [], random: fixedRandom });
+    const pet = createLivePet({ stored: newStoredPet(), recentEvents: [] });
     const start = pet.simNowMs;
     const hungerBefore = pet.state.needs.hunger;
     const result = pet.catchUp(start + 30 * HOUR_MS, 24 * 3600);
@@ -123,7 +118,7 @@ describe("live pet", () => {
   });
 
   it("a short gap is simulated in full", () => {
-    const pet = createLivePet({ stored: newStoredPet(), recentEvents: [], random: fixedRandom });
+    const pet = createLivePet({ stored: newStoredPet(), recentEvents: [] });
     const start = pet.simNowMs;
     const result = pet.catchUp(start + 90 * 60_000, 24 * 3600);
     expect(result).toMatchObject({ simulatedSeconds: 5400, skippedSeconds: 0 });
@@ -131,14 +126,14 @@ describe("live pet", () => {
   });
 
   it("takes the unsaved events once, then starts afresh", () => {
-    const pet = createLivePet({ stored: newStoredPet(), recentEvents: [], random: fixedRandom });
+    const pet = createLivePet({ stored: newStoredPet(), recentEvents: [] });
     pet.interact("pet");
     expect(pet.takeUnsaved().events).toHaveLength(1);
     expect(pet.takeUnsaved().events).toHaveLength(0);
   });
 
   it("applies a new name and personality from the config", () => {
-    const pet = createLivePet({ stored: newStoredPet(), recentEvents: [], random: fixedRandom });
+    const pet = createLivePet({ stored: newStoredPet(), recentEvents: [] });
     pet.applySettings("Mochi", { ...pet.state.personality, lazy: 1 });
     expect(pet.state.name).toBe("Mochi");
     expect(pet.state.personality.lazy).toBe(1);

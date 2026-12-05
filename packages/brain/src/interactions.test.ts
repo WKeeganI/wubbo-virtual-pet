@@ -48,13 +48,13 @@ describe("visitor interactions", () => {
     expect(describeEvent(event, "Pebble")).toBe("Pebble was given a snack");
   });
 
-  it("throwing the ball moves it without changing the original world", () => {
+  it("moving an object gives a new world and leaves the original alone", () => {
     const world = createStarterWorld();
-    const before = world.objects.find((o) => o.id === "ball")?.position;
+    const before = world.objects.find((o) => o.id === "boat")?.position;
     const landing = offset(HOME, -9, 9);
-    const moved = moveObject(world, "ball", landing);
-    expect(moved.objects.find((o) => o.id === "ball")?.position).toEqual(landing);
-    expect(world.objects.find((o) => o.id === "ball")?.position).toEqual(before);
+    const moved = moveObject(world, "boat", landing);
+    expect(moved.objects.find((o) => o.id === "boat")?.position).toEqual(landing);
+    expect(world.objects.find((o) => o.id === "boat")?.position).toEqual(before);
   });
 
   it("a thrown ball lands a few metres from the pet, on open ground", () => {

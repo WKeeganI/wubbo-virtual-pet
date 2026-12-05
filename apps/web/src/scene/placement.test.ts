@@ -27,7 +27,8 @@ const EAST = Math.PI / 2;
 
 function heading(position: Point, kind: "moving" | "performing", path = [bowlAt]): PetState {
   const pet = createPet({ name: "Wubbo", position });
-  const commitment = { action: eat, objectId: "bowl", target: bowlAt, path };
+  // (Named, not id-ed: placePet falls back to the id as the name when not given the objects.)
+  const commitment = { action: eat, objectId: "berry bush", target: bowlAt, path };
   return {
     ...pet,
     activity: kind === "moving" ? { kind, commitment } : { kind, commitment, remainingSeconds: 30 },
@@ -45,8 +46,8 @@ describe("placing the pet on the planet", () => {
     expect(facingAlong(placement.facing, HOME, EAST)).toBeCloseTo(1, 3);
   });
 
-  it("stops beside the bowl instead of standing in it", () => {
-    // The brain has the pet at the bowl's centre; it should be drawn 0.95 m back, facing it.
+  it("stops beside a berry bush instead of standing in it", () => {
+    // The brain has the pet at the bush's centre; it should be drawn 0.95 m back, facing it.
     const arriving = placePet(heading(at(3.9, 0), "moving"), north);
     const eating = placePet(heading(bowlAt, "performing"), arriving.facing);
     expect(distance(eating.position, bowlAt)).toBeCloseTo(0.95);

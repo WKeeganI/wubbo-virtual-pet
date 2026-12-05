@@ -1,3 +1,4 @@
+import type { Point } from "./planet.ts";
 import type { Tuning } from "./tuning.ts";
 import { activityOf } from "./world.ts";
 
@@ -8,6 +9,8 @@ export interface RecentAction {
   readonly atMs: number;
   /** How long it takes, so an hour of chatting counts for more than a five-minute sit. */
   readonly seconds: number;
+  /** Where it was done, so the pet knows where it's been lately (and can go somewhere new). */
+  readonly at?: Point | undefined;
 }
 
 /**

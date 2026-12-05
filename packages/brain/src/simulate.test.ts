@@ -46,23 +46,29 @@ describe("a simulated day", () => {
 
   it.each(SEEDS)("does a bit of everything (seed %i)", (seed) => {
     const done = new Set(summarizeActivities(runDay(seed).events).map((a) => a.label));
-    for (const label of [
-      "eating from the bowl",
-      "camping out for the night",
-      "splashing in the pond",
-      "chatting with the birds in the tree",
-    ]) {
-      expect(done).toContain(label);
-    }
-    // Something for fun: the ball, a look round a building, fishing or the boat.
-    const fun = [
-      "playing with the ball",
-      "having a look around a cottage",
-      "having a look around the house",
-      "fishing at the lake",
-      "rowing about on the lake",
-    ];
-    expect(fun.some((label) => done.has(label))).toBe(true);
+    const didAnyOf = (labels: readonly string[]) => labels.some((label) => done.has(label));
+    // Out in the wild: something to eat, a wash, company and a night's camp, wherever it is.
+    expect(didAnyOf(["eating berries", "eating cactus fruit"])).toBe(true);
+    expect(
+      didAnyOf([
+        "splashing in a spring",
+        "soaking in a hot spring",
+        "splashing in an oasis",
+        "swimming in the lake",
+      ]),
+    ).toBe(true);
+    expect(done).toContain("chatting with the birds in a tree");
+    expect(done).toContain("camping out for the night");
+    // And something for fun.
+    expect(
+      didAnyOf([
+        "setting off to explore",
+        "playing with the ball",
+        "having a look around a cottage",
+        "fishing at the lake",
+        "rowing about on the lake",
+      ]),
+    ).toBe(true);
   });
 
   it("a lazy pet spends more of its day resting and less on the move than an average one", () => {
@@ -194,10 +200,11 @@ describe("a simulated week", () => {
         DEFAULT_TUNING,
       )?.key;
     // Favourites are activities, wherever they're done.
-    expect(favouriteOf({ playful: 1 })).toBe("fish");
+    // Playing with its own ball (wherever it is), or fishing.
+    expect(["play", "fish"]).toContain(favouriteOf({ playful: 1 }));
     expect(favouriteOf({ sociable: 1 })).toBe("chat");
-    // Curiosity is about exploring: looking round buildings, or wandering.
-    expect(["explore", "wander"]).toContain(favouriteOf({ curious: 1 }));
+    // Curiosity is about exploring: setting off somewhere new, looking round, wandering.
+    expect(["journey", "explore", "wander"]).toContain(favouriteOf({ curious: 1 }));
     expect(favouriteOf({ tidy: 1 })).toBe("bathe");
     expect(favouriteOf({ foodie: 1 })).toBe("eat");
   });

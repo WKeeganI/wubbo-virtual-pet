@@ -2,12 +2,10 @@ import {
   createRng,
   digestTitle,
   interact,
-  moveObject,
   tick,
   type BrainEvent,
   type InteractionKind,
   type PetState,
-  type Point,
   type World,
   writeDigest,
 } from "@wubbo/brain";
@@ -43,9 +41,8 @@ export interface PetSim {
   /** Advances by `realSeconds` of wall-clock time, scaled by the speed. */
   advance(realSeconds: number): void;
   setSpeed(speed: Speed): void;
-  interact(kind: Exclude<InteractionKind, "throwBall">): void;
-  /** Throws the ball to a new spot. */
-  throwBall(to: Point): void;
+  /** A visitor feeds, pats or throws the pet its ball. */
+  interact(kind: InteractionKind): void;
 }
 
 /**
@@ -58,7 +55,7 @@ export function createPetSim(options: PetSimOptions): PetSim {
   const rng = createRng(options.seed);
   const logLimit = options.logLimit ?? 8;
   let state = options.pet;
-  let world = options.world;
+  const world = options.world;
   let nowMs = options.startMs;
   let speed: Speed = 1;
   let log: LogLine[] = [];
@@ -118,13 +115,6 @@ export function createPetSim(options: PetSimOptions): PetSim {
 
     interact(kind) {
       const result = interact(state, kind, nowMs);
-      state = result.state;
-      record([result.event]);
-    },
-
-    throwBall(to) {
-      world = moveObject(world, "ball", to);
-      const result = interact(state, "throwBall", nowMs);
       state = result.state;
       record([result.event]);
     },

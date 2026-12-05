@@ -1,6 +1,5 @@
 import type { Reaction } from "./scene/reactions.ts";
 import {
-  ballLanding,
   createPet,
   createRng,
   createStarterWorld,
@@ -155,7 +154,6 @@ function localMode(
     startMs,
   });
 
-  const throwRng = createRng(seed ^ 0x5eed);
   const hud = createHud(hudElement, {
     onFeed: () => {
       viewHandlers.react("feed");
@@ -167,7 +165,7 @@ function localMode(
     },
     onThrowBall: () => {
       viewHandlers.react("throw");
-      sim.throwBall(ballLanding(sim.world, sim.state.position, () => throwRng.next()));
+      sim.interact("throwBall");
     },
     onDigest: () => {
       hud.showDigests(sim.state.name, sim.digests);

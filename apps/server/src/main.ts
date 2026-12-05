@@ -58,7 +58,6 @@ function main() {
   const live = createLivePet({
     stored,
     recentEvents: store.recentEvents(stored.id, EVENTS_TO_RESTORE),
-    random: Math.random,
   });
   // The config is where personal settings live, so a changed name or personality applies.
   live.applySettings(config.pet.name, createPersonality(config.pet.personality));

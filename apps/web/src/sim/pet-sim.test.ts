@@ -1,5 +1,5 @@
-import { createPet, createStarterWorld, HOME, offset } from "@wubbo/brain";
-import { isUsingObject } from "@wubbo/shared";
+import { createPet, createStarterWorld } from "@wubbo/brain";
+import { isPlaying } from "@wubbo/shared";
 import { describe, expect, it } from "vitest";
 import { createPetSim } from "./pet-sim.ts";
 
@@ -47,7 +47,7 @@ describe("the browser simulation", () => {
   it("logs the pet's decisions in its own name, newest first", () => {
     const sim = newSim({ hunger: 10 });
     sim.advance(1);
-    expect(sim.log[0]?.text).toMatch(/^Pebble starts eating from the bowl/);
+    expect(sim.log[0]?.text).toMatch(/^Pebble starts eating/);
     sim.interact("pet");
     expect(sim.log[0]?.text).toBe("Pebble got a pat");
   });
@@ -75,18 +75,19 @@ describe("the browser simulation", () => {
     expect(sim.state.needs.hunger).toBe(50);
   });
 
-  it("throwing the ball moves it to where it was thrown", () => {
+  it("throwing its ball is a moment of fun that moves nothing in the world", () => {
     const sim = newSim();
-    const landing = offset(HOME, -8, 8);
-    sim.throwBall(landing);
-    expect(sim.world.objects.find((o) => o.id === "ball")?.position).toEqual(landing);
+    const world = sim.world;
+    sim.interact("throwBall");
+    expect(sim.world).toEqual(world);
+    expect(sim.log[0]?.text).toBe("Pebble caught its ball");
   });
 
-  it("knows when the pet has the ball (so the HUD can stop it being thrown away)", () => {
+  it("knows when the pet's playing with its ball (so the HUD can say a throw must wait)", () => {
     const sim = newSim({ fun: 5 });
     sim.advance(1);
     expect(sim.state.lastDecision?.actionId).toBe("play");
-    expect(isUsingObject(sim.state, "ball")).toBe(true);
+    expect(isPlaying(sim.state)).toBe(true);
   });
 
   it("collects a Daily Digest, titled with the pet's name, each time the pet goes to sleep", () => {

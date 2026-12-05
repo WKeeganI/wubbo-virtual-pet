@@ -23,7 +23,7 @@ const HOUR = 60 * MINUTE;
  * Bump this whenever the layout changes: saved pets in an older layout move to the new one.
  * (7 and 8 were a city planet, tried and reverted.)
  */
-export const STARTER_WORLD_VERSION = 10;
+export const STARTER_WORLD_VERSION = 11;
 
 /** The planet's radius: about 628 m round, room for its biomes. */
 export const PLANET_RADIUS = 100;
@@ -69,73 +69,18 @@ function exploreAction(label: string): ActionDef {
 }
 
 /**
- * Where everything the pet uses sits. Each building's object is just outside its door: the
- * pet walks to the door and goes in. The buildings themselves are obstacles, behind it.
+ * The few things that are one of a kind, laid out from home: the first cottage (where Wubbo
+ * once lived; he has no home now, and sleeps wherever he is) and the boat. Food, springs and
+ * bird trees are scattered over the whole planet with the rest of the layout, and he spawns
+ * his own bowl, ball and tub wherever he is (free actions), so he can roam. A building's object is just outside its door: the pet walks to the door and
+ * goes in. The buildings themselves are obstacles, behind it.
  */
 const OBJECTS: readonly WorldObject[] = [
   {
-    id: "house",
-    name: "house",
+    id: "cottage-0",
+    name: "cottage",
     position: fromHome(-15, -12),
-    // Like any building, somewhere to have a look round. Wubbo sleeps wherever he is now:
-    // camping and naps are free actions (createStarterWorld).
-    actions: [exploreAction("having a look around the house")],
-  },
-  {
-    id: "bowl",
-    name: "food bowl",
-    position: fromHome(-10, -9),
-    actions: [
-      {
-        id: "eat",
-        label: "eating from the bowl",
-        durationSeconds: 6 * MINUTE,
-        effects: { hunger: 45, hygiene: -3 },
-        tags: ["food"],
-      },
-    ],
-  },
-  {
-    id: "ball",
-    name: "ball",
-    position: fromHome(3, 6),
-    actions: [
-      {
-        id: "play",
-        label: "playing with the ball",
-        durationSeconds: 15 * MINUTE,
-        effects: { fun: 30, energy: -6, hygiene: -4 },
-        tags: ["play"],
-      },
-    ],
-  },
-  {
-    id: "pond",
-    name: "pond",
-    position: fromHome(9, 15),
-    actions: [
-      {
-        id: "bathe",
-        label: "splashing in the pond",
-        durationSeconds: 10 * MINUTE,
-        effects: { hygiene: 45, fun: 5, energy: -0.5 },
-        tags: ["clean"],
-      },
-    ],
-  },
-  {
-    id: "tree",
-    name: "tree",
-    position: fromHome(13, -12),
-    actions: [
-      {
-        id: "chat",
-        label: "chatting with the birds in the tree",
-        durationSeconds: 12 * MINUTE,
-        effects: { social: 30, fun: 4 },
-        tags: ["social"],
-      },
-    ],
+    actions: [exploreAction("having a look around a cottage")],
   },
   {
     id: "boat",
@@ -185,15 +130,14 @@ function building(
   };
 }
 
-/** Wubbo's house, its door facing south. (The town's cottages are laid out with the rest.) */
+/** The first cottage, its door facing south. (The town's others are laid out with the rest.) */
 const BUILDINGS: readonly Obstacle[] = [
-  building("house", Math.PI, 4, { halfWidth: 3, halfDepth: 2.6, height: 3.2 }),
+  building("cottage-0", Math.PI, 4, { halfWidth: 3, halfDepth: 2.6, height: 3.2 }),
 ];
 
 /** Open space kept around things: nothing grows here, so the garden reads clearly. */
 const CLEARINGS: readonly { at: Point; radius: number }[] = [
   { at: HOME, radius: 6 }, // where the pet starts
-  { at: objectAt("pond"), radius: 6 }, // the pond is drawn about 3.2 m across
   ...OBJECTS.map((o) => ({ at: o.position, radius: 4 })),
 ];
 
@@ -269,6 +213,75 @@ function tooCloseTo(placed: Placement, p: Point, spacing: number): boolean {
   return placed.near(p).some((o) => o.shape === "circle" && distance(p, o.at) < spacing);
 }
 
+/** Eating something growing wild: a quick meal. */
+const eating = (label: string): ActionDef => ({
+  id: "eat",
+  label,
+  durationSeconds: 6 * MINUTE,
+  effects: { hunger: 45, hygiene: -3 },
+  tags: ["food"],
+});
+/** A wash in fresh water, and a bit of fun splashing about. */
+const washing = (label: string, extra: ActionDef["effects"] = {}): ActionDef => ({
+  id: "bathe",
+  label,
+  durationSeconds: 10 * MINUTE,
+  effects: { hygiene: 45, fun: 5, energy: -0.5, ...extra },
+  tags: ["clean"],
+});
+
+/**
+ * The things Wubbo needs, growing or flowing wild all over the planet, so he can eat, wash and
+ * find company wherever he roams: how many of each go in which biome. The snow and the desert
+ * have few, so they're proper trips.
+ */
+const WILD_THINGS: readonly {
+  readonly id: string;
+  readonly name: string;
+  readonly action: ActionDef;
+  readonly counts: Partial<Record<Biome, number>>;
+}[] = [
+  {
+    id: "berries",
+    name: "berry bush",
+    action: eating("eating berries"),
+    counts: { forest: 24, town: 2, beach: 2, snow: 3 },
+  },
+  {
+    id: "cactus-fruit",
+    name: "cactus fruit",
+    action: eating("eating cactus fruit"),
+    counts: { desert: 4 },
+  },
+  {
+    id: "spring",
+    name: "spring",
+    action: washing("splashing in a spring"),
+    counts: { forest: 12, town: 1 },
+  },
+  {
+    id: "hot-spring",
+    name: "hot spring",
+    action: washing("soaking in a hot spring", { fun: 8, energy: 2 }),
+    counts: { snow: 3 },
+  },
+  { id: "oasis", name: "oasis", action: washing("splashing in an oasis"), counts: { desert: 2 } },
+  {
+    id: "birds",
+    name: "bird tree",
+    action: {
+      id: "chat",
+      label: "chatting with the birds in a tree",
+      durationSeconds: 12 * MINUTE,
+      effects: { social: 30, fun: 4 },
+      tags: ["social"],
+    },
+    counts: { forest: 14, town: 2, beach: 2, snow: 3 },
+  },
+];
+/** How far apart wild things are, metres: so each is a place of its own. */
+const WILD_SPACING = 10;
+
 /** A random spot in one of `biomes` that passes `ok`, or null if none turns up in `tries`. */
 function spotIn(
   rng: Rng,
@@ -295,7 +308,7 @@ const SHARE = { forest: 0.6 } as const;
  * Clearings round everything the pet uses and trails between them stay open, so it can
  * always get about; the pet finds its way round the rest (paths.ts).
  */
-function layOutPlanet(): { obstacles: Obstacle[]; doors: WorldObject[] } {
+function layOutPlanet(): { obstacles: Obstacle[]; objects: WorldObject[] } {
   const rng = createRng(LAYOUT_SEED);
   const placed = createPlacement();
   for (const b of BUILDINGS) placed.add(b);
@@ -306,9 +319,12 @@ function layOutPlanet(): { obstacles: Obstacle[]; doors: WorldObject[] } {
   const cottages: Obstacle[] = [];
   /** The cottages' doors: something to do inside each (see the cottage loop below). */
   const doors: WorldObject[] = [];
+  /** The wild things (berries, springs, bird trees): clearings round each, like the doors. */
+  const wild: WorldObject[] = [];
   const nearCottage = (p: Point, margin: number) =>
     cottages.some((c) => distanceToObstacle(c, p) < margin) ||
-    doors.some((d) => distance(d.position, p) < margin + 2);
+    doors.some((d) => distance(d.position, p) < margin + 2) ||
+    wild.some((w) => distance(w.position, p) < margin + 2.5);
   const open = (p: Point, margin: number) =>
     !inClearing(p, margin) &&
     !onTrail(p, margin) &&
@@ -389,11 +405,33 @@ function layOutPlanet(): { obstacles: Obstacle[]; doors: WorldObject[] } {
     doors.push({
       id,
       name: "cottage",
-      // As far out as the house's door spot, so it's clearly clear of the wall.
+      // As far out as the first cottage's door spot, so it's clearly clear of the wall.
       position: travel(at, facing, halfDepth + 1.2),
       actions: [exploreAction("having a look around a cottage")],
     });
   }
+  // Wild things to eat, wash in and chat at, all over the planet, each in a clearing of its
+  // own. The beach is too small to find by chance, so its spots come from round the lake.
+  const { lake: water } = STARTER_BIOMES;
+  const aroundTheLake = () =>
+    travel(water.at, rng.next() * Math.PI * 2, water.radius + 2 + rng.next() * 6);
+  for (const thing of WILD_THINGS) {
+    for (const [biome, count] of Object.entries(thing.counts) as [Biome, number][]) {
+      for (let made = 0, attempt = 0; made < count && attempt < 4000; attempt++) {
+        const at = biome === "beach" ? aroundTheLake() : randomPoint(rng, PLANET_RADIUS);
+        if (STARTER_BIOMES.at(at) !== biome || !open(at, 2.5)) continue;
+        if (wild.some((w) => distance(w.position, at) < WILD_SPACING)) continue;
+        wild.push({
+          id: `${thing.id}-${(made + 1).toString()}-${biome}`,
+          name: thing.name,
+          position: at,
+          actions: [thing.action],
+        });
+        made++;
+      }
+    }
+  }
+
   scatter(["town"], 12, 4, tree);
   scatter(["town"], 18, 2, (p) =>
     circle("bush", p, randomBetween(rng, 0.45, 0.7), randomBetween(rng, 0.6, 0.9)),
@@ -424,7 +462,7 @@ function layOutPlanet(): { obstacles: Obstacle[]; doors: WorldObject[] } {
     const radius = randomBetween(rng, 0.3, 0.75);
     return circle("rock", p, radius, radius * 0.9);
   });
-  return { obstacles: placed.all, doors };
+  return { obstacles: placed.all, objects: [...doors, ...wild] };
 }
 
 /** The long grass has its own seed, so adding it didn't move a single tree. */
@@ -465,23 +503,23 @@ function layOutMeadows(obstacles: readonly Obstacle[], doors: readonly WorldObje
 }
 
 /** Computed once: the layout never changes. */
-let layout: { obstacles: readonly Obstacle[]; doors: readonly WorldObject[] } | null = null;
+let layout: { obstacles: readonly Obstacle[]; objects: readonly WorldObject[] } | null = null;
 let meadows: readonly Meadow[] | null = null;
 
 /**
- * A small planet with the basics in a town at home: food, a ball, a pond, a tree full of birds,
- * and a house and cottages to look round. Wubbo naps and camps for the night wherever it is.
- * Round the town: a lake to fish in with a beach, forest with long grass to hide in, a desert
- * on the far side and snow at the poles.
+ * A small planet to roam: a town of cottages to look round, a boat on the lake, and berries,
+ * springs and bird trees out in every biome (forest, beach, desert, snow). Wubbo has no home:
+ * he spawns his bowl, ball and tub wherever he is, naps and camps for the night wherever he
+ * is, and keeps setting off to explore somewhere new.
  */
 export function createStarterWorld(): World {
   layout ??= layOutPlanet();
-  meadows ??= layOutMeadows(layout.obstacles, layout.doors);
+  meadows ??= layOutMeadows(layout.obstacles, layout.objects);
   const { lake } = STARTER_BIOMES;
   return {
     version: STARTER_WORLD_VERSION,
     radius: PLANET_RADIUS,
-    objects: [...OBJECTS, ...layout.doors],
+    objects: [...OBJECTS, ...layout.objects],
     obstacles: layout.obstacles,
     meadows,
     waters: [{ at: lake.at, radius: lake.radius }],
@@ -492,8 +530,8 @@ export function createStarterWorld(): World {
         where: "anywhere",
         durationSeconds: 10 * MINUTE,
         // A pastime: it restores nothing, so the pet only wanders when it feels like it
-        // (curiosity) or is bored of sitting. Fun comes from the ball, the birds, the pond,
-        // the buildings and fishing.
+        // (curiosity) or is bored of sitting. Fun comes from its ball, the birds, the springs,
+        // the buildings, the lake and exploring.
         effects: {},
         tags: ["explore"],
       },
@@ -537,7 +575,7 @@ export function createStarterWorld(): World {
         durationSeconds: 45 * MINUTE,
         effects: { energy: 12 },
         tags: ["rest"],
-        // Settling down takes a little doing, as the walk to the house used to: without it a
+        // Settling down takes a little doing, as a walk to a bed would: without it a
         // content pet naps whenever it's bored of sitting.
         costsEffort: true,
       },
@@ -550,6 +588,56 @@ export function createStarterWorld(): World {
         effects: { fun: 14, hunger: 4, energy: -2 },
         tags: ["play", "food"],
         costsEffort: true,
+      },
+      // Things Wubbo spawns where he is when he decides to use them: his bowl, his ball and
+      // his tub. A little less good than the wild (a berry bush fills him more, a spring is
+      // more fun), so he still goes to one when it's near, but never stranded without.
+      {
+        id: "eat",
+        label: "eating from its bowl",
+        where: "here",
+        durationSeconds: 6 * MINUTE,
+        effects: { hunger: 35, hygiene: -3 },
+        tags: ["food"],
+        costsEffort: true,
+      },
+      {
+        id: "play",
+        label: "playing with its ball",
+        where: "here",
+        durationSeconds: 15 * MINUTE,
+        effects: { fun: 26, energy: -6, hygiene: -4 },
+        tags: ["play"],
+      },
+      {
+        id: "bathe",
+        label: "having a bath in its tub",
+        where: "here",
+        durationSeconds: 10 * MINUTE,
+        effects: { hygiene: 35, fun: 3, energy: -0.5 },
+        tags: ["clean"],
+        costsEffort: true,
+      },
+      {
+        id: "swim",
+        label: "swimming in the lake",
+        where: "lakeside",
+        // A wash and a bit of fun at once, for a pet down by the lake.
+        durationSeconds: 15 * MINUTE,
+        effects: { hygiene: 45, fun: 10, energy: -3 },
+        tags: ["clean", "play"],
+        costsEffort: true,
+      },
+      {
+        id: "journey",
+        label: "setting off to explore",
+        where: "afar",
+        // Off somewhere new, away from where it's been lately (journeySpot in scoring.ts):
+        // what keeps Wubbo roaming the planet rather than staying round one spot. Curious
+        // pets most, but all pets like seeing somewhere new.
+        durationSeconds: 15 * MINUTE,
+        effects: { fun: 12, energy: -2 },
+        tags: ["explore"],
       },
     ],
   };

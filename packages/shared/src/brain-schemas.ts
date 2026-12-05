@@ -86,7 +86,7 @@ export const actionDefSchema: z.ZodType<ActionDef> = z.strictObject(actionShape)
 
 const freeActionDefSchema: z.ZodType<FreeActionDef> = z.strictObject({
   ...actionShape,
-  where: z.enum(["here", "anywhere", "long grass", "lakeside"]),
+  where: z.enum(["here", "anywhere", "long grass", "lakeside", "afar"]),
 });
 
 const worldObjectSchema: z.ZodType<WorldObject> = z.strictObject({
@@ -263,7 +263,14 @@ export const petStateSchema: z.ZodType<PetState> = z.strictObject({
   activity: activitySchema,
   lastDecision: decisionSchema.nullable(),
   recent: z
-    .array(z.strictObject({ key: z.string(), atMs: z.number(), seconds: z.number() }))
+    .array(
+      z.strictObject({
+        key: z.string(),
+        atMs: z.number(),
+        seconds: z.number(),
+        at: pointSchema.optional(), // added when Wubbo started roaming
+      }),
+    )
     .default([]), // added in M4
   memory: memorySchema.default({ shortTerm: [], longTerm: [], likes: [] }), // added in M4
   today: todaySchema.default({

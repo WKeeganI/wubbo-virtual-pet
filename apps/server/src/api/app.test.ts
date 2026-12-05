@@ -27,7 +27,7 @@ function setUp(options: { interactionsPerMinute?: number; webRoot?: string } = {
     createNewPet({ name: "Pebble", personality: {}, seed: 42, nowMs: BORN }),
     BORN,
   );
-  const live = createLivePet({ stored, recentEvents: [], random: () => 0.25 });
+  const live = createLivePet({ stored, recentEvents: [] });
   const loop = createPetLoop({
     live,
     store,
@@ -150,9 +150,9 @@ describe("API", () => {
     advance(2000);
     loop.interact("throwBall");
 
-    // Read until the world update arrives (the ball moved).
+    // Read until the throw's log line arrives.
     let text = "";
-    while (!text.includes("event: world")) {
+    while (!text.includes("caught its ball")) {
       const { value, done } = await reader.read();
       if (done) break;
       text += value;
@@ -171,7 +171,7 @@ describe("API", () => {
     streamMessageSchemas.snapshot.parse(messages[0]?.data);
     const events = messages.map((m) => m.event);
     expect(events).toContain("tick");
-    expect(events).toContain("world");
+    expect(events).toContain("log");
     for (const message of messages.slice(1)) {
       if (message.event === "tick") streamMessageSchemas.tick.parse(message.data);
       if (message.event === "world") streamMessageSchemas.world.parse(message.data);

@@ -16,7 +16,7 @@ import type { World } from "./world.ts";
 export const INTERACTIONS = {
   feed: { label: "was given a snack", effects: { hunger: 20 } },
   pet: { label: "got a pat", effects: { social: 15, fun: 5 } },
-  throwBall: { label: "watched the ball fly", effects: { fun: 5 } },
+  throwBall: { label: "caught its ball", effects: { fun: 5 } },
 } as const satisfies Record<string, { label: string; effects: NeedChanges }>;
 
 export type InteractionKind = keyof typeof INTERACTIONS;

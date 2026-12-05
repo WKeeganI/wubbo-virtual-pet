@@ -12,7 +12,7 @@ import { buildingsOf, DOORWAY, fromBuildingFrame, WALL } from "./buildings.ts";
 
 const world = createStarterWorld();
 const all = buildingsOf(world);
-const house = all.find((b) => b.kind === "house");
+const house = all.find((b) => b.kind === "cottage-0");
 const cottage = all.find((b) => b.kind === "cottage-1");
 const boxOf = (kind: string) =>
   world.obstacles.find(
@@ -20,9 +20,9 @@ const boxOf = (kind: string) =>
   );
 
 describe("buildings you can walk into", () => {
-  it("finds every building: the house and each cottage", () => {
+  it("finds every building: each cottage, the first one (once Wubbo's house) included", () => {
     const cottages = world.obstacles.filter((o) => o.kind.startsWith("cottage-"));
-    expect(all.map((b) => b.kind).sort()).toEqual(["house", ...cottages.map((c) => c.kind)].sort());
+    expect(all.map((b) => b.kind).sort()).toEqual(cottages.map((c) => c.kind).sort());
   });
 
   it("each building's door faces its mat", () => {
@@ -47,7 +47,7 @@ describe("buildings you can walk into", () => {
   });
 
   it("the doorway is open and the walls are solid", () => {
-    if (!house) throw new Error("no house");
+    if (!house) throw new Error("no first cottage");
     const halfD = house.depth / 2;
     const doorway = fromBuildingFrame(house, 0, halfD - WALL / 2);
     const besideDoor = fromBuildingFrame(house, house.width / 2 - 0.5, halfD - WALL / 2);
@@ -66,12 +66,12 @@ describe("buildings you can walk into", () => {
   });
 
   it("the pet has a look round just inside the door, facing out", () => {
-    const box = boxOf("house");
+    const box = boxOf("cottage-0");
     const inside = house?.inside;
-    if (!box || !inside) throw new Error("no house");
+    if (!box || !inside) throw new Error("no first cottage");
     expect(distanceToObstacle(box, inside.position)).toBeLessThan(0);
     expect(inside.lift).toBe(0);
-    // Facing out of the door: the way the house faces.
+    // Facing out of the door: the way the cottage faces.
     expect(dot(inside.facing, directionAt(inside.position, box.facing))).toBeCloseTo(1, 2);
   });
 });
