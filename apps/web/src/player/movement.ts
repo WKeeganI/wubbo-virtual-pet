@@ -18,6 +18,8 @@ export interface PlayerState {
   /** Looking up (+) or down (−), in radians. */
   readonly pitch: number;
   readonly grounded: boolean;
+  /** Flying: no gravity, up and down at will (G, or the Fly button). */
+  readonly flying: boolean;
 }
 
 export interface MoveInput {
@@ -28,6 +30,10 @@ export interface MoveInput {
   readonly run: boolean;
   /** True on the frame the jump key goes down. */
   readonly jump: boolean;
+  /** True on the frame flying is switched on or off. */
+  readonly fly: boolean;
+  /** While flying: 1 to rise, -1 to sink, 0 to hold height. */
+  readonly rise: number;
   /** How far to turn this frame, radians (from the mouse or a drag). */
   readonly turnYaw: number;
   readonly turnPitch: number;
@@ -77,11 +83,19 @@ export const PLAYER = {
   eyeHeight: 1.4,
   /** You can look nearly, but not quite, straight up or down. */
   maxPitch: Math.PI / 2 - 0.05,
+  /** Flying: metres per second across (more with Shift), and up or down. */
+  flySpeed: 9,
+  flyRunSpeed: 18,
+  climbSpeed: 6,
+  /** As high as you can fly, metres: high enough to see the land, still under the fog. */
+  maxAltitude: 30,
+  /** Falling never gets faster than this, so dropping out of the sky is a float, not a crash. */
+  maxFallSpeed: 7,
 } as const;
 
 /** Standing on the ground at a spot, facing a direction. */
 export function standingAt(x: number, z: number, yaw: number): PlayerState {
-  return { x, y: 0, z, velocityY: 0, yaw, pitch: 0, grounded: true };
+  return { x, y: 0, z, velocityY: 0, yaw, pitch: 0, grounded: true, flying: false };
 }
 
 /** The yaw that faces from one point towards another. */
@@ -91,7 +105,7 @@ export function yawTowards(from: { x: number; z: number }, to: { x: number; z: n
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
-/** Moves the player one step: turn, walk, jump and fall, then stay out of things. */
+/** Moves the player one step: turn, walk (or fly), jump and fall, then stay out of things. */
 export function stepPlayer(
   state: PlayerState,
   input: MoveInput,
@@ -110,18 +124,29 @@ export function stepPlayer(
     forward /= amount;
     strafe /= amount;
   }
-  const speed = input.run ? PLAYER.runSpeed : PLAYER.walkSpeed;
+  const flying = input.fly ? !state.flying : state.flying;
+  const speed = flying
+    ? input.run
+      ? PLAYER.flyRunSpeed
+      : PLAYER.flySpeed
+    : input.run
+      ? PLAYER.runSpeed
+      : PLAYER.walkSpeed;
   const sin = Math.sin(yaw);
   const cos = Math.cos(yaw);
   // Forward is (-sin, -cos) for this yaw convention; right is (cos, -sin).
   let x = state.x + (-sin * forward + cos * strafe) * speed * dt;
   let z = state.z + (-cos * forward - sin * strafe) * speed * dt;
 
-  // Jumping and falling.
+  // Flying: straight up or down at will, no gravity. Otherwise jumping and falling.
   let velocityY = state.velocityY;
-  if (input.jump && state.grounded) velocityY = PLAYER.jumpSpeed;
-  velocityY -= PLAYER.gravity * dt;
-  let y = state.y + velocityY * dt;
+  if (flying) {
+    velocityY = clamp(input.rise, -1, 1) * PLAYER.climbSpeed * (input.run ? 2 : 1);
+  } else {
+    if (input.jump && state.grounded) velocityY = PLAYER.jumpSpeed;
+    velocityY = Math.max(velocityY - PLAYER.gravity * dt, -PLAYER.maxFallSpeed);
+  }
+  let y = Math.min(state.y + velocityY * dt, PLAYER.maxAltitude);
   let grounded = false;
   if (y <= 0) {
     y = 0;
@@ -138,7 +163,7 @@ export function stepPlayer(
     z = pushed.z;
   }
 
-  return { x, y, z, velocityY, yaw, pitch, grounded };
+  return { x, y, z, velocityY, yaw, pitch, grounded, flying };
 }
 
 /** Where you end up after bumping a circle: on its edge, the side you were on. */

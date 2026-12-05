@@ -113,6 +113,14 @@ export function connectToServer(timeoutMs = 8000): Promise<ServerPet> {
 
     /** Wires up a connection. Called again for each new one the watchdog opens. */
     function listen(connection: EventSource) {
+      // Before the first snapshot, a connection the browser has given up on (the server's
+      // not there: the dev proxy answers 502) is a failure now, not after the timeout.
+      connection.addEventListener("error", () => {
+        if (snapshot || connection.readyState !== EventSource.CLOSED) return;
+        clearTimeout(timeout);
+        clearInterval(watchdog);
+        reject(new Error("couldn't reach the Wubbo server"));
+      });
       connection.addEventListener("snapshot", (event) => {
         const data = parse(streamMessageSchemas.snapshot, event, mismatch);
         if (!data) return;

@@ -21,6 +21,10 @@ export interface HudHandlers {
   readonly onDigest: () => void;
   /** Take me to the pet: a few steps from it, facing it. */
   readonly onFindPet: () => void;
+  /** Start or stop flying. */
+  readonly onFly: () => void;
+  /** While flying on a touch screen: hold to climb (1) or sink (-1), let go for 0. */
+  readonly onRise: (rise: number) => void;
   /** Leave out to hide the speed buttons (the server's pet runs in real time). */
   readonly onSpeed?: (speed: Speed) => void;
 }
@@ -34,6 +38,8 @@ export interface Hud {
   notify(message: string, durationMs?: number): void;
   /** Opens the Daily Digest panel with these digests (newest first). */
   showDigests(petName: string, digests: readonly DigestEntry[]): void;
+  /** Whether you're flying, for the Fly button (and the climb and sink buttons on a phone). */
+  setFlying(flying: boolean): void;
 }
 
 const NOTICE_MS = 4000;
@@ -115,6 +121,7 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
         <button type="button" data-action="throw">⚽ Throw ball</button>
         <button type="button" data-action="digest">📰 Daily Digest</button>
         <button type="button" data-action="find" title="Take me to the pet (F)">📍 Find</button>
+        <button type="button" data-action="fly" title="Fly (G): Space to climb, Q or C to sink">🪽 Fly</button>
         <button type="button" data-action="hide-hud" title="Hide all this and just watch (H)">🙈 Hide</button>
       </div>
       ${
@@ -128,6 +135,10 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
     </section>
     <footer class="footer"></footer>
     <button type="button" class="show-hud" data-action="show-hud" hidden title="Show the HUD again (H)">👀 Show</button>
+    <div class="fly-pad" hidden>
+      <button type="button" data-action="climb" aria-label="Climb">▲</button>
+      <button type="button" data-action="sink" aria-label="Sink">▼</button>
+    </div>
     <dialog class="card digest-panel" aria-labelledby="digest-heading">
       <header>
         <h2 id="digest-heading">Daily Digest</h2>
@@ -172,6 +183,32 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
     findButtonEl.blur();
     handlers.onFindPet();
   });
+  // Flying. Like Find, the button doesn't keep focus: Space climbs, it shouldn't click it.
+  const flyButton = findButton(root, '[data-action="fly"]');
+  flyButton.addEventListener("click", () => {
+    flyButton.blur();
+    handlers.onFly();
+  });
+  const flyPad = find(root, ".fly-pad");
+  const touchScreen = window.matchMedia("(pointer: coarse)").matches;
+  // Climb and sink while held down (a press can end by lifting, sliding off, or the system
+  // taking the touch).
+  for (const [action, rise] of [
+    ["climb", 1],
+    ["sink", -1],
+  ] as const) {
+    const button = findButton(root, `[data-action="${action}"]`);
+    button.addEventListener("pointerdown", () => {
+      handlers.onRise(rise);
+    });
+    for (const end of ["pointerup", "pointerleave", "pointercancel"] as const) {
+      button.addEventListener(end, () => {
+        handlers.onRise(0);
+      });
+    }
+  }
+  let shownFlying: boolean | null = null;
+
   find(root, '[data-action="close-digest"]').addEventListener("click", () => {
     digestPanel.close();
   });
@@ -295,6 +332,15 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
 
     setFooter(text) {
       footer.textContent = text;
+    },
+
+    setFlying(flying) {
+      if (flying === shownFlying) return;
+      shownFlying = flying;
+      flyButton.textContent = flying ? "🛬 Land" : "🪽 Fly";
+      flyButton.setAttribute("aria-pressed", String(flying));
+      flyPad.hidden = !(flying && touchScreen);
+      if (!flying) handlers.onRise(0);
     },
 
     showDigests(petName, digests) {

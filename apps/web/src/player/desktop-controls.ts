@@ -22,6 +22,8 @@ const KEYS = {
   right: ["KeyD"],
   run: ["ShiftLeft", "ShiftRight"],
   jump: ["Space"],
+  fly: ["KeyG"],
+  sink: ["KeyQ", "KeyC"],
   lookLeft: ["ArrowLeft"],
   lookRight: ["ArrowRight"],
   lookUp: ["ArrowUp"],
@@ -40,7 +42,8 @@ function keysAreForSomethingElse(): boolean {
 }
 
 /**
- * WASD to walk, Shift to run, Space to jump, and the arrow keys or the mouse to look. Click
+ * WASD to walk, Shift to run, Space to jump, G to fly (then Space to climb, Q or C to sink),
+ * and the arrow keys or the mouse to look. Click
  * the garden to grab the mouse (Pointer Lock, as in most first-person games; Esc lets go).
  * Dragging also looks around, for browsers that won't lock the pointer.
  */
@@ -50,6 +53,7 @@ export function createDesktopControls(
 ): DesktopControls {
   const held = new Set<string>();
   let jumpPressed = false;
+  let flyPressed = false;
   let turnYaw = 0;
   let turnPitch = 0;
   let dragging = false;
@@ -64,6 +68,7 @@ export function createDesktopControls(
     // Space would otherwise "click" whichever HUD button has focus, and arrows could scroll.
     event.preventDefault();
     if (event.code === "Space" && !event.repeat && isActive()) jumpPressed = true;
+    if (event.code === "KeyG" && !event.repeat && isActive()) flyPressed = true;
     held.add(event.code);
   });
   window.addEventListener("keyup", (event) => {
@@ -112,10 +117,14 @@ export function createDesktopControls(
         strafe: axis(KEYS.right, KEYS.left),
         run: isHeld(KEYS.run),
         jump: jumpPressed,
+        fly: flyPressed,
+        // Space climbs and Q or C sinks (they only count while flying).
+        rise: axis(KEYS.jump, KEYS.sink),
         turnYaw: turnYaw + keys.turnYaw,
         turnPitch: turnPitch + keys.turnPitch,
       };
       jumpPressed = false;
+      flyPressed = false;
       turnYaw = 0;
       turnPitch = 0;
       return input;

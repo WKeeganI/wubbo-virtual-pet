@@ -4,16 +4,20 @@ import {
   createPet,
   createRng,
   createStarterWorld,
+  describeActivity,
   needsFrom,
   randomBetween,
   STARTER_BIOMES,
 } from "@wubbo/brain";
 import { createHud, type Hud } from "./hud/hud.ts";
 import { connectToServer, type ConnectionStatus } from "./live/server-pet.ts";
+import { connectPatiently, isOutOfDate } from "./live/patient-connect.ts";
+import { createStartNotice, type StartNotice } from "./hud/start-notice.ts";
+import { createLandingCard } from "./hud/landing-card.ts";
 import type { PetView } from "./pet-view.ts";
 import { isTouchDevice } from "./player/touch-controls.ts";
 import { createMinimap } from "./hud/minimap.ts";
-import { createGardenScene } from "./scene/garden-scene.ts";
+import { createGardenScene, type GardenScene } from "./scene/garden-scene.ts";
 import { createPetSim } from "./sim/pet-sim.ts";
 import { isStartBiome, startIn } from "./sim/biome-start.ts";
 
@@ -28,6 +32,8 @@ function msSinceMidnight(now: Date): number {
 /** The HUD's buttons that need the scene (made after the HUD). */
 interface ViewHandlers {
   readonly onFindPet: () => void;
+  readonly onFly: () => void;
+  readonly onRise: (rise: number) => void;
   /** Plays the pet's reaction to what a visitor just did. */
   readonly react: (kind: Reaction) => void;
 }
@@ -43,8 +49,21 @@ interface Mode {
 }
 
 /** The real pet, which lives on the server. Everyone who opens the page sees the same one. */
-async function serverMode(hudElement: HTMLElement, viewHandlers: ViewHandlers): Promise<Mode> {
-  const pet = await connectToServer();
+async function serverMode(
+  hudElement: HTMLElement,
+  viewHandlers: ViewHandlers,
+  notice: StartNotice,
+): Promise<Mode> {
+  // If the server isn't there (still starting, restarting, not running), say so and keep
+  // trying: the page carries on by itself once it answers.
+  const pet = await connectPatiently(connectToServer, () => {
+    notice.show(
+      `Can't reach ${DEFAULT_NAME}'s server yet`,
+      "Trying again every few seconds. Running it yourself? Start it with pnpm dev, or add ?local to the address to run the pet in this tab.",
+      "problem",
+    );
+  });
+  notice.show(`Found ${pet.state.name}. Getting the garden ready…`);
   const report = (message: string | null) => {
     if (message) hud.notify(message);
   };
@@ -169,6 +188,10 @@ function localMode(
   };
 }
 
+/** Shown from the first moment until the garden's drawn: never a blank page. */
+const notice = createStartNotice();
+notice.show(`Finding ${DEFAULT_NAME}…`);
+
 async function main() {
   const worldElement = document.getElementById("world");
   const hudElement = document.getElementById("hud");
@@ -178,6 +201,7 @@ async function main() {
   // The HUD is built before the scene exists, so its buttons call through these, which are
   // filled in once the scene is ready.
   let findPet: () => void = () => undefined;
+  let flight: GardenScene["flight"] | null = null;
   let react: (kind: Reaction) => void = () => undefined;
   const viewHandlers: ViewHandlers = {
     react: (kind) => {
@@ -186,28 +210,44 @@ async function main() {
     onFindPet: () => {
       findPet();
     },
+    onFly: () => {
+      flight?.toggle();
+    },
+    onRise: (rise) => {
+      flight?.setRise(rise);
+    },
   };
   const mode = params.has("local")
     ? localMode(hudElement, params, viewHandlers)
-    : await serverMode(hudElement, viewHandlers);
+    : await serverMode(hudElement, viewHandlers, notice);
   const { view, hud } = mode;
 
-  const scene = await createGardenScene(worldElement, view.world);
+  // Every visit starts out in space, looking at the whole planet; Enter swoops you down.
+  const scene = await createGardenScene(worldElement, view.world, { landing: true });
   findPet = () => {
     scene.goToPet();
   };
+  flight = scene.flight;
   const minimap = createMinimap(hudElement, view.world, STARTER_BIOMES);
   react = (kind) => {
     scene.react(kind);
   };
-  // How to get about, once, on arrival.
-  hud.notify(
-    isTouchDevice()
-      ? "Slide on the left to walk · drag on the right to look · tap to jump"
-      : "WASD to walk · arrow keys or the mouse to look (click to grab the mouse, Esc lets go) · Shift to run · Space to jump · F to find " +
-          view.state.name,
-    9000,
-  );
+  // Up in space, the HUD waits: just the planet and a card to go down and visit.
+  hudElement.classList.add("landing");
+  const landingCard = createLandingCard(view.state.name, () => {
+    landingCard.remove();
+    void scene.enter().then(() => {
+      hudElement.classList.remove("landing");
+      // How to get about, once, on arrival.
+      hud.notify(
+        isTouchDevice()
+          ? "Slide on the left to walk · drag on the right to look · tap to jump · 🪽 to fly"
+          : "WASD to walk · arrow keys or the mouse to look (click to grab the mouse, Esc lets go) · Shift to run · Space to jump · G to fly · F to find " +
+              view.state.name,
+        9000,
+      );
+    });
+  });
   hud.setFooter(mode.footer());
   // Which graphics API the garden ended up on (WebGPU, or the WebGL 2 fallback): for
   // whoever's debugging, not for visitors.
@@ -220,6 +260,7 @@ async function main() {
   const showStats = params.has("stats");
   let statsTimer = 0;
 
+  notice.done();
   scene.start((dt) => {
     if (showStats && (statsTimer += dt) > 0.5) {
       statsTimer = 0;
@@ -230,7 +271,9 @@ async function main() {
     }
     mode.advance(dt);
     scene.update(view.state, view.world, dt, view.nowMs);
+    if (scene.landing) landingCard.setStatus(describeActivity(view.state));
     hud.update(view);
+    hud.setFlying(scene.flight.flying);
     const you = scene.whereYouAre();
     minimap.draw(you.at, you.facing, view.state.position, view.world, performance.now());
   });
@@ -238,11 +281,10 @@ async function main() {
 
 main().catch((error: unknown) => {
   console.error(error);
-  const message = document.createElement("p");
-  message.className = "fatal";
   const reason = error instanceof Error ? error.message : String(error);
-  message.textContent = reason.startsWith("this page is out of date")
-    ? `Couldn't start the garden: ${reason}.`
-    : `Couldn't start the garden: ${reason}. Is the server running (pnpm dev)? Or add ?local to the address to run the pet in this tab.`;
-  document.body.append(message);
+  notice.show(
+    "Couldn't start the garden",
+    isOutOfDate(error) ? `${reason}.` : `${reason}. Reloading the page may help.`,
+    "problem",
+  );
 });

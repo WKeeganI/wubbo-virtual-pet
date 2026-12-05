@@ -30,16 +30,40 @@ export function carryLikesInto(memory: Memory, world: World): Memory {
 }
 
 /**
- * A pet saved in an older layout of the world moves into the current one: the new starter
- * world, back home in the middle of the garden, and it stops whatever it was doing (its
- * plans were for the old layout) and decides afresh. Its needs, memories and clock are
- * untouched; its likes come along by activity (`carryLikesInto`).
+ * What a world's laid out from, without what changes as the pet lives in it (where the ball
+ * was thrown): its version, size, what's in it and what can be done there. Two worlds with the
+ * same layout have the same signature.
+ */
+export function layoutSignature(world: World): string {
+  const kinds: Record<string, number> = {};
+  for (const o of world.obstacles) kinds[o.kind] = (kinds[o.kind] ?? 0) + 1;
+  return JSON.stringify({
+    version: world.version,
+    radius: world.radius,
+    objects: world.objects.map((o) => [o.id, o.name, o.actions]),
+    freeActions: world.freeActions,
+    kinds,
+    meadows: world.meadows.length,
+    waters: world.waters,
+  });
+}
+
+/**
+ * Moves a pet into the current starter world if its saved world isn't laid out like it: an
+ * older version, or the same version saved by code that has since changed (a version bump
+ * that was forgotten, or the server restarting halfway through an edit). The pet goes back
+ * home and stops whatever it was doing (its plans were for the old layout) to decide afresh.
+ * Its needs, memories and clock are untouched; its likes come along by activity
+ * (`carryLikesInto`). A pet whose world is already the current one is left alone.
  */
 export function moveIntoCurrentWorld(stored: StoredPet): {
   readonly pet: StoredPet;
   readonly moved: boolean;
 } {
-  if (stored.world.version >= STARTER_WORLD_VERSION) return { pet: stored, moved: false };
+  const current = layoutSignature(createStarterWorld());
+  if (stored.world.version >= STARTER_WORLD_VERSION && layoutSignature(stored.world) === current) {
+    return { pet: stored, moved: false };
+  }
   return {
     pet: {
       ...stored,

@@ -14,6 +14,8 @@ const still: MoveInput = {
   strafe: 0,
   run: false,
   jump: false,
+  fly: false,
+  rise: 0,
   turnYaw: 0,
   turnPitch: 0,
 };
@@ -134,5 +136,65 @@ describe("bumping into things", () => {
   it("a NaN frame time moves nothing", () => {
     const player = stepPlayer(standingAt(1, 2, 0), { ...still, forward: 1 }, Number.NaN, open);
     expect([player.x, player.z]).toEqual([1, 2]);
+  });
+});
+
+describe("flying", () => {
+  /** Switches flying on (or off) with one frame's press. */
+  const toggle = (state: PlayerState) => stepPlayer(state, { ...still, fly: true }, FRAME, open);
+  const tree = { shape: "circle" as const, x: 0, z: -3, radius: 0.5, height: 6 };
+
+  it("G switches flying on, and again switches it off", () => {
+    const flying = toggle(standingAt(0, 0, 0));
+    expect(flying.flying).toBe(true);
+    expect(toggle(flying).flying).toBe(false);
+  });
+
+  it("climbs while Space is held, holds its height when let go, and sinks with Q", () => {
+    const up = hold(toggle(standingAt(0, 0, 0)), { ...still, rise: 1 }, 1);
+    expect(up.y).toBeCloseTo(PLAYER.climbSpeed, 0);
+    expect(hold(up, still, 2).y).toBeCloseTo(up.y, 5);
+    expect(hold(up, { ...still, rise: -1 }, 0.5).y).toBeLessThan(up.y);
+  });
+
+  it("flies faster than you can run, faster still with Shift", () => {
+    const flying = toggle(standingAt(0, 0, 0));
+    const cruise = hold(flying, { ...still, forward: 1 }, 1);
+    const fast = hold(flying, { ...still, forward: 1, run: true }, 1);
+    expect(-cruise.z).toBeGreaterThan(PLAYER.runSpeed);
+    expect(-fast.z).toBeGreaterThan(-cruise.z * 1.5);
+  });
+
+  it("can't fly higher than the ceiling", () => {
+    const high = hold(toggle(standingAt(0, 0, 0)), { ...still, rise: 1, run: true }, 20);
+    expect(high.y).toBe(PLAYER.maxAltitude);
+  });
+
+  it("floats over things lower than it, and still bumps into ones taller", () => {
+    const flying = toggle(standingAt(0, 0, 0));
+    const above = hold(hold(flying, { ...still, rise: 1 }, 1.5), { ...still, forward: 1 }, 1, {
+      obstacles: [tree],
+    });
+    expect(above.z).toBeLessThan(-3.5); // flew over the 6 m tree... once above 6 m
+    const low = hold(flying, { ...still, forward: 1 }, 1, { obstacles: [tree] });
+    expect(low.z).toBeGreaterThan(-3); // ...but not when flying low
+  });
+
+  it("drifts gently back down when flying's switched off, rather than crashing", () => {
+    const high = hold(toggle(standingAt(0, 0, 0)), { ...still, rise: 1 }, 3);
+    let falling = toggle(high);
+    let fastest = 0;
+    while (!falling.grounded) {
+      falling = stepPlayer(falling, still, FRAME, open);
+      fastest = Math.max(fastest, -falling.velocityY);
+    }
+    expect(fastest).toBeLessThanOrEqual(PLAYER.maxFallSpeed);
+    expect(falling.y).toBe(0);
+  });
+
+  it("doesn't jump while flying: Space climbs instead", () => {
+    const flying = toggle(standingAt(0, 0, 0));
+    const pressed = stepPlayer(flying, { ...still, jump: true }, FRAME, open);
+    expect(pressed.velocityY).toBe(0);
   });
 });

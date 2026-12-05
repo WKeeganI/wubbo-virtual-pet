@@ -11,6 +11,7 @@ import {
   travel,
   type PetState,
   type Point,
+  type WorldObject,
 } from "@wubbo/brain";
 
 /**
@@ -60,9 +61,46 @@ function bearingOf(at: Point, direction: Point): number {
   return Math.atan2(dot(direction, east), dot(direction, north));
 }
 
-/** Works out where and which way to draw the pet. */
-export function placePet(state: PetState, lastFacing: Point): Placement {
-  const { activity, position } = state;
+/**
+ * Where to draw the pet when it's at `position` but not using anything: there, unless that's
+ * inside an object it stands back from to use (the brain leaves it at the object's middle
+ * once it's done, which would be in the tree's trunk). Then it's drawn at that same distance
+ * back, on the side it was last drawn (`lastDrawn`), so it stays put rather than jumping in.
+ */
+export function clearOfObjects(
+  position: Point,
+  objects: readonly WorldObject[],
+  lastDrawn: Point,
+): Point {
+  for (const object of objects) {
+    const standOff = USE_SPOTS[object.id]?.standOff ?? 0;
+    if (standOff <= 0 || distance(position, object.position) >= standOff) continue;
+    const side =
+      distance(lastDrawn, object.position) > 1e-3
+        ? bearing(object.position, lastDrawn)
+        : distance(position, object.position) > 1e-3
+          ? bearing(object.position, position)
+          : 0;
+    return travel(object.position, side, standOff);
+  }
+  return position;
+}
+
+/**
+ * Works out where and which way to draw the pet. With `around` (the world's objects and where
+ * the pet was last drawn), it's never drawn inside an object it's finished with.
+ */
+export function placePet(
+  state: PetState,
+  lastFacing: Point,
+  around?: { readonly objects: readonly WorldObject[]; readonly lastDrawn: Point },
+): Placement {
+  const { activity } = state;
+  const position = around
+    ? activity.kind === "performing" && activity.commitment.objectId !== null
+      ? state.position
+      : clearOfObjects(state.position, around.objects, around.lastDrawn)
+    : state.position;
   const kept = alongGround(position, lastFacing);
   // On the way somewhere, before the last leg of the route (or heading nowhere in particular):
   // draw it where it is, facing the next waypoint.

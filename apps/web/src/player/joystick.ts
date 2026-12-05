@@ -36,6 +36,9 @@ export function mergeInputs(a: MoveInput, b: MoveInput): MoveInput {
     strafe: stronger(a.strafe, b.strafe),
     run: a.run || b.run,
     jump: a.jump || b.jump,
+    // Two presses on one frame (a key and a button) shouldn't cancel out.
+    fly: a.fly || b.fly,
+    rise: stronger(a.rise, b.rise),
     turnYaw: a.turnYaw + b.turnYaw,
     turnPitch: a.turnPitch + b.turnPitch,
   };

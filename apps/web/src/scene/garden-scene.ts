@@ -1,5 +1,7 @@
 import {
+  between,
   cross,
+  distance,
   DEFAULT_TUNING,
   directionAt,
   dot,
@@ -24,6 +26,7 @@ import {
   stepPlayer,
   yawTowards,
   type Obstacle,
+  type MoveInput,
   type PlayerState,
 } from "../player/movement.ts";
 import { createObjectMesh } from "./objects.ts";
@@ -42,12 +45,37 @@ import { createTallGrass } from "./tall-grass.ts";
 import { ballFlight, type Reaction } from "./reactions.ts";
 import { overHorizon } from "./horizon.ts";
 import { createSky } from "./sky.ts";
+import {
+  easeInOut,
+  fogAt,
+  ORBIT_SPIN,
+  orbitDistance,
+  orbitPosition,
+  SWOOP_SECONDS,
+  swoopPosition,
+} from "./orbit.ts";
+
+/** No input at all: nothing pressed, nothing turned. */
+const STILL_INPUT: MoveInput = {
+  forward: 0,
+  strafe: 0,
+  run: false,
+  jump: false,
+  fly: false,
+  rise: 0,
+  turnYaw: 0,
+  turnPitch: 0,
+};
 
 export interface GardenScene {
   /** Which graphics API the renderer ended up using. */
   readonly backend: "WebGPU" | "WebGL 2";
   /** Takes you to a spot a few steps from the pet, facing it. Every visit starts there. */
   goToPet(): void;
+  /** Whether you're still up in space looking at the planet (or on the way down). */
+  readonly landing: boolean;
+  /** Swoops down from space to stand next to the pet; resolves once you've landed. */
+  enter(): Promise<void>;
   /** Where you're standing and which way you face (a compass bearing), for the corner map. */
   whereYouAre(): { readonly at: Point; readonly facing: number };
   /** How hard the renderer is working: frames per second, draw calls and triangles. */
@@ -58,6 +86,15 @@ export interface GardenScene {
   react(kind: Reaction): void;
   /** Moves everything to match the pet and world, and sets the sky for the pet's clock. */
   update(state: PetState, world: World, dtSeconds: number, nowMs: number): void;
+  /** Flying, for the HUD's buttons (the keyboard's G, Space and Q go straight to the controls). */
+  readonly flight: {
+    /** Whether you're flying right now. */
+    readonly flying: boolean;
+    /** Starts or stops flying, as G does. */
+    toggle(): void;
+    /** Climb (1), sink (-1) or hold height (0), until told otherwise. */
+    setRise(rise: number): void;
+  };
 }
 
 /**
@@ -68,6 +105,7 @@ export interface GardenScene {
 export async function createGardenScene(
   container: HTMLElement,
   world: World,
+  options: { readonly landing?: boolean } = {},
 ): Promise<GardenScene> {
   // WebGPURenderer uses WebGPU where the browser supports it and falls back to WebGL 2.
   const renderer = new THREE.WebGPURenderer({ antialias: true });
@@ -82,7 +120,8 @@ export async function createGardenScene(
   scene.background = new THREE.Color("#bfe6f7");
   // Fog fades the distance into the sky, so what's far off needn't be drawn in detail (and
   // the camera stops drawing altogether at 150 m).
-  scene.fog = new THREE.Fog("#bfe6f7", 30, 85);
+  const fog = new THREE.Fog("#bfe6f7", 30, 85);
+  scene.fog = fog;
 
   // A page loaded in a hidden tab can report a 0×0 container; 0/0 would make the camera NaN.
   const startAspect =
@@ -282,17 +321,55 @@ export async function createGardenScene(
   /** Where the brain has the pet, and where it's drawn (inside, on its bed, say). */
   let petAt: Point = focus;
   let petSpot: Point = focus;
+  /** Where the pet's drawn this frame: its placement, glided to when that jumps. */
+  let drawnAt: Point = focus;
   /** Which way the pet is turning to face (where it's heading, or out of the door indoors). */
   let petFacing: Point = directionAt(focus, 0);
   let latestWorld = world;
   /** Whether you've been put next to the pet yet (on the first update, once it's known). */
   let arrived = false;
-  const always = () => true;
-  const keyboardAndMouse = createDesktopControls(renderer.domElement, always);
-  const touch = createTouchControls(renderer.domElement, always);
+  /**
+   * Where you are: up in space looking at the whole planet (`landing`), on the way down
+   * (`swooping`), or on the ground (`walking`). Every visit starts in space if asked to.
+   */
+  let view: "landing" | "swooping" | "walking" = options.landing ? "landing" : "walking";
+  const walking = () => view === "walking";
+  const keyboardAndMouse = createDesktopControls(renderer.domElement, walking);
+  const touch = createTouchControls(renderer.domElement, walking);
+
+  // Up in space: the planet turns slowly, and dragging spins it.
+  let orbitAngle = 0;
+  let spinning: { x: number } | null = null;
+  renderer.domElement.addEventListener("pointerdown", (event) => {
+    if (view === "landing") spinning = { x: event.clientX };
+  });
+  window.addEventListener("pointermove", (event) => {
+    if (!spinning) return;
+    orbitAngle -= (event.clientX - spinning.x) * 0.006;
+    spinning = { x: event.clientX };
+  });
+  window.addEventListener("pointerup", () => {
+    spinning = null;
+  });
+  /** The swoop down: when it started, where the camera was, and what to do on landing. */
+  let swoop: {
+    startedAt: number;
+    from: THREE.Vector3;
+    turn: THREE.Quaternion;
+    landed: () => void;
+  } | null = null;
+  /** A big pin over the pet, to find it from space. Only up there and on the way down. */
+  const pin = landingPin();
+  planet.add(pin);
   /** Keyboard, mouse and touch together. */
-  const readControls = (dtSeconds: number) =>
-    mergeInputs(keyboardAndMouse.read(dtSeconds), touch.read());
+  // The HUD's Fly button and its climb and sink buttons, as a third set of controls.
+  let flyPressed = false;
+  let screenRise = 0;
+  const readControls = (dtSeconds: number) => {
+    const buttons = { ...STILL_INPUT, fly: flyPressed, rise: screenRise };
+    flyPressed = false;
+    return mergeInputs(mergeInputs(keyboardAndMouse.read(dtSeconds), touch.read()), buttons);
+  };
   const look = new THREE.Euler(0, 0, 0, "YXZ");
 
   /**
@@ -342,10 +419,58 @@ export async function createGardenScene(
   }
 
   /** Puts the camera at your eyes, looking where you look. */
-  function placeCamera() {
+  const walkingEyes = new THREE.Vector3();
+  const walkingTurn = new THREE.Quaternion();
+  const PLANET_CENTRE = new THREE.Vector3(0, -world.radius, 0);
+  /** Lets the camera see far (from space) or near (walking), and the fog with it. */
+  function setReach(height: number) {
+    const reach = fogAt(Math.max(0, height));
+    fog.near = reach.near;
+    fog.far = reach.far;
+    const far = Math.max(150, reach.far + world.radius);
+    if (Math.abs(camera.far - far) > 1) {
+      camera.far = far;
+      camera.updateProjectionMatrix();
+    }
+  }
+
+  function placeCamera(dt: number) {
     look.set(player.pitch, player.yaw, 0);
-    camera.position.set(player.x, player.y + PLAYER.eyeHeight + cameraLift(feel), player.z);
-    camera.quaternion.setFromEuler(look);
+    walkingEyes.set(player.x, player.y + PLAYER.eyeHeight + cameraLift(feel), player.z);
+    walkingTurn.setFromEuler(look);
+    // The pin over the pet bobs while you're up there, and shrinks away as you land.
+    pin.visible = view !== "walking";
+    if (pin.visible) {
+      const shrink = swoop ? 1 - easeInOut((elapsed - swoop.startedAt) / SWOOP_SECONDS) : 1;
+      raised(petSpot, 7 + Math.sin(elapsed * 2) * 1.2, pin.position);
+      standOn(petSpot, Math.PI, pin.quaternion);
+      // Big from space; it shrinks away as you come down.
+      pin.scale.setScalar(Math.max(0.01, 2.2 * shrink));
+    }
+    if (view === "landing") {
+      orbitAngle += dt * ORBIT_SPIN;
+      const at = orbitPosition(world.radius, orbitAngle, orbitDistance(camera.fov, camera.aspect));
+      camera.position.set(at.x, at.y, at.z);
+      camera.lookAt(PLANET_CENTRE);
+      setReach(camera.position.y);
+      return;
+    }
+    if (view === "swooping" && swoop) {
+      const t = (elapsed - swoop.startedAt) / SWOOP_SECONDS;
+      const at = swoopPosition(swoop.from, walkingEyes, t);
+      camera.position.set(at.x, at.y, at.z);
+      camera.quaternion.slerpQuaternions(swoop.turn, walkingTurn, easeInOut(t));
+      setReach(camera.position.y);
+      if (t >= 1) {
+        view = "walking";
+        swoop.landed();
+        swoop = null;
+        setReach(0);
+      }
+      return;
+    }
+    camera.position.copy(walkingEyes);
+    camera.quaternion.copy(walkingTurn);
     // Running widens the view a little.
     const fov = FOV + viewWidening(feel);
     if (Math.abs(camera.fov - fov) > 0.01) {
@@ -370,6 +495,23 @@ export async function createGardenScene(
 
     goToPet,
 
+    get landing() {
+      return view !== "walking";
+    },
+
+    enter() {
+      if (view !== "landing") return Promise.resolve();
+      return new Promise((resolve) => {
+        swoop = {
+          startedAt: elapsed,
+          from: camera.position.clone(),
+          turn: camera.quaternion.clone(),
+          landed: resolve,
+        };
+        view = "swooping";
+      });
+    },
+
     whereYouAre() {
       // Which way you face, from the scene (yaw) to the planet's own directions.
       const ahead = sceneToPlanet(
@@ -389,7 +531,7 @@ export async function createGardenScene(
         const dt = Math.max(0, (time - last) / 1000);
         last = time;
         onFrame(dt);
-        placeCamera();
+        placeCamera(Math.min(dt, 0.1));
         renderer.render(scene, camera);
         // For ?stats: what that frame cost (read now, before the next frame resets it).
         drawCalls = renderer.info.render.drawCalls;
@@ -400,6 +542,18 @@ export async function createGardenScene(
 
     react(kind) {
       pet.react(kind, elapsed);
+    },
+
+    flight: {
+      get flying() {
+        return player.flying;
+      },
+      toggle() {
+        flyPressed = true;
+      },
+      setRise(rise) {
+        screenRise = rise;
+      },
     },
 
     update(state, currentWorld, frameSeconds, nowMs) {
@@ -480,7 +634,11 @@ export async function createGardenScene(
         : boat && rowing
           ? // Sat in the boat, out on the water.
             { position: boat.position, lift: 0.3, facing: directionAt(boat.position, boat.facing) }
-          : facingTheLake(state, currentWorld.waters, placePet(state, facing));
+          : facingTheLake(
+              state,
+              currentWorld.waters,
+              placePet(state, facing, { objects: currentWorld.objects, lastDrawn: petSpot }),
+            );
       // Turn the short way round towards where it's heading, eased.
       const up = frameAt(placement.position).up;
       const current = alongGround(placement.position, facing);
@@ -489,9 +647,17 @@ export async function createGardenScene(
       turnBy.setFromAxisAngle(toVector(up, scratch), angle * (1 - Math.exp(-dt * 10)));
       const turned = toVector(current, new THREE.Vector3()).applyQuaternion(turnBy);
       facing = alongGround(placement.position, { x: turned.x, y: turned.y, z: turned.z });
-      raised(placement.position, placement.lift, pet.group.position);
+      // Where the pet's drawn can jump (stepping in through a door, standing back from the
+      // tree it's finished with): glide there quickly rather than pop. Walking pace is far
+      // smaller than a jump, so ordinary moves are followed exactly.
+      const jump = distance(drawnAt, placement.position);
+      drawnAt =
+        jump > 0.25 && jump < 20
+          ? between(drawnAt, placement.position, 1 - Math.exp(-dt * 9))
+          : placement.position;
+      raised(drawnAt, placement.lift, pet.group.position);
       orient(up, facing, pet.group.quaternion);
-      petSpot = placement.position;
+      petSpot = drawnAt;
       petAt = state.position;
       petFacing = placement.facing;
       pet.animate(state, elapsed, dt);
@@ -569,4 +735,19 @@ export async function createGardenScene(
       cullBehindPlanet();
     },
   };
+}
+
+/** A big pink pin, pointing down at the pet: easy to spot on the planet from space. */
+function landingPin(): THREE.Group {
+  const group = new THREE.Group();
+  // Unlit, so it shows the same by day and night and from any side.
+  const material = new THREE.MeshBasicMaterial({ color: "#ff6b8b" });
+  const point = new THREE.Mesh(new THREE.ConeGeometry(1.2, 3.2, 16), material);
+  point.rotation.x = Math.PI;
+  point.position.y = 1.6;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(1.5, 20, 14), material);
+  head.position.y = 3.6;
+  group.add(point, head);
+  group.visible = false;
+  return group;
 }

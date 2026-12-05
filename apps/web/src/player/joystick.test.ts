@@ -16,6 +16,8 @@ const still: MoveInput = {
   strafe: 0,
   run: false,
   jump: false,
+  fly: false,
+  rise: 0,
   turnYaw: 0,
   turnPitch: 0,
 };
@@ -48,13 +50,23 @@ describe("the joystick", () => {
 
 describe("keyboard and touch together", () => {
   it("the stronger push wins and turns add up", () => {
-    const keys: MoveInput = { ...still, forward: 1, turnYaw: 0.1 };
-    const touch: MoveInput = { ...still, forward: 0.3, strafe: -0.5, turnYaw: 0.2, jump: true };
+    const keys: MoveInput = { ...still, forward: 1, turnYaw: 0.1, rise: 1 };
+    const touch: MoveInput = {
+      ...still,
+      forward: 0.3,
+      strafe: -0.5,
+      turnYaw: 0.2,
+      jump: true,
+      fly: true,
+      rise: -0.5,
+    };
     expect(mergeInputs(keys, touch)).toEqual({
       forward: 1,
       strafe: -0.5,
       run: false,
       jump: true,
+      fly: true,
+      rise: 1,
       turnYaw: 0.1 + 0.2,
       turnPitch: 0,
     });

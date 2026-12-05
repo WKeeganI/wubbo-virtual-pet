@@ -348,13 +348,109 @@ button:focus-visible {
   color: var(--muted);
 }
 
-.fatal {
+/* Up in space: no HUD, just the planet and the card to go down. */
+#hud.landing > * {
+  display: none;
+}
+.landing-card {
   position: fixed;
-  inset: auto 16px 16px;
-  padding: 12px 16px;
-  border-radius: 12px;
-  background: #fee2e2;
+  left: 50%;
+  bottom: max(32px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  width: min(420px, calc(100vw - 32px));
+  padding: 20px 24px;
+  border-radius: 18px;
+  background: var(--card);
+  box-shadow: 0 10px 34px rgb(31 41 55 / 0.2);
+  text-align: center;
+  color: var(--ink);
+  transition: opacity 0.4s;
+}
+.landing-card.leaving {
+  opacity: 0;
+  pointer-events: none;
+}
+.landing-card h1 {
+  margin: 0;
+  font-size: 1.35rem;
+}
+.landing-status {
+  margin: 6px 0 14px;
+  color: var(--muted);
+}
+.landing-enter {
+  padding: 12px 28px;
+  border: none;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 1.05rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.landing-hint {
+  margin: 10px 0 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+/* Climb and sink while flying, on a touch screen: big thumbs' buttons on the right. */
+.fly-pad {
+  position: fixed;
+  right: 16px;
+  bottom: 45%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  pointer-events: auto;
+}
+.fly-pad[hidden] {
+  display: none;
+}
+.fly-pad button {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  font-size: 1.4rem;
+  background: var(--card);
+  border: none;
+  box-shadow: 0 4px 14px rgb(31 41 55 / 0.18);
+  /* Holding a button shouldn't select text or pop up the phone's long-press menu. */
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+}
+
+/* "Finding Wubbo…", or why not yet: in the middle of the screen until the garden's drawn. */
+.start-notice {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(440px, calc(100vw - 32px));
+  padding: 18px 22px;
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: 0 8px 30px rgb(31 41 55 / 0.15);
+  text-align: center;
+  color: var(--ink);
+}
+.start-notice[data-kind="problem"] {
+  background: #fff4f4;
   color: #991b1b;
+}
+.start-notice-title {
+  margin: 0;
+  font-weight: 600;
+  font-size: 1.05rem;
+}
+.start-notice-detail {
+  margin: 8px 0 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.start-notice[data-kind="problem"] .start-notice-detail {
+  color: #7f1d1d;
 }
 
 @media (max-width: 760px) {

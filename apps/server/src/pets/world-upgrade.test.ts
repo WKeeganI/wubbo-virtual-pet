@@ -50,6 +50,30 @@ describe("moving a saved pet into the current world", () => {
     const current = storedPet();
     expect(moveIntoCurrentWorld(current)).toEqual({ pet: current, moved: false });
   });
+
+  it("a ball thrown somewhere else doesn't count as a different world", () => {
+    const current = storedPet();
+    const thrown = {
+      ...current.world,
+      objects: current.world.objects.map((o) =>
+        o.id === "ball" ? { ...o, position: offset(o.position, 3, 2) } : o,
+      ),
+    };
+    expect(moveIntoCurrentWorld({ ...current, world: thrown }).moved).toBe(false);
+  });
+
+  it("a world saved with the current version but an older layout is replaced", () => {
+    // What a server restarting halfway through an edit saves: the new version number, the
+    // old things in it (here, no cottages to go into).
+    const current = storedPet();
+    const halfway = {
+      ...current.world,
+      objects: current.world.objects.filter((o) => !o.id.startsWith("cottage-")),
+    };
+    const { pet, moved } = moveIntoCurrentWorld({ ...current, world: halfway });
+    expect(moved).toBe(true);
+    expect(pet.world).toEqual(createStarterWorld());
+  });
 });
 
 describe("carrying likes into a new world", () => {

@@ -7,6 +7,8 @@ const still: MoveInput = {
   strafe: 0,
   run: false,
   jump: false,
+  fly: false,
+  rise: 0,
   turnYaw: 0,
   turnPitch: 0,
 };

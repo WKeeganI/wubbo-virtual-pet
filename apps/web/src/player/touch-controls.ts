@@ -99,7 +99,15 @@ export function createTouchControls(canvas: HTMLElement, isActive: () => boolean
       const walk = mover
         ? joystickVector(mover.lastX - mover.startX, mover.lastY - mover.startY, REACH)
         : { forward: 0, strafe: 0, run: false };
-      const input: MoveInput = { ...walk, jump: jumpPressed, turnYaw, turnPitch };
+      // Flying, and climbing or sinking, come from buttons on screen (the HUD's), not touches.
+      const input: MoveInput = {
+        ...walk,
+        jump: jumpPressed,
+        fly: false,
+        rise: 0,
+        turnYaw,
+        turnPitch,
+      };
       jumpPressed = false;
       turnYaw = 0;
       turnPitch = 0;

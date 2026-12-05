@@ -10,7 +10,7 @@ import {
   type Point,
 } from "@wubbo/brain";
 import { describe, expect, it } from "vitest";
-import { placePet } from "./placement.ts";
+import { clearOfObjects, placePet, USE_SPOTS } from "./placement.ts";
 
 const eat: ActionDef = {
   id: "eat",
@@ -68,5 +68,47 @@ describe("placing the pet on the planet", () => {
     const placement = placePet(createPet({ name: "Wubbo" }), north);
     expect(facingAlong(placement.facing, HOME, 0)).toBeCloseTo(1, 6);
     expect(placement.lift).toBe(0);
+  });
+});
+
+describe("never inside something it's finished with", () => {
+  const tree = { id: "tree", name: "tree", position: at(10, 0), actions: [] };
+  const standOff = USE_SPOTS.tree?.standOff ?? 0;
+
+  it("draws the pet back from the bird tree once it's done chatting, where it was standing", () => {
+    // The brain leaves it at the tree's middle; it was drawn chatting a little to the west.
+    const wasDrawn = at(10 - standOff, 0);
+    const drawn = clearOfObjects(tree.position, [tree], wasDrawn);
+    expect(distance(drawn, tree.position)).toBeCloseTo(standOff, 5);
+    expect(distance(drawn, wasDrawn)).toBeLessThan(0.01);
+  });
+
+  it("leaves the pet where it is when it's clear of everything", () => {
+    const somewhere = at(3, 3);
+    expect(clearOfObjects(somewhere, [tree], somewhere)).toEqual(somewhere);
+  });
+
+  it("sits down beside the tree, not in its trunk, after a chat", () => {
+    const sitting: PetState = {
+      ...createPet({ name: "Wubbo", position: tree.position }),
+      activity: {
+        kind: "performing",
+        commitment: {
+          action: {
+            id: "sit",
+            label: "sitting",
+            durationSeconds: 300,
+            effects: {},
+            tags: ["rest"],
+          },
+          objectId: null,
+          target: tree.position,
+          path: [],
+        },
+        remainingSeconds: 200,
+      },
+    };
+    const placement = placePet(sitting, north, { objects: [tree], lastDrawn: at(10, -standOff) });
+    expect(distance(placement.position, tree.position)).toBeCloseTo(standOff, 5);
   });
 });
