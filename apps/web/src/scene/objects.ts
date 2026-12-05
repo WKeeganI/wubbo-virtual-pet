@@ -1,15 +1,5 @@
-import {
-  createRng,
-  distance,
-  overlapsObstacle,
-  randomPoint,
-  type Point,
-  type World,
-  type WorldObject,
-} from "@wubbo/brain";
+import type { WorldObject } from "@wubbo/brain";
 import * as THREE from "three/webgpu";
-import { createNearbyBatch, type BatchItem } from "./nearby-batch.ts";
-import { groundMatrix } from "./planet-frame.ts";
 
 // Placeholder art: every object is a few simple shapes. Real models come in M6.
 
@@ -134,71 +124,4 @@ export function createObjectMesh(object: WorldObject): THREE.Group {
   const group = withShadows(build());
   group.name = object.id;
   return group;
-}
-
-/** The planet's ground, and its flowers and pebbles (drawn only near the camera). */
-export interface PlanetGround {
-  readonly group: THREE.Group;
-  /** Draws only the flowers and pebbles that can be seen from `eye` (on the planet). */
-  refresh(eye: Point): void;
-}
-
-/** Flowers and pebbles this far from the camera aren't drawn: too small to see. */
-const SMALL_THINGS_DISTANCE = 40;
-
-/** The planet itself: a ball of grass, with flowers and pebbles dotted over it. */
-export function createPlanetGround(world: World): PlanetGround {
-  const group = new THREE.Group();
-  const ground = new THREE.Mesh(
-    new THREE.SphereGeometry(world.radius, 160, 120),
-    material("#7ec86a"),
-  );
-  ground.receiveShadow = true;
-  group.add(ground);
-
-  // Flowers and pebbles in fixed spots (seeded, so the planet looks the same every visit),
-  // about as many per square metre as ever, kept away from what the pet uses and out of
-  // trees and rocks.
-  const rng = createRng(2026);
-  const flowerColours = ["#ffffff", "#ffd166", "#ef476f", "#c3a6ff"];
-  const area = 4 * Math.PI * world.radius ** 2;
-  const wanted = Math.round(area / 13);
-  const flowers: BatchItem[] = [];
-  const pebbles: BatchItem[] = [];
-  const blocked = (p: Point) =>
-    world.objects.some((o) => distance(o.position, p) < 2.8) ||
-    overlapsObstacle(world.obstacles, p, 0.3);
-  const local = new THREE.Matrix4();
-  for (let i = 0; i < wanted * 3 && flowers.length + pebbles.length < wanted; i++) {
-    const at = randomPoint(rng, world.radius);
-    if (blocked(at)) continue;
-    if (i % 6 === 0) {
-      const size = 0.15 + rng.next() * 0.2;
-      local.makeScale(size, size * 0.6, size);
-      const matrix = groundMatrix(at, Math.PI, 0.06).multiply(local);
-      pebbles.push({ at, matrix, colour: null, height: 0.1, reach: size });
-    } else {
-      const colour = new THREE.Color(flowerColours[i % flowerColours.length] ?? "#ffffff");
-      flowers.push({
-        at,
-        matrix: groundMatrix(at, Math.PI, 0.12),
-        colour,
-        height: 0.2,
-        reach: 0.1,
-      });
-    }
-  }
-  // Too small to cast a visible shadow: skipping the shadow pass saves work for nothing lost.
-  const small = { maxDistance: SMALL_THINGS_DISTANCE, castShadow: false };
-  const batches = [
-    createNearbyBatch(new THREE.SphereGeometry(0.09, 6, 4), material("#ffffff"), flowers, small),
-    createNearbyBatch(new THREE.DodecahedronGeometry(1, 0), material("#9ca3af"), pebbles, small),
-  ];
-  for (const batch of batches) group.add(batch.mesh);
-  return {
-    group,
-    refresh(eye) {
-      for (const batch of batches) batch.refresh(eye);
-    },
-  };
 }

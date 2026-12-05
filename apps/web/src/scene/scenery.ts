@@ -14,8 +14,9 @@ import { createNearbyBatch, type NearbyBatch } from "./nearby-batch.ts";
 import { groundMatrix, standOn, toVector } from "./planet-frame.ts";
 
 /*
- * Everything in the world that isn't an object the pet uses: trees, bushes, rocks and the
- * buildings, drawn from the world's obstacle list.
+ * Everything in the world that isn't an object the pet uses, biome by biome: trees and bushes,
+ * the town's cottages, palms, cacti, snowy pines and rocks, and the house and shed, drawn from
+ * the world's obstacle list.
  *
  * Kept light on purpose. Each kind of repeated thing is one InstancedMesh: one draw call for
  * all 160-odd trees, however many there are, with each copy given its own size, turn and
@@ -76,6 +77,8 @@ function instanced<T>(
   at: (item: T) => Point,
   size: (item: T) => { height: number; reach: number },
   place: (item: T, dummy: THREE.Object3D, index: number) => THREE.Color | null,
+  /** Which way each copy faces (a compass bearing); south unless given. */
+  facing: (item: T) => number = () => Math.PI,
 ): NearbyBatch {
   const dummy = new THREE.Object3D();
   const batchItems = items.map((item, i) => {
@@ -84,7 +87,7 @@ function instanced<T>(
     dummy.scale.set(1, 1, 1);
     const colour = place(item, dummy, i);
     dummy.updateMatrix();
-    const matrix = groundMatrix(at(item), Math.PI, 0).multiply(dummy.matrix);
+    const matrix = groundMatrix(at(item), facing(item), 0).multiply(dummy.matrix);
     return { at: at(item), matrix, colour, ...size(item) };
   });
   return createNearbyBatch(geometry, material, batchItems);
@@ -474,6 +477,203 @@ function marker(): THREE.Group {
   return group;
 }
 
+/** Palms on the beach: a leaning trunk and a crown of drooping leaves. */
+function palms(circles: readonly Circle[]): NearbyBatch[] {
+  const rng = createRng(19);
+  const looks = circles.map((c) => ({ c, lean: rng.next() * 0.2, turn: rng.next() * Math.PI * 2 }));
+  const trunkGeometry = new THREE.CylinderGeometry(0.12, 0.2, 1, 6);
+  trunkGeometry.translate(0, 0.5, 0);
+  const trunks = instanced(
+    trunkGeometry,
+    new THREE.MeshStandardMaterial({ color: "#a87a4d", roughness: 0.9 }),
+    looks,
+    ({ c }) => c.at,
+    ({ c }) => ({ height: c.height, reach: 2.5 }),
+    ({ c, lean, turn }, dummy) => {
+      dummy.rotation.set(0, turn, lean, "YXZ");
+      dummy.scale.set(1, c.height, 1);
+      return null;
+    },
+  );
+  // Six leaves, each a long flat cone pointing out and drooping, round the top.
+  const leaves = [0, 1, 2, 3, 4, 5].map((k) => {
+    const leaf = new THREE.ConeGeometry(0.28, 2.4, 4);
+    leaf.rotateZ(-Math.PI / 2 - 0.35); // out along +x, tipped down
+    leaf.scale(1, 0.35, 1);
+    leaf.translate(1.05, -0.3, 0);
+    leaf.rotateY((k / 6) * Math.PI * 2);
+    return leaf;
+  });
+  const crowns = instanced(
+    mergeGeometries(leaves),
+    new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.8 }),
+    looks,
+    ({ c }) => c.at,
+    ({ c }) => ({ height: c.height, reach: 2.5 }),
+    ({ c, lean, turn }, dummy) => {
+      // At the top of the leaning trunk.
+      dummy.rotation.set(0, turn, lean, "YXZ");
+      dummy.position.set(0, c.height, 0).applyEuler(dummy.rotation);
+      return shade(rng, "#3fa34d", 1);
+    },
+  );
+  return [trunks, crowns];
+}
+
+/** Cacti in the desert: a column with an arm or two. */
+function cacti(circles: readonly Circle[]): NearbyBatch {
+  const rng = createRng(23);
+  // Modelled 2 m tall, then scaled to each one's height.
+  const parts = [
+    new THREE.CylinderGeometry(0.26, 0.3, 2, 7).translate(0, 1, 0),
+    new THREE.CylinderGeometry(0.15, 0.15, 0.45, 6).rotateZ(Math.PI / 2).translate(0.42, 0.9, 0),
+    new THREE.CylinderGeometry(0.15, 0.15, 0.6, 6).translate(0.6, 1.15, 0),
+    new THREE.CylinderGeometry(0.13, 0.13, 0.35, 6).rotateZ(Math.PI / 2).translate(-0.36, 1.25, 0),
+    new THREE.CylinderGeometry(0.13, 0.13, 0.45, 6).translate(-0.5, 1.45, 0),
+  ];
+  return instanced(
+    mergeGeometries(parts),
+    new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.75 }),
+    circles,
+    (c) => c.at,
+    (c) => ({ height: c.height, reach: 1 }),
+    (c, dummy) => {
+      dummy.rotation.y = rng.next() * Math.PI * 2;
+      dummy.scale.setScalar(c.height / 2);
+      return shade(rng, "#5f9e4a", 1);
+    },
+  );
+}
+
+/** Snowy pines: two tiers of dark needles with snow on top of each, and a short trunk. */
+function snowPines(circles: readonly Circle[]): NearbyBatch[] {
+  const rng = createRng(29);
+  // Modelled 1 m tall, then scaled to each one's height.
+  const cone = (radius: number, height: number, middle: number) =>
+    new THREE.ConeGeometry(radius, height, 7).translate(0, middle, 0);
+  const pieces = (geometry: THREE.BufferGeometry, colour: string, rough = 0.85) =>
+    instanced(
+      geometry,
+      new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: rough }),
+      circles,
+      (c) => c.at,
+      (c) => ({ height: c.height, reach: c.height * 0.35 }),
+      (c, dummy) => {
+        dummy.scale.setScalar(c.height);
+        return shade(rng, colour, 0.6);
+      },
+    );
+  return [
+    pieces(new THREE.CylinderGeometry(0.04, 0.05, 0.2, 5).translate(0, 0.1, 0), "#6b4a32"),
+    pieces(mergeGeometries([cone(0.32, 0.55, 0.425), cone(0.24, 0.45, 0.675)]), "#2f5d46"),
+    pieces(mergeGeometries([cone(0.14, 0.22, 0.6), cone(0.12, 0.22, 0.81)]), "#f4f8fc", 0.6),
+  ];
+}
+
+/** A gable roof, 1 wide (x), 1 deep (z) and 1 tall, sitting on y = 0 with its ridge along x. */
+function gableRoof(): THREE.BufferGeometry {
+  const w = 0.56; // a little past the walls, for eaves
+  const d = 0.6;
+  const ridge = (x: number) => [x, 1, 0];
+  const eave = (x: number, z: number) => [x, 0, z];
+  const triangles = [
+    // The two slopes.
+    [eave(-w, d), eave(w, d), ridge(w)],
+    [eave(-w, d), ridge(w), ridge(-w)],
+    [eave(w, -d), eave(-w, -d), ridge(-w)],
+    [eave(w, -d), ridge(-w), ridge(w)],
+    // The two gable ends.
+    [eave(w, d), eave(w, -d), ridge(w)],
+    [eave(-w, -d), eave(-w, d), ridge(-w)],
+  ];
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(triangles.flat(2), 3));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+const WALL_COLOURS = ["#f6e7c8", "#f3d1c4", "#d7e8f4", "#e3f0d0", "#f7f0d9"];
+const ROOF_COLOURS = ["#c0504d", "#a8553a", "#5b7aa8", "#6b8f4e", "#8a5a9e"];
+
+/**
+ * The town's cottages: pastel walls, a coloured gable roof, a door facing home and two windows
+ * either side of it that glow at night. Each part is one batch for all the cottages.
+ */
+function cottages(boxes: readonly Box[]): NearbyBatch[] {
+  const rng = createRng(31);
+  const looks = boxes.map((b) => ({
+    b,
+    wall: b.height * 0.62,
+    walls: WALL_COLOURS[Math.floor(rng.next() * WALL_COLOURS.length)] ?? "#f6e7c8",
+    roof: ROOF_COLOURS[Math.floor(rng.next() * ROOF_COLOURS.length)] ?? "#c0504d",
+  }));
+  type Look = (typeof looks)[number];
+  const unitBox = () => new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+  const size = ({ b }: Look) => ({ height: b.height, reach: Math.hypot(b.halfWidth, b.halfDepth) });
+  const facing = ({ b }: Look) => b.facing;
+  const material = (color = "#ffffff") =>
+    new THREE.MeshStandardMaterial({ color, roughness: 0.85 });
+
+  const walls = instanced(
+    unitBox(),
+    material(),
+    looks,
+    ({ b }) => b.at,
+    size,
+    (look, dummy) => {
+      dummy.scale.set(look.b.halfWidth * 2, look.wall, look.b.halfDepth * 2);
+      return new THREE.Color(look.walls);
+    },
+    facing,
+  );
+  const roofs = instanced(
+    gableRoof(),
+    material(),
+    looks,
+    ({ b }) => b.at,
+    size,
+    (look, dummy) => {
+      dummy.position.y = look.wall;
+      dummy.scale.set(look.b.halfWidth * 2, look.b.height - look.wall, look.b.halfDepth * 2);
+      return shade(rng, look.roof, 0.5);
+    },
+    facing,
+  );
+  const doors = instanced(
+    unitBox(),
+    material("#6b4a32"),
+    looks,
+    ({ b }) => b.at,
+    size,
+    (look, dummy) => {
+      dummy.position.set(0, 0, look.b.halfDepth + 0.02);
+      dummy.scale.set(0.9, 1.8, 0.06);
+      return null;
+    },
+    facing,
+  );
+  // Two windows each, either side of the door.
+  const panes = looks.flatMap((look) => [-1, 1].map((side) => ({ ...look, side })));
+  const windows = instanced(
+    unitBox(),
+    windowMaterial,
+    panes,
+    ({ b }) => b.at,
+    size,
+    (pane, dummy) => {
+      dummy.position.set(
+        pane.side * pane.b.halfWidth * 0.55,
+        pane.wall * 0.42,
+        pane.b.halfDepth + 0.02,
+      );
+      dummy.scale.set(0.7, 0.6, 0.05);
+      return null;
+    },
+    facing,
+  );
+  return [walls, roofs, doors, windows];
+}
+
 /** Builds the scenery for a world. */
 export function createScenery(world: World): Scenery {
   const group = new THREE.Group();
@@ -484,6 +684,10 @@ export function createScenery(world: World): Scenery {
     ...trees(circles.filter((c) => c.kind === "tree")),
     bushes(circles.filter((c) => c.kind === "bush")),
     rocks(circles.filter((c) => c.kind === "rock")),
+    ...palms(circles.filter((c) => c.kind === "palm")),
+    cacti(circles.filter((c) => c.kind === "cactus")),
+    ...snowPines(circles.filter((c) => c.kind === "snowpine")),
+    ...cottages(boxes.filter((b) => b.kind === "cottage")),
   ];
   for (const batch of batches) group.add(batch.mesh);
 

@@ -1,6 +1,6 @@
-import { HOME, offset } from "@wubbo/brain";
+import { distance, HOME, offset } from "@wubbo/brain";
 import { describe, expect, it } from "vitest";
-import { atEdge, onMap, toMap } from "./minimap-maths.ts";
+import { atEdge, fromMap, onMap, toMap } from "./minimap-maths.ts";
 
 const NORTH = 0;
 const EAST = Math.PI / 2;
@@ -44,5 +44,14 @@ describe("the corner map", () => {
   it("the pet, in range, stays where it is", () => {
     const near = toMap(HOME, NORTH, at(5, 5), 40);
     expect(atEdge(near)).toMatchObject(near);
+  });
+
+  it("finds the spot on the planet a place on the map shows, the reverse of placing it", () => {
+    const me = HOME;
+    for (const facing of [0, 1, 2.5, 4]) {
+      const p = offset(HOME, 7, -12);
+      const back = fromMap(me, facing, toMap(me, facing, p, 40), 40);
+      expect(distance(back, p)).toBeLessThan(0.01);
+    }
   });
 });

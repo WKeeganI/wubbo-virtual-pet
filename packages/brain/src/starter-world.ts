@@ -10,32 +10,47 @@ import {
   travel,
   type Point,
 } from "./planet.ts";
+import { createBiomeMap, type Biome } from "./biomes.ts";
 import { distanceToObstacle } from "./paths.ts";
 import { cellAt, createSphereGrid, neighboursOf } from "./sphere-grid.ts";
-import { createRng, randomBetween } from "./rng.ts";
+import { createRng, randomBetween, type Rng } from "./rng.ts";
 import type { Meadow, Obstacle, World, WorldObject } from "./world.ts";
 
 const MINUTE = 60;
 const HOUR = 60 * MINUTE;
 
-/** Bump this whenever the layout changes: saved pets in an older layout move to the new one. */
-export const STARTER_WORLD_VERSION = 6;
+/**
+ * Bump this whenever the layout changes: saved pets in an older layout move to the new one.
+ * (7 and 8 were a city planet, tried and reverted; 9 skips past them so no save is mistaken
+ * for this layout.)
+ */
+export const STARTER_WORLD_VERSION = 9;
 
-/** The planet's radius: about 377 m round. */
-export const PLANET_RADIUS = 60;
+/** The planet's radius: about 628 m round, room for its biomes. */
+export const PLANET_RADIUS = 100;
 /**
  * How many times more ground there is than on the first round planet (20 m), whose numbers
  * of groves, bushes and so on are scaled up by this to keep the wilds as full.
  */
 const AREA = (PLANET_RADIUS / 20) ** 2;
-/** Fixed, so the garden comes out the same every time. */
+/** Fixed, so the planet comes out the same every time. */
 const LAYOUT_SEED = 20261203;
 
 /**
- * Home: the clearing in the middle of the garden, where a newborn pet starts. Everything the
- * pet uses is laid out around it; the rest of the planet is wild woods and meadows.
+ * Home: the clearing in the middle of town, where a newborn pet starts. Everything the pet
+ * uses is laid out around it; the rest of the planet is its biomes (biomes.ts).
  */
 export const HOME: Point = pointAt(PLANET_RADIUS, 0.35, 0);
+
+/** How far the town reaches from home: room for everything the pet uses, and the cottages. */
+const TOWN_RADIUS = 34;
+
+/** The planet's biomes: snow at the poles, a town and a lake at home, forest, and a desert. */
+export const STARTER_BIOMES = createBiomeMap({
+  radius: PLANET_RADIUS,
+  home: HOME,
+  townRadius: TOWN_RADIUS,
+});
 
 /** How much further apart things are than in the old flat garden, which they're laid out from. */
 const SPREAD = 1.3;
@@ -256,70 +271,145 @@ function tooCloseTo(placed: Placement, p: Point, spacing: number): boolean {
   return placed.near(p).some((o) => o.shape === "circle" && distance(p, o.at) < spacing);
 }
 
+/** A random spot in one of `biomes` that passes `ok`, or null if none turns up in `tries`. */
+function spotIn(
+  rng: Rng,
+  biomes: readonly Biome[],
+  ok: (p: Point) => boolean,
+  tries = 60,
+): Point | null {
+  for (let i = 0; i < tries; i++) {
+    const p = randomPoint(rng, PLANET_RADIUS);
+    if (biomes.includes(STARTER_BIOMES.at(p)) && ok(p)) return p;
+  }
+  return null;
+}
+
+/** About what share of the planet each biome covers, to scale how many things go in it. */
+const SHARE = { forest: 0.6 } as const;
+
 /**
- * A natural-looking planet, the same every time: groves of trees with open meadows between,
- * bushes along their edges, rocks scattered about, lone trees in the wilds, clearings around
- * everything the pet uses and trails between them. The pet finds its way around all of it
- * (paths.ts), anywhere on the planet.
+ * The planet, the same every time, biome by biome:
+ * - the lake, a round patch of water nothing stands in;
+ * - the town: cottages round home with their doors facing it, a few trees and hedges;
+ * - the forest: groves with open ground between, bushes along their edges, lone trees;
+ * - palms on the beach, cacti in the desert, snowy pines in the snow, rocks here and there.
+ * Clearings round everything the pet uses and trails between them stay open, so it can
+ * always get about; the pet finds its way round the rest (paths.ts).
  */
 function layOutPlanet(): Obstacle[] {
   const rng = createRng(LAYOUT_SEED);
   const placed = createPlacement();
   for (const b of BUILDINGS) placed.add(b);
+  const { lake } = STARTER_BIOMES;
+  // Not to be jumped over: a visitor shouldn't walk on water.
+  placed.add({ shape: "circle", kind: "lake", at: lake.at, radius: lake.radius, height: 1.5 });
+
+  const cottages: Obstacle[] = [];
+  const nearCottage = (p: Point, margin: number) =>
+    cottages.some((c) => distanceToObstacle(c, p) < margin);
   const open = (p: Point, margin: number) =>
-    !inClearing(p, margin) && !onTrail(p, margin) && !nearBuilding(p, margin + 1);
-  const tree = (p: Point): Obstacle => ({
+    !inClearing(p, margin) &&
+    !onTrail(p, margin) &&
+    !nearBuilding(p, margin + 1) &&
+    !nearCottage(p, margin + 1);
+  const circle = (kind: string, p: Point, radius: number, height: number): Obstacle => ({
     shape: "circle",
-    kind: "tree",
+    kind,
     at: p,
-    radius: randomBetween(rng, 0.3, 0.5),
-    height: randomBetween(rng, 3.5, 6.5),
+    radius,
+    height,
   });
+  const tree = (p: Point) =>
+    circle("tree", p, randomBetween(rng, 0.3, 0.5), randomBetween(rng, 3.5, 6.5));
+  /**
+   * Scatters up to `count` things in `biomes`, each made by `make`, `spacing` metres apart.
+   * Spots are tried all over the planet, or from `near` for a biome too small to find that
+   * way (the beach).
+   */
+  const scatter = (
+    biomes: readonly Biome[],
+    count: number,
+    spacing: number,
+    make: (p: Point) => Obstacle,
+    near: () => Point = () => randomPoint(rng, PLANET_RADIUS),
+  ) => {
+    for (let i = 0, made = 0; i < count * 40 && made < count; i++) {
+      const p = near();
+      if (!biomes.includes(STARTER_BIOMES.at(p))) continue;
+      if (!open(p, 0) || tooCloseTo(placed, p, spacing)) continue;
+      placed.add(make(p));
+      made++;
+    }
+  };
+  /** Clumps of things round random centres in `biomes`, like a grove of trees. */
+  const groves = (
+    biomes: readonly Biome[],
+    count: number,
+    spacing: number,
+    make: (p: Point) => Obstacle,
+  ) => {
+    for (let g = 0; g < count; g++) {
+      const centre = spotIn(rng, biomes, (q) => open(q, 3), 30);
+      if (!centre) continue;
+      const size = 4 + Math.floor(rng.next() * 6);
+      const spread = randomBetween(rng, 2.5, 5);
+      for (let i = 0; i < size * 3 && i < 40; i++) {
+        const p = scatterAround(rng, centre, spread);
+        if (!biomes.includes(STARTER_BIOMES.at(p))) continue;
+        if (!open(p, 0) || tooCloseTo(placed, p, spacing)) continue;
+        placed.add(make(p));
+      }
+    }
+  };
 
-  // Groves: clumps of trees all over the planet, each a different size.
-  for (let g = 0; g < 16 * AREA; g++) {
-    let centre = randomPoint(rng, PLANET_RADIUS);
-    for (let attempt = 0; attempt < 30 && !open(centre, 3); attempt++) {
-      centre = randomPoint(rng, PLANET_RADIUS);
-    }
-    const count = 4 + Math.floor(rng.next() * 6);
-    const spread = randomBetween(rng, 2.5, 5);
-    for (let i = 0; i < count * 3 && i < 40; i++) {
-      const p = scatterAround(rng, centre, spread);
-      if (!open(p, 0) || tooCloseTo(placed, p, 2.2)) continue;
-      placed.add(tree(p));
-    }
+  // The town: cottages round home, a little way out, each facing home across the green.
+  for (let attempt = 0; attempt < 200 && cottages.length < 10; attempt++) {
+    const at = travel(HOME, rng.next() * Math.PI * 2, randomBetween(rng, 17, 31));
+    if (STARTER_BIOMES.at(at) !== "town" || !open(at, 4.5)) continue;
+    if (cottages.some((c) => distance(c.at, at) < 10)) continue;
+    const cottage: Obstacle = {
+      shape: "box",
+      kind: "cottage",
+      at,
+      facing: bearing(at, HOME),
+      halfWidth: randomBetween(rng, 2.2, 2.8),
+      halfDepth: randomBetween(rng, 1.9, 2.4),
+      height: randomBetween(rng, 3.4, 4.2),
+    };
+    cottages.push(cottage);
+    placed.add(cottage);
   }
+  scatter(["town"], 12, 4, tree);
+  scatter(["town"], 18, 2, (p) =>
+    circle("bush", p, randomBetween(rng, 0.45, 0.7), randomBetween(rng, 0.6, 0.9)),
+  );
 
-  // Bushes, mostly near the groves; rocks anywhere.
-  for (let i = 0, bushes = 0; i < 600 * AREA && bushes < 44 * AREA; i++) {
+  // The forest: groves, bushes mostly near them, and lone trees between.
+  groves(["forest"], Math.round(16 * AREA * SHARE.forest), 2.2, tree);
+  for (let i = 0, bushes = 0; i < 600 * AREA && bushes < 44 * AREA * SHARE.forest; i++) {
     const p = randomPoint(rng, PLANET_RADIUS);
+    if (STARTER_BIOMES.at(p) !== "forest") continue;
     const nearTrees = placed.near(p).some((o) => o.kind === "tree" && distance(p, o.at) < 4.5);
     if ((!nearTrees && rng.next() < 0.7) || !open(p, 0) || tooCloseTo(placed, p, 1.8)) continue;
-    placed.add({
-      shape: "circle",
-      kind: "bush",
-      at: p,
-      radius: randomBetween(rng, 0.45, 0.8),
-      height: randomBetween(rng, 0.6, 1.1),
-    });
+    placed.add(circle("bush", p, randomBetween(rng, 0.45, 0.8), randomBetween(rng, 0.6, 1.1)));
     bushes++;
   }
-  for (let i = 0, rocks = 0; i < 600 * AREA && rocks < 30 * AREA; i++) {
-    const p = randomPoint(rng, PLANET_RADIUS);
-    if (!open(p, -1) || tooCloseTo(placed, p, 1.6)) continue;
-    const radius = randomBetween(rng, 0.3, 0.75);
-    placed.add({ shape: "circle", kind: "rock", at: p, radius, height: radius * 0.9 });
-    rocks++;
-  }
+  scatter(["forest"], Math.round(70 * AREA * SHARE.forest), 2.6, tree);
 
-  // Lone trees in the wilds, away from home.
-  for (let i = 0, trees = 0; i < 3000 * AREA && trees < 70 * AREA; i++) {
-    const p = randomPoint(rng, PLANET_RADIUS);
-    if (distance(p, HOME) < 20 || !open(p, 0) || tooCloseTo(placed, p, 2.6)) continue;
-    placed.add(tree(p));
-    trees++;
-  }
+  // Palms on the beach; cacti across the desert; snowy pines, in clumps and alone.
+  // Round the lake's shore, out to the edge of the sand.
+  const onShore = () => travel(lake.at, rng.next() * Math.PI * 2, lake.radius + 1 + rng.next() * 8);
+  scatter(["beach"], 14, 3.5, (p) => circle("palm", p, 0.25, randomBetween(rng, 5, 7)), onShore);
+  scatter(["desert"], 9 * AREA, 4, (p) => circle("cactus", p, 0.35, randomBetween(rng, 1.6, 3)));
+  groves(["snow"], 2 * AREA, 2.4, (p) => circle("snowpine", p, 0.35, randomBetween(rng, 4, 7)));
+  scatter(["snow"], 4 * AREA, 3, (p) => circle("snowpine", p, 0.35, randomBetween(rng, 4, 7)));
+
+  // Rocks everywhere but in town and the lake.
+  scatter(["forest", "beach", "desert", "snow"], 30 * AREA, 1.6, (p) => {
+    const radius = randomBetween(rng, 0.3, 0.75);
+    return circle("rock", p, radius, radius * 0.9);
+  });
   return placed.all;
 }
 
@@ -328,7 +418,8 @@ const MEADOW_SEED = 20261204;
 const MEADOWS = Math.round(7 * AREA * 0.7);
 
 /**
- * Patches of long grass for the pet to hide in: in the open between the groves, clear of the
+ * Patches of long grass for the pet to hide in: in the open between the groves (and round the
+ * edge of town), clear of the
  * things the pet uses (so they stay easy to see) and of each other. A tree or bush in one is
  * fine; a patch that's mostly trees isn't.
  */
@@ -340,9 +431,12 @@ function layOutMeadows(obstacles: readonly Obstacle[]): Meadow[] {
   for (let attempt = 0; attempt < 600 * AREA && meadows.length < MEADOWS; attempt++) {
     const radius = randomBetween(rng, 3.5, 5.5);
     const p = randomPoint(rng, PLANET_RADIUS);
+    // Long grass grows in the forest's clearings and round the edge of town.
+    const grassy = ["forest", "town"].includes(STARTER_BIOMES.at(p));
     const crowded =
       placed.near(p).filter((o) => o.shape === "circle" && distance(p, o.at) < radius).length > 2;
     if (
+      !grassy ||
       crowded ||
       inClearing(p, radius * 0.8) ||
       nearBuilding(p, radius + 1) ||
@@ -360,8 +454,9 @@ let obstacles: readonly Obstacle[] | null = null;
 let meadows: readonly Meadow[] | null = null;
 
 /**
- * A small planet with the basics: a house to sleep in, food, a ball, a pond, a tree full of
- * birds and a shed to potter about in, among groves, bushes, rocks and long grass to hide in.
+ * A small planet with the basics in a town at home: a house to sleep in, food, a ball, a pond,
+ * a tree full of birds and a shed to potter about in. Round it: a lake with a beach, forest
+ * with long grass to hide in, a desert on the far side and snow at the poles.
  */
 export function createStarterWorld(): World {
   obstacles ??= layOutPlanet();

@@ -8,6 +8,7 @@ import {
   nightness,
   normalise,
   scale,
+  STARTER_BIOMES,
   type Obstacle as PlanetObstacle,
   type PetState,
   type Point,
@@ -25,7 +26,8 @@ import {
   type Obstacle,
   type PlayerState,
 } from "../player/movement.ts";
-import { createObjectMesh, createPlanetGround } from "./objects.ts";
+import { createObjectMesh } from "./objects.ts";
+import { createPlanetGround } from "./biome-ground.ts";
 import { startSpotNear } from "../player/start-spot.ts";
 import { createTouchControls } from "../player/touch-controls.ts";
 import { obstaclesFor } from "./obstacles.ts";
@@ -146,7 +148,7 @@ export async function createGardenScene(
     return scale(normalise({ x: local.x, y: local.y, z: local.z }), world.radius);
   }
 
-  const ground = createPlanetGround(world);
+  const ground = createPlanetGround(world, STARTER_BIOMES);
   planet.add(ground.group);
   const scenery = createScenery(world);
   planet.add(scenery.group);

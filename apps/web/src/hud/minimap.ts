@@ -1,6 +1,14 @@
-import { obstaclesNear, type Point, type World } from "@wubbo/brain";
+import {
+  obstaclesNear,
+  offset,
+  type BiomeMap,
+  type Obstacle,
+  type Point,
+  type World,
+} from "@wubbo/brain";
+import { GROUND_COLOURS } from "../scene/biome-ground.ts";
 import { buildingsOf, fromBuildingFrame } from "../scene/buildings.ts";
-import { atEdge, onMap, toMap, type MapSpot } from "./minimap-maths.ts";
+import { atEdge, fromMap, onMap, toMap, type MapSpot } from "./minimap-maths.ts";
 
 /*
  * The corner map: a small round map of the ground around you, turned so the way you face is
@@ -12,13 +20,24 @@ import { atEdge, onMap, toMap, type MapSpot } from "./minimap-maths.ts";
 const RANGE = 40;
 /** How often it's redrawn, milliseconds. */
 const REDRAW_MS = 100;
+/** The ground is painted by biome in this many squares across the map. */
+const GROUND_CELLS = 24;
 
-const COLOURS = {
-  ground: "rgb(126 200 106 / 0.9)",
-  meadow: "#b9db7f",
+/** Dots for the round things that grow or lie about, by kind. */
+const DOT_COLOURS: Readonly<Record<string, string>> = {
   tree: "#2f6b3a",
   bush: "#4f8a3a",
   rock: "#8b9096",
+  palm: "#3fa34d",
+  cactus: "#4f8a3a",
+  snowpine: "#2f5d46",
+};
+
+const COLOURS = {
+  meadow: "#b9db7f",
+  rock: "#8b9096",
+  cottage: "#c98a5e",
+  lake: "#4fb8e8",
   house: "#c0504d",
   shed: "#7a5233",
   pond: "#4aa8d8",
@@ -27,6 +46,23 @@ const COLOURS = {
   you: "#ffffff",
   edge: "rgb(255 255 255 / 0.85)",
 } as const;
+
+/** A box obstacle's four corners on the ground (see distanceToObstacle in the brain). */
+function boxCorners(box: Extract<Obstacle, { shape: "box" }>): Point[] {
+  const sin = Math.sin(box.facing);
+  const cos = Math.cos(box.facing);
+  return [
+    [-1, -1],
+    [1, -1],
+    [1, 1],
+    [-1, 1],
+  ].map(([sx = 0, sz = 0]) => {
+    // Across the front is (cos, -sin) in east and north; towards the front, (sin, cos).
+    const across = sx * box.halfWidth;
+    const along = sz * box.halfDepth;
+    return offset(box.at, across * cos + along * sin, -across * sin + along * cos);
+  });
+}
 
 export interface Minimap {
   /**
@@ -37,7 +73,7 @@ export interface Minimap {
 }
 
 /** Adds the corner map to the HUD. */
-export function createMinimap(hud: HTMLElement, world: World): Minimap {
+export function createMinimap(hud: HTMLElement, world: World, biomes: BiomeMap): Minimap {
   const canvas = document.createElement("canvas");
   canvas.className = "minimap";
   canvas.setAttribute("role", "img");
@@ -45,6 +81,7 @@ export function createMinimap(hud: HTMLElement, world: World): Minimap {
   hud.append(canvas);
   const context = canvas.getContext("2d");
   const buildings = buildingsOf(world);
+  const lake = world.obstacles.find((o) => o.kind === "lake");
   let lastDrawn = -Infinity;
 
   return {
@@ -54,6 +91,8 @@ export function createMinimap(hud: HTMLElement, world: World): Minimap {
 
       // Draw at the screen's real resolution, so it's sharp on a phone.
       const size = canvas.clientWidth;
+      // Hidden with the rest of the HUD (H): nothing to draw, and no room to draw it in.
+      if (size === 0) return;
       const ratio = window.devicePixelRatio || 1;
       if (canvas.width !== Math.round(size * ratio)) {
         canvas.width = Math.round(size * ratio);
@@ -71,8 +110,20 @@ export function createMinimap(hud: HTMLElement, world: World): Minimap {
       context.beginPath();
       context.arc(half, half, half - 1, 0, Math.PI * 2);
       context.clip();
-      context.fillStyle = COLOURS.ground;
-      context.fillRect(0, 0, size, size);
+      // The ground, square by square, in its biome's colour.
+      const cell = size / GROUND_CELLS;
+      for (let row = 0; row < GROUND_CELLS; row++) {
+        for (let column = 0; column < GROUND_CELLS; column++) {
+          const spot = {
+            x: ((column + 0.5) / GROUND_CELLS) * 2 - 1,
+            y: 1 - ((row + 0.5) / GROUND_CELLS) * 2,
+          };
+          if (Math.hypot(spot.x, spot.y) > 1.1) continue;
+          context.fillStyle = GROUND_COLOURS[biomes.at(fromMap(me, facing, spot, RANGE))];
+          // A hair over a square, so no seams show between them.
+          context.fillRect(column * cell, row * cell, cell + 0.5, cell + 0.5);
+        }
+      }
 
       const dot = (p: Point, radius: number, colour: string) => {
         const spot = place(p);
@@ -84,13 +135,39 @@ export function createMinimap(hud: HTMLElement, world: World): Minimap {
         context.fill();
       };
 
+      const polygon = (corners: readonly (readonly [number, number])[], colour: string) => {
+        context.fillStyle = colour;
+        context.beginPath();
+        corners.forEach(([x, y], i) => {
+          if (i === 0) context.moveTo(x, y);
+          else context.lineTo(x, y);
+        });
+        context.closePath();
+        context.fill();
+      };
+
+      // The lake: drawn even when its middle is off the map, as its shore may be on it.
+      if (lake) {
+        const [x, y] = map(place(lake.at));
+        context.fillStyle = COLOURS.lake;
+        context.beginPath();
+        context.arc(x, y, metres(lake.shape === "circle" ? lake.radius : 0), 0, Math.PI * 2);
+        context.fill();
+      }
       for (const meadow of current.meadows) dot(meadow.at, metres(meadow.radius), COLOURS.meadow);
       const pond = current.objects.find((o) => o.id === "pond");
       if (pond) dot(pond.position, metres(2.3), COLOURS.pond);
       for (const o of obstaclesNear(current.obstacles, me, RANGE)) {
-        if (o.shape !== "circle") continue;
-        const colour =
-          o.kind === "tree" ? COLOURS.tree : o.kind === "bush" ? COLOURS.bush : COLOURS.rock;
+        if (o.kind === "lake") continue;
+        if (o.shape === "box") {
+          if (o.kind === "cottage")
+            polygon(
+              boxCorners(o).map((p) => map(place(p))),
+              COLOURS.cottage,
+            );
+          continue;
+        }
+        const colour = DOT_COLOURS[o.kind] ?? COLOURS.rock;
         dot(o.at, Math.max(1.5, metres(o.radius) * 1.6), colour);
       }
       for (const b of buildings) {
@@ -102,14 +179,7 @@ export function createMinimap(hud: HTMLElement, world: World): Minimap {
         ].map(([sx = 0, sz = 0]) =>
           map(place(fromBuildingFrame(b, (sx * b.width) / 2, (sz * b.depth) / 2))),
         );
-        context.fillStyle = b.kind === "shed" ? COLOURS.shed : COLOURS.house;
-        context.beginPath();
-        corners.forEach(([x, y], i) => {
-          if (i === 0) context.moveTo(x, y);
-          else context.lineTo(x, y);
-        });
-        context.closePath();
-        context.fill();
+        polygon(corners, b.kind === "shed" ? COLOURS.shed : COLOURS.house);
       }
       const ball = current.objects.find((o) => o.id === "ball");
       if (ball) dot(ball.position, 2, COLOURS.ball);

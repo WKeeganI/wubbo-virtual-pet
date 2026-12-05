@@ -6,6 +6,7 @@ import {
   createStarterWorld,
   needsFrom,
   randomBetween,
+  STARTER_BIOMES,
 } from "@wubbo/brain";
 import { createHud, type Hud } from "./hud/hud.ts";
 import { connectToServer, type ConnectionStatus } from "./live/server-pet.ts";
@@ -14,6 +15,7 @@ import { isTouchDevice } from "./player/touch-controls.ts";
 import { createMinimap } from "./hud/minimap.ts";
 import { createGardenScene } from "./scene/garden-scene.ts";
 import { createPetSim } from "./sim/pet-sim.ts";
+import { isStartBiome, startIn } from "./sim/biome-start.ts";
 
 const DEFAULT_NAME = "Wubbo";
 const MAX_NAME_LENGTH = 24;
@@ -118,9 +120,18 @@ function localMode(
       ? requestedHour * 3_600_000
       : msSinceMidnight(new Date());
 
+  // ?biome=desert starts the pet (and so you, next to it) somewhere in that biome, for visiting
+  // without walking half way round the planet.
+  const world = createStarterWorld();
+  const biome = params.get("biome");
+  const position = isStartBiome(biome)
+    ? startIn(world, STARTER_BIOMES, biome, createRng(seed ^ 0xb10e))
+    : null;
+
   const sim = createPetSim({
-    pet: createPet({ name, needs }),
-    world: createStarterWorld(),
+    // (exactOptionalPropertyTypes: leave `position` out rather than pass undefined.)
+    pet: createPet(position ? { name, needs, position } : { name, needs }),
+    world,
     seed,
     startMs,
   });
@@ -185,7 +196,7 @@ async function main() {
   findPet = () => {
     scene.goToPet();
   };
-  const minimap = createMinimap(hudElement, view.world);
+  const minimap = createMinimap(hudElement, view.world, STARTER_BIOMES);
   react = (kind) => {
     scene.react(kind);
   };

@@ -1,4 +1,4 @@
-import { localOffset, type Point } from "@wubbo/brain";
+import { localOffset, offset, type Point } from "@wubbo/brain";
 
 /*
  * The corner map's arithmetic, kept apart from the drawing so it can be tested. The map is
@@ -24,6 +24,18 @@ export function toMap(me: Point, facing: number, p: Point, range: number): MapSp
   const ahead = east * sin + north * cos;
   const right = east * cos - north * sin;
   return { x: right / range, y: ahead / range };
+}
+
+/**
+ * The spot on the planet a place on the map shows: the reverse of `toMap`. (The turn that
+ * takes east and north to right and ahead is its own reverse.)
+ */
+export function fromMap(me: Point, facing: number, spot: MapSpot, range: number): Point {
+  const right = spot.x * range;
+  const ahead = spot.y * range;
+  const sin = Math.sin(facing);
+  const cos = Math.cos(facing);
+  return offset(me, ahead * sin + right * cos, ahead * cos - right * sin);
 }
 
 /** Whether a spot is on the map (inside its circle). */

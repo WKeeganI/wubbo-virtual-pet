@@ -50,7 +50,7 @@ function main() {
     if (upgrade.moved) {
       stored = upgrade.pet;
       log(
-        `${stored.state.name} moved into the new garden (world v${stored.world.version.toString()}).`,
+        `${stored.state.name} moved into the new world (world v${stored.world.version.toString()}).`,
       );
     }
   }
