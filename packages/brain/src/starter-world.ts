@@ -10,7 +10,7 @@ import {
   travel,
   type Point,
 } from "./planet.ts";
-import { createBiomeMap, type Biome } from "./biomes.ts";
+import { createBiomeMap, type Biome, type BiomeSpec } from "./biomes.ts";
 import { distanceToObstacle } from "./paths.ts";
 import { cellAt, createSphereGrid, neighboursOf } from "./sphere-grid.ts";
 import { createRng, randomBetween, type Rng } from "./rng.ts";
@@ -23,7 +23,7 @@ const HOUR = 60 * MINUTE;
  * Bump this whenever the layout changes: saved pets in an older layout move to the new one.
  * (7 and 8 were a city planet, tried and reverted.)
  */
-export const STARTER_WORLD_VERSION = 11;
+export const STARTER_WORLD_VERSION = 12;
 
 /** The planet's radius: about 628 m round, room for its biomes. */
 export const PLANET_RADIUS = 100;
@@ -44,12 +44,10 @@ export const HOME: Point = pointAt(PLANET_RADIUS, 0.35, 0);
 /** How far the town reaches from home: room for everything the pet uses, and the cottages. */
 const TOWN_RADIUS = 34;
 
+/** How the planet's biomes are laid out; the world carries it, for the weather. */
+const BIOME_SPEC: BiomeSpec = { radius: PLANET_RADIUS, home: HOME, townRadius: TOWN_RADIUS };
 /** The planet's biomes: snow at the poles, a town and a lake at home, forest, and a desert. */
-export const STARTER_BIOMES = createBiomeMap({
-  radius: PLANET_RADIUS,
-  home: HOME,
-  townRadius: TOWN_RADIUS,
-});
+export const STARTER_BIOMES = createBiomeMap(BIOME_SPEC);
 
 /** How much further apart things are than in the old flat garden, which they're laid out from. */
 const SPREAD = 1.3;
@@ -69,6 +67,19 @@ function exploreAction(label: string): ActionDef {
 }
 
 /**
+ * A night indoors, out of the rain: only on offer while it's raining (on a fine night Wubbo
+ * camps out wherever he is), and as restful as camping.
+ */
+const SLEEP_INDOORS: ActionDef = {
+  id: "sleep",
+  label: "sleeping in a cottage",
+  durationSeconds: 8 * HOUR,
+  effects: { energy: 120 },
+  tags: ["rest"],
+  weather: "rain",
+};
+
+/**
  * The few things that are one of a kind, laid out from home: the first cottage (where Wubbo
  * once lived; he has no home now, and sleeps wherever he is) and the boat. Food, springs and
  * bird trees are scattered over the whole planet with the rest of the layout, and he spawns
@@ -80,7 +91,8 @@ const OBJECTS: readonly WorldObject[] = [
     id: "cottage-0",
     name: "cottage",
     position: fromHome(-15, -12),
-    actions: [exploreAction("having a look around a cottage")],
+    actions: [exploreAction("having a look around a cottage"), SLEEP_INDOORS],
+    sheltered: true,
   },
   {
     id: "boat",
@@ -240,6 +252,8 @@ const WILD_THINGS: readonly {
   readonly name: string;
   readonly action: ActionDef;
   readonly counts: Partial<Record<Biome, number>>;
+  /** Somewhere to shelter from the rain or snow. */
+  readonly sheltered?: boolean;
 }[] = [
   {
     id: "berries",
@@ -277,6 +291,8 @@ const WILD_THINGS: readonly {
       tags: ["social"],
     },
     counts: { forest: 14, town: 2, beach: 2, snow: 3 },
+    // A big tree: somewhere to sit out a shower, chatting with the birds.
+    sheltered: true,
   },
 ];
 /** How far apart wild things are, metres: so each is a place of its own. */
@@ -407,7 +423,8 @@ function layOutPlanet(): { obstacles: Obstacle[]; objects: WorldObject[] } {
       name: "cottage",
       // As far out as the first cottage's door spot, so it's clearly clear of the wall.
       position: travel(at, facing, halfDepth + 1.2),
-      actions: [exploreAction("having a look around a cottage")],
+      actions: [exploreAction("having a look around a cottage"), SLEEP_INDOORS],
+      sheltered: true,
     });
   }
   // Wild things to eat, wash in and chat at, all over the planet, each in a clearing of its
@@ -426,6 +443,7 @@ function layOutPlanet(): { obstacles: Obstacle[]; objects: WorldObject[] } {
           name: thing.name,
           position: at,
           actions: [thing.action],
+          ...(thing.sheltered ? { sheltered: true } : {}),
         });
         made++;
       }
@@ -523,6 +541,7 @@ export function createStarterWorld(): World {
     obstacles: layout.obstacles,
     meadows,
     waters: [{ at: lake.at, radius: lake.radius }],
+    biomes: BIOME_SPEC,
     freeActions: [
       {
         id: "wander",
@@ -565,6 +584,9 @@ export function createStarterWorld(): World {
         durationSeconds: 8 * HOUR,
         effects: { energy: 120 },
         tags: ["rest"],
+        // Setting up camp takes a little doing. Without it, a pet that wakes before dawn with
+        // nothing much to do would camp again just because nothing scored better.
+        costsEffort: true,
       },
       {
         id: "nap",
@@ -617,6 +639,25 @@ export function createStarterWorld(): World {
         effects: { hygiene: 35, fun: 3, energy: -0.5 },
         tags: ["clean"],
         costsEffort: true,
+      },
+      // Games only the weather brings, which it never puts the pet off.
+      {
+        id: "puddles",
+        label: "splashing in puddles",
+        where: "here",
+        weather: "rain",
+        durationSeconds: 10 * MINUTE,
+        effects: { fun: 20, hygiene: -6 },
+        tags: ["play"],
+      },
+      {
+        id: "snow",
+        label: "playing in the snow",
+        where: "here",
+        weather: "snow",
+        durationSeconds: 15 * MINUTE,
+        effects: { fun: 24, energy: -4 },
+        tags: ["play"],
       },
       {
         id: "swim",

@@ -7,7 +7,9 @@ import {
   hourOfDay,
   nightness,
   NEED_NAMES,
+  weatherAt,
   type NeedName,
+  type Weather,
 } from "@wubbo/brain";
 import { isPlaying, type DigestEntry } from "@wubbo/shared";
 import { loadHudPrefs, saveHudPrefs, type HudPrefs, type PrefsStorage } from "./hud-prefs.ts";
@@ -43,6 +45,13 @@ export interface Hud {
 }
 
 const NOTICE_MS = 4000;
+
+/** A little picture of the weather where the pet is, for the clock: nothing when it's fine. */
+function weatherIcon(weather: Weather): string {
+  if (weather.falling === "rain") return "🌧️";
+  if (weather.falling === "snow") return "🌨️";
+  return weather.clouds > 0.6 ? "☁️" : "";
+}
 
 /** A little picture of the time of day for the clock, matching the sky in the garden. */
 function timeOfDayIcon(nowMs: number): string {
@@ -292,7 +301,8 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
       name.textContent = state.name;
       const findLabel = `📍 Find ${state.name}`;
       if (findButtonEl.textContent !== findLabel) findButtonEl.textContent = findLabel;
-      clock.textContent = `${timeOfDayIcon(view.nowMs)} ${formatSimTime(view.nowMs)}`;
+      const sky = weatherIcon(weatherAt(view.world, state.position, view.nowMs));
+      clock.textContent = `${timeOfDayIcon(view.nowMs)}${sky} ${formatSimTime(view.nowMs)}`;
       activity.textContent = describeActivity(state);
       why.textContent = state.lastDecision ? `Why: ${explainDecision(state.lastDecision)}` : "";
       const loves = favourite(state.memory, DEFAULT_TUNING);

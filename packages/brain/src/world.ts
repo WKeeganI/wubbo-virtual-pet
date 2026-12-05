@@ -1,3 +1,4 @@
+import type { BiomeSpec } from "./biomes.ts";
 import type { NeedChanges } from "./needs.ts";
 import type { Point } from "./planet.ts";
 
@@ -23,6 +24,11 @@ export interface ActionDef {
    * for a nap, a trip to the lake. Leave it out for pastimes that are their own reward.
    */
   readonly costsEffort?: boolean | undefined;
+  /**
+   * Only offered while this is falling where the pet is (splashing in puddles, playing in
+   * the snow, a bed indoors on a wet night), and the weather never puts it off.
+   */
+  readonly weather?: "rain" | "snow" | undefined;
 }
 
 /**
@@ -34,6 +40,8 @@ export interface WorldObject {
   readonly name: string;
   readonly position: Point;
   readonly actions: readonly ActionDef[];
+  /** Out of the rain or snow: a building's door, or a big tree to shelter under. */
+  readonly sheltered?: boolean | undefined;
 }
 
 /**
@@ -111,6 +119,11 @@ export interface World {
   readonly meadows: readonly Meadow[];
   /** Lakes and the like. */
   readonly waters: readonly Water[];
+  /**
+   * How the planet's biomes are laid out (biomes.ts), so the brain knows the weather anywhere
+   * (weather.ts). Worlds without it are mild everywhere, like a forest.
+   */
+  readonly biomes?: BiomeSpec | undefined;
 }
 
 /**

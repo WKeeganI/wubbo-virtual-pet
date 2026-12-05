@@ -12,6 +12,7 @@ import {
   type Memory,
   type Moment,
   type Needs,
+  type BiomeSpec,
   type Meadow,
   type Water,
   type Obstacle,
@@ -80,6 +81,7 @@ const actionShape = {
   effects: needChangesSchema,
   tags: z.array(z.enum(ACTION_TAGS)),
   costsEffort: z.boolean().optional(),
+  weather: z.enum(["rain", "snow"]).optional(),
 };
 
 export const actionDefSchema: z.ZodType<ActionDef> = z.strictObject(actionShape);
@@ -94,6 +96,7 @@ const worldObjectSchema: z.ZodType<WorldObject> = z.strictObject({
   name: z.string(),
   position: pointSchema,
   actions: z.array(actionDefSchema),
+  sheltered: z.boolean().optional(),
 });
 
 const obstacleSchema: z.ZodType<Obstacle> = z.discriminatedUnion("shape", [
@@ -125,6 +128,12 @@ const waterSchema: z.ZodType<Water> = z.strictObject({
   radius: z.number().positive(),
 });
 
+const biomeSpecSchema: z.ZodType<BiomeSpec> = z.strictObject({
+  radius: z.number().positive(),
+  home: pointSchema,
+  townRadius: z.number().positive(),
+});
+
 export const worldSchema: z.ZodType<World> = z.strictObject({
   version: z.number(),
   radius: z.number().positive(),
@@ -134,6 +143,7 @@ export const worldSchema: z.ZodType<World> = z.strictObject({
   meadows: z.array(meadowSchema),
   // Worlds saved before there was water have none (they're moved into the new world anyway).
   waters: z.array(waterSchema).default([]),
+  biomes: biomeSpecSchema.optional(),
 });
 
 const commitmentSchema: z.ZodType<Commitment> = z.strictObject({
@@ -177,6 +187,7 @@ const decisionSchema: z.ZodType<Decision> = z.strictObject({
     enjoyment: z.number().default(0), // added in M4
     boredom: z.number().default(0), // added in M4
     rhythm: z.number().default(0), // added with day and night
+    weather: z.number().default(0), // added with the weather
     jitter: z.number(),
     travelSeconds: z.number(),
   }),
@@ -189,6 +200,7 @@ const decisionSchema: z.ZodType<Decision> = z.strictObject({
     })
     .nullable(),
   boredOf: z.string().nullable().default(null), // added in M4
+  falling: z.enum(["none", "rain", "snow"]).default("none"), // added with the weather
   decidedAtMs: z.number(),
 });
 

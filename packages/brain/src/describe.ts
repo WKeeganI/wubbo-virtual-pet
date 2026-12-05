@@ -33,6 +33,9 @@ export function explainDecision(decision: Decision): string {
   if (restsEnergy && nightness(decision.decidedAtMs, DEFAULT_TUNING) >= 0.5) {
     reasons.push(hourOfDay(decision.decidedAtMs) >= 12 ? "it's getting late" : "it's still night");
   }
+  if (decision.falling !== "none") {
+    reasons.push(decision.falling === "rain" ? "it's raining" : "it's snowing");
+  }
   if (decision.breakdown.enjoyment > ENJOYMENT_MENTION) reasons.push("enjoys it");
   if (decision.boredOf) reasons.push(`bored of ${decision.boredOf}`);
   const why = reasons.length > 0 ? reasons.join(", ") : "nothing pressing";

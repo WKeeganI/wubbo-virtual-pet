@@ -42,7 +42,7 @@ describe("sleeping and napping wherever the pet is", () => {
   it("has no home: the cottage that was Wubbo's house is just somewhere to look round", () => {
     expect(world.objects.some((o) => o.id === "house")).toBe(false);
     const first = world.objects.find((o) => o.id === "cottage-0");
-    expect(first?.actions.map((a) => a.id)).toEqual(["explore"]);
+    expect(first?.actions.map((a) => a.id)).toEqual(["explore", "sleep"]);
   });
 
   it("has no shed any more", () => {
@@ -54,11 +54,11 @@ describe("sleeping and napping wherever the pet is", () => {
 describe("going into any building", () => {
   const cottages = world.obstacles.filter((o) => o.kind.startsWith("cottage-"));
 
-  it("gives every cottage a door with something to do inside, named like the cottage", () => {
+  it("gives every cottage a door with a look round and a bed inside, named like the cottage", () => {
     expect(cottages.length).toBeGreaterThanOrEqual(6);
     for (const cottage of cottages) {
       const door = world.objects.find((o) => o.id === cottage.kind);
-      expect(door?.actions.map((a) => a.id)).toEqual(["explore"]);
+      expect(door?.actions.map((a) => a.id)).toEqual(["explore", "sleep"]);
       if (door) {
         expect(isWalkable(world, door.position)).toBe(true);
         expect(distance(door.position, cottage.at)).toBeLessThan(4);
@@ -68,10 +68,14 @@ describe("going into any building", () => {
 
   it("only weighs the nearest couple of cottages: the same thing to do, wherever", () => {
     const pet = createPet({ name: "Testy", position: HOME });
-    const doors = listOptions(pet, world, createRng(1)).filter((o) =>
-      o.objectId?.startsWith("cottage-"),
-    );
-    expect(doors).toHaveLength(2);
+    const doors = [
+      ...new Set(
+        listOptions(pet, world, createRng(1)).flatMap((o) =>
+          o.objectId?.startsWith("cottage-") ? [o] : [],
+        ),
+      ),
+    ];
+    expect(new Set(doors.map((o) => o.objectId)).size).toBe(2);
     const nearest = world.objects
       .filter((o) => o.name === "cottage")
       .map((o) => distance(HOME, o.position))

@@ -1,6 +1,7 @@
 import { boredomFor } from "./boredom.ts";
 import { decayWhileDoing, nightness, perceivedNeeds } from "./clock.ts";
 import { likeOf } from "./memory.ts";
+import { weatherAt, type Falling } from "./weather.ts";
 import { NEED_MAX, NEED_NAMES, urgency, type NeedName } from "./needs.ts";
 import type { Commitment, PetState } from "./pet.ts";
 import { personalityMultiplier, traitAffinity } from "./personality.ts";
@@ -42,6 +43,11 @@ export interface ScoreBreakdown {
   readonly boredom: number;
   /** Bedtime: a proper sleep is pulled towards night and pushed away by day; naps the opposite. */
   readonly rhythm: number;
+  /**
+   * How much the weather puts it off: rain or snow falling where it'd be done, in the open.
+   * Negative for shelter while it's coming down (the weather counts for it).
+   */
+  readonly weather: number;
   /** The small random bonus. */
   readonly jitter: number;
   readonly travelSeconds: number;
@@ -68,6 +74,8 @@ export interface Decision {
   } | null;
   /** The label of something the pet was clearly bored of and didn't pick, if anything. */
   readonly boredOf: string | null;
+  /** What was falling where the pet was when it decided, if anything. */
+  readonly falling: Falling;
   readonly decidedAtMs: number;
 }
 
@@ -85,17 +93,22 @@ const WANDER_FAR = 14;
  * spot deep in a patch of long grass; "lakeside" ones a spot at the water's edge; "afar" ones
  * a spot a good way off, away from where the pet's been lately.
  */
-export function listOptions(state: PetState, world: World, rng: Rng): Commitment[] {
+export function listOptions(state: PetState, world: World, rng: Rng, nowMs = 0): Commitment[] {
   const options: Commitment[] = [];
+  const falling = weatherAt(world, state.position, nowMs).falling;
   for (const object of nearestOfEachKind(state.position, world.objects)) {
     if (!Number.isFinite(travelDistance(world, state.position, object.position))) continue;
     for (const action of object.actions) {
+      // Some things are only on offer in some weather (a bed indoors when it's raining).
+      if (action.weather && action.weather !== falling) continue;
       options.push({ action, objectId: object.id, target: object.position, path: [] });
     }
   }
   for (const freeAction of world.freeActions) {
     // Destructure to drop `where`, which only matters here: the commitment stores a plain ActionDef.
     const { where, ...action } = freeAction;
+    // Puddles only when it's raining, snow games only when it's snowing.
+    if (action.weather && action.weather !== falling) continue;
     if (where === "here") {
       options.push({ action, objectId: null, target: state.position, path: [] });
       continue;
@@ -281,6 +294,7 @@ export function shoreSpots(world: World): Point[] {
  *           + enjoyment                          (likes doing it, needs or not)
  *           − boredom                            (did it a lot lately)
  *           ± rhythm                             (a night's sleep: at night, not by day)
+ *           − weather                            (rain or snow, out in the open)
  *           + small random jitter
  *
  * Enjoyment is added rather than multiplied in: a multiplier on the need benefit is zero when
@@ -363,6 +377,24 @@ export function scoreOption(
     // avoid -0 in full daylight: JSON can't keep the sign, so a saved pet wouldn't round-trip.)
     rhythm = night > 0 ? -tuning.bedtimePull * night : 0;
   }
+  // Rain or snow puts the pet off doing things out in the open, and draws it to shelter:
+  // indoors, or under a big tree. Negative means the weather counts for it (shelter while
+  // it's coming down where the pet is); nothing for games the weather's the point of.
+  const sheltered =
+    commitment.objectId !== null &&
+    world.objects.some((o) => o.id === commitment.objectId && o.sheltered === true);
+  const shelterPull = sheltered
+    ? tuning.weatherDislike * weatherAt(world, state.position, nowMs).intensity
+    : 0;
+  // (Written to avoid -0 when it's dry: JSON can't keep the sign, so a saved pet wouldn't
+  // round-trip.)
+  const weather = action.weather
+    ? 0
+    : sheltered
+      ? shelterPull > 0
+        ? -shelterPull
+        : 0
+      : tuning.weatherDislike * weatherAt(world, commitment.target, nowMs).intensity;
   const jitter = rng.next() * tuning.jitter;
   const score =
     benefit * personality -
@@ -371,7 +403,8 @@ export function scoreOption(
     effort +
     enjoyment -
     boredom +
-    rhythm +
+    rhythm -
+    weather +
     jitter;
 
   return {
@@ -387,6 +420,7 @@ export function scoreOption(
       enjoyment,
       boredom,
       rhythm,
+      weather,
       jitter,
       travelSeconds,
     },
@@ -401,7 +435,7 @@ export function rankOptions(
   rng: Rng,
   nowMs: number,
 ): ScoredOption[] {
-  return listOptions(state, world, rng)
+  return listOptions(state, world, rng, nowMs)
     .map((option) => scoreOption(state, world, option, tuning, rng, nowMs))
     .sort((a, b) => b.score - a.score);
 }
@@ -434,6 +468,7 @@ export function decide(
         }
       : null,
     boredOf: mostBoring(ranked, best, tuning),
+    falling: weatherAt(world, state.position, nowMs).falling,
     decidedAtMs: nowMs,
   };
   // Only the chosen option needs its full route worked out.

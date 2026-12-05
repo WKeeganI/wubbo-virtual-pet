@@ -67,9 +67,13 @@ describe("the tick loop", () => {
 
   it("a pet walks to an object before using it, taking as long as the walk takes", () => {
     const pet = createPet({ name: "Testy", needs: { hunger: 10 } });
-    // Hungry, it heads for the nearest berry bush, at 1 m/s: on the way half way there, and
-    // eating once it's had the whole walk.
-    const walk = travelDistance(world, pet.position, berries.position);
+    // Hungry, it heads off to eat (wherever it chose), at 1 m/s: on the way half way there,
+    // and eating once it's had the whole walk.
+    const decided = tick(pet, { world, dtSeconds: 1, nowMs: 0, rng: createRng(1) });
+    if (decided.state.activity.kind !== "moving") throw new Error("it didn't set off");
+    const { target } = decided.state.activity.commitment;
+    const walk = travelDistance(world, pet.position, target);
+    expect(walk).toBeGreaterThan(4);
     const halfway = Math.floor(walk / 2);
     const early = tick(pet, { world, dtSeconds: halfway, nowMs: 0, rng: createRng(1) });
     expect(typesOf(early.events)).toEqual(["decided"]);
@@ -81,7 +85,7 @@ describe("the tick loop", () => {
       rng: createRng(1),
     });
     expect(typesOf(events)).toContain("started");
-    expect(state.position).toEqual(berries.position);
+    expect(state.position).toEqual(target);
     expect(state.activity.kind).toBe("performing");
   });
 

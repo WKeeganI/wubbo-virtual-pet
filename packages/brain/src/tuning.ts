@@ -11,6 +11,12 @@ export interface Tuning {
    * needs that are nearly full. Free actions (sitting, wandering) don't pay it.
    */
   readonly effort: number;
+  /**
+   * How much rain or snow puts the pet off doing something out in the open, and draws it to
+   * shelter, at full strength: enough to send it indoors or under a tree for its pastimes,
+   * not enough to beat a real need.
+   */
+  readonly weatherDislike: number;
   /** The largest random bonus added to a score, so near-ties don't always go the same way. */
   readonly jitter: number;
   /** A need dropping below this emits a `needLow` event. */
@@ -87,6 +93,7 @@ export const DEFAULT_TUNING: Tuning = {
   decayPerHour: { hunger: 7, energy: 4, fun: 8, social: 4, hygiene: 3 },
   walkSpeed: 1,
   effort: 0.02,
+  weatherDislike: 0.07,
   jitter: 0.005,
   lowNeed: 20,
   maxStepsPerTick: 100,

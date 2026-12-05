@@ -131,12 +131,16 @@ function localMode(
   const startRng = createRng(seed ^ 0x57a7);
   const needs = needsFrom(() => Math.round(randomBetween(startRng, 35, 90)));
 
-  // ?hour=22 starts the clock at that time of day (handy for seeing night), else it's now.
+  // ?hour=22 starts the clock at that time of day (handy for seeing night), else it's now;
+  // &day=3 starts on that day (the first day's weather is always fair).
   const requestedHour = Number(params.get("hour"));
+  const requestedDay = Number(params.get("day"));
+  const startDay = Number.isInteger(requestedDay) && requestedDay >= 1 ? requestedDay - 1 : 0;
   const startMs =
-    params.has("hour") && requestedHour >= 0 && requestedHour < 24
+    startDay * 24 * 3_600_000 +
+    (params.has("hour") && requestedHour >= 0 && requestedHour < 24
       ? requestedHour * 3_600_000
-      : msSinceMidnight(new Date());
+      : msSinceMidnight(new Date()));
 
   // ?biome=desert starts the pet (and so you, next to it) somewhere in that biome, for visiting
   // without walking half way round the planet.

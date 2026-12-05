@@ -16,6 +16,7 @@ import {
   type PetState,
   type Point,
   type World,
+  weatherAt,
 } from "@wubbo/brain";
 import * as THREE from "three/webgpu";
 import { createDesktopControls } from "../player/desktop-controls.ts";
@@ -38,6 +39,8 @@ import { obstaclesFor } from "./obstacles.ts";
 import { createPetMesh } from "./pet-mesh.ts";
 import { createCamp } from "./camp.ts";
 import { createProps } from "./props.ts";
+import { createClouds } from "./clouds.ts";
+import { createPrecipitation } from "./precipitation.ts";
 import { fishingFacing, mooredBoat, rowingBoat } from "./outings.ts";
 import { alongGround, placePet } from "./placement.ts";
 import { orient, standOn, toVector } from "./planet-frame.ts";
@@ -146,6 +149,8 @@ export async function createGardenScene(
   sun.shadow.camera.bottom = -shadowSize;
   scene.add(sun, sun.target);
   const sky = createSky(scene, hemi, sun);
+  /** Rain or snow falling around you, in the scene (it moves with your eyes, not the planet). */
+  const precipitation = createPrecipitation(scene);
 
   /*
    * The planet turns, not the camera. The spot you're standing on is kept at the very top,
@@ -298,6 +303,10 @@ export async function createGardenScene(
   /** The bowl, ball and tub the pet spawns where it is, and a ball a visitor throws it. */
   const props = createProps();
   planet.add(props.group);
+  /** Clouds over the whole planet, gathering where the weather's bad. */
+  const clouds = createClouds(world);
+  planet.add(clouds.mesh);
+  let cloudsUpdatedAt = -Infinity;
   /** When the current boat trip started (seconds into the page), so the boat rows on smoothly. */
   let rowingSince: number | null = null;
   /** Which way the pet is drawn facing (eased towards where it's heading), along the ground. */
@@ -572,7 +581,25 @@ export async function createGardenScene(
       const dt = Number.isFinite(frameSeconds) ? Math.min(frameSeconds, 0.1) : 0;
       elapsed += dt;
       latestWorld = currentWorld;
-      sky.update(nowMs, ORIGIN, camera.position);
+      // The weather where you are: the sky, the fog, and what's falling around you.
+      const here = weatherAt(currentWorld, focus, nowMs);
+      sky.update(nowMs, ORIGIN, camera.position, here);
+      const falling = here.falling === "none" ? 0 : here.intensity;
+      if (view === "walking") {
+        // Rain and snow close the view in.
+        fog.near = 30 - 14 * falling;
+        fog.far = 85 - 30 * falling;
+      }
+      precipitation.update(
+        camera.position,
+        view === "landing" ? "none" : here.falling,
+        here.intensity,
+        dt,
+      );
+      if (elapsed - cloudsUpdatedAt > 0.5) {
+        cloudsUpdatedAt = elapsed;
+        clouds.update(nowMs);
+      }
       scenery.setNight(nightness(nowMs, DEFAULT_TUNING));
 
       for (const object of currentWorld.objects) {

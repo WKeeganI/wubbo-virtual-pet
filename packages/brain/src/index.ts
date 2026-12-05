@@ -19,4 +19,5 @@ export * from "./simulate.ts";
 export * from "./starter-world.ts";
 export * from "./tick.ts";
 export * from "./tuning.ts";
+export * from "./weather.ts";
 export * from "./world.ts";

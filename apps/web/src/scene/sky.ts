@@ -1,4 +1,4 @@
-import { DEFAULT_TUNING, hourOfDay, nightness } from "@wubbo/brain";
+import { DEFAULT_TUNING, hourOfDay, nightness, type Weather } from "@wubbo/brain";
 import * as THREE from "three/webgpu";
 
 /** How the world looks at one hour of the day. In between, colours and strengths blend. */
@@ -98,8 +98,13 @@ export interface Sky {
    * light is placed relative to `focus` (what the camera is looking at), so its shadows
    * cover the area being watched rather than the whole island at low detail.
    */
-  update(nowMs: number, focus: THREE.Vector3, eye?: THREE.Vector3): void;
+  update(nowMs: number, focus: THREE.Vector3, eye?: THREE.Vector3, weather?: Weather): void;
 }
+
+/** How far off the sun and moon are drawn: inside the walking camera's reach. */
+const SKY_DISTANCE = 130;
+/** A stormy sky: the colour the sky (and fog) greys towards under heavy cloud. */
+const STORM_GREY = "#8c97a3";
 
 /** The two keys either side of an hour, and how far between them it is (0 to 1). */
 function keysAround(hour: number): { from: SkyKey; to: SkyKey; t: number } {
@@ -164,6 +169,23 @@ export function createSky(
   stars.frustumCulled = false;
   scene.add(stars);
 
+  // The sun and the moon: unlit discs (they're the light), far off along the light's
+  // direction, never fogged. The light is placed by the hour (below), so they cross the sky
+  // with the pet's clock.
+  const sunDisc = new THREE.Mesh(
+    new THREE.SphereGeometry(6, 20, 14),
+    new THREE.MeshBasicMaterial({ color: "#fff3c4", fog: false }),
+  );
+  const moonDisc = new THREE.Mesh(
+    new THREE.SphereGeometry(4, 20, 14),
+    new THREE.MeshBasicMaterial({ color: "#e8eefc", fog: false, transparent: true }),
+  );
+  sunDisc.frustumCulled = false;
+  moonDisc.frustumCulled = false;
+  scene.add(sunDisc, moonDisc);
+  const toLight = new THREE.Vector3();
+  const grey = new THREE.Color(STORM_GREY);
+
   const from = new THREE.Color();
   const to = new THREE.Color();
   const blend = (a: string, b: string, t: number, into: THREE.Color) =>
@@ -171,7 +193,7 @@ export function createSky(
   const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
   return {
-    update(nowMs, focus, eye) {
+    update(nowMs, focus, eye, weather) {
       const hour = hourOfDay(nowMs);
       const { from: a, to: b, t } = keysAround(hour);
       blend(a.sky, b.sky, t, background);
@@ -189,7 +211,21 @@ export function createSky(
       light.position.set(focus.x + Math.cos(angle) * 22, 6 + height * 18, focus.z + 8);
       light.target.position.set(focus.x, 0, focus.z);
 
+      // Cloud greys the sky and dims the light (and the fog follows the sky's colour).
+      const clouds = weather?.clouds ?? 0;
+      background.lerp(grey, clouds * 0.55);
+      fog.color.copy(background);
+      light.intensity *= 1 - clouds * 0.5;
+      hemi.intensity *= 1 - clouds * 0.25;
+
+      // The sun by day, the moon by night, out along the light's direction from the eye.
+      toLight.copy(light.position).sub(light.target.position).normalize();
+      const from3 = eye ?? focus;
+      sunDisc.position.copy(from3).addScaledVector(toLight, SKY_DISTANCE);
+      moonDisc.position.copy(from3).addScaledVector(toLight, SKY_DISTANCE);
       const night = nightness(nowMs, DEFAULT_TUNING);
+      sunDisc.visible = night < 0.6 && clouds < 0.9;
+      moonDisc.visible = night > 0.4 && clouds < 0.9;
       starMaterial.opacity = night;
       stars.visible = night > 0.01;
       // The stars stay round the camera, however far out it's zoomed.
