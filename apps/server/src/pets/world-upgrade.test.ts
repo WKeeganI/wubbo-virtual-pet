@@ -1,4 +1,5 @@
 import { createStarterWorld, HOME, offset, STARTER_WORLD_VERSION } from "@wubbo/brain";
+import { worldSchema } from "@wubbo/shared";
 import { describe, expect, it } from "vitest";
 import { createNewPet } from "./new-pet.ts";
 import type { StoredPet } from "./pet-store.ts";
@@ -49,6 +50,17 @@ describe("moving a saved pet into the current world", () => {
   it("a pet already in the current world is left alone", () => {
     const current = storedPet();
     expect(moveIntoCurrentWorld(current)).toEqual({ pet: current, moved: false });
+  });
+
+  it("a pet whose world was saved and loaded again is left alone (a restart is not a new world)", () => {
+    // Loading puts each object's fields in the schema's order, not the order they were made
+    // in: the same layout either way.
+    const current = storedPet();
+    const reloaded = {
+      ...current,
+      world: worldSchema.parse(JSON.parse(JSON.stringify(current.world))),
+    };
+    expect(moveIntoCurrentWorld(reloaded).moved).toBe(false);
   });
 
   it("a ball thrown somewhere else doesn't count as a different world", () => {

@@ -30,6 +30,20 @@ export function carryLikesInto(memory: Memory, world: World): Memory {
 }
 
 /**
+ * JSON with every object's keys in alphabetical order, so the same data always gives the
+ * same text. (Plain `JSON.stringify` keeps the order keys were added in, and a world loaded
+ * from the database has its keys in the schema's order, not the order it was made in.)
+ */
+function sortedJson(value: unknown): string {
+  // A replacer runs on every value on the way down: rebuild each plain object sorted.
+  return JSON.stringify(value, (_key, inner: unknown) =>
+    typeof inner === "object" && inner !== null && !Array.isArray(inner)
+      ? Object.fromEntries(Object.entries(inner).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : inner,
+  );
+}
+
+/**
  * What a world's laid out from, without what changes as the pet lives in it (where the ball
  * was thrown): its version, size, what's in it and what can be done there. Two worlds with the
  * same layout have the same signature.
@@ -37,7 +51,7 @@ export function carryLikesInto(memory: Memory, world: World): Memory {
 export function layoutSignature(world: World): string {
   const kinds: Record<string, number> = {};
   for (const o of world.obstacles) kinds[o.kind] = (kinds[o.kind] ?? 0) + 1;
-  return JSON.stringify({
+  return sortedJson({
     version: world.version,
     radius: world.radius,
     objects: world.objects.map((o) => [o.id, o.name, o.actions]),
