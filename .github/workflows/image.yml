@@ -42,16 +42,18 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Tags: `latest` and the short commit hash (to roll back to a known version).
+      # Tags: `latest` and the short hash of the commit CI tested (to roll back to a known
+      # version). Worked out here: the event's own commit can be a later one.
+      - id: commit
+        run: echo "short=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+
       - id: meta
         uses: docker/metadata-action@v6
         with:
-          # Read the commit from the checkout (the one CI tested), not the event.
-          context: git
           images: ghcr.io/${{ github.repository_owner }}/wubbo-virtual-pet
           tags: |
             type=raw,value=latest
-            type=sha,prefix=,format=short
+            type=raw,value=${{ steps.commit.outputs.short }}
 
       - uses: docker/build-push-action@v7
         with:

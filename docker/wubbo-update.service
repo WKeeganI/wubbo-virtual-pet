@@ -1,0 +1,22 @@
+# Updates Wubbo on the host: pulls the latest image and, if it changed, restarts Wubbo on it.
+# Run every 15 minutes by wubbo-update.timer. The pet's data in ./data is never touched.
+#
+# Install (once, from the folder with compose.yaml, e.g. ~/wubbo):
+#   sudo cp wubbo-update.service wubbo-update.timer /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now wubbo-update.timer
+# Run it now: sudo systemctl start wubbo-update · See what it did: journalctl -u wubbo-update
+
+[Unit]
+Description=Update Wubbo to the latest image
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=keegan
+WorkingDirectory=/home/keegan/wubbo
+# `up -d` only restarts Wubbo if the image changed; then old images are cleared off the card.
+ExecStart=/usr/bin/docker compose pull --quiet
+ExecStart=/usr/bin/docker compose up -d --remove-orphans
+ExecStart=/usr/bin/docker image prune --force

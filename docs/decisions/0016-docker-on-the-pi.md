@@ -35,7 +35,7 @@ Wubbo needs to run 24/7 on a Raspberry Pi 3 Model B: 1 GB of memory, a microSD c
 
 ## Consequences
 
-- **Updating:** run `docker compose pull && docker compose up -d` on the Pi. Automatic updates can come later.
+- **Updating is automatic:** a systemd timer on the Pi (`docker/wubbo-update.timer` and `.service`) pulls the image every 15 minutes, restarts Wubbo only if it changed, and clears old images off the card. So a push that passes CI is live within about half an hour. It's the Pi pulling a public image, so GitHub never needs a way into the home network. The catch: anything on main goes live once CI passes. To roll back, pin `image:` in `compose.yaml` to an earlier commit's tag.
 - **Memory:** Docker's engine takes some of the Pi's memory. Wubbo itself uses about 120 MB, so there's room to spare.
 - **Not public yet:** Wubbo is reachable only on the home network. A domain, Cloudflare Tunnel and nightly backups of `wubbo.db` are the rest of M8.
 - **The card:** the current SD card is from 2016. Swap it before going public, and keep the backups off the card.

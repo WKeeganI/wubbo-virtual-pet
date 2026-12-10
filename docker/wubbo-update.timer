@@ -1,0 +1,13 @@
+# Checks for a new Wubbo image every 15 minutes (see wubbo-update.service).
+
+[Unit]
+Description=Check for a new Wubbo image every 15 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=15min
+# Spread the checks out a little, so they don't all land on the same second.
+RandomizedDelaySec=1min
+
+[Install]
+WantedBy=timers.target

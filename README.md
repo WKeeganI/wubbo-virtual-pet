@@ -59,7 +59,7 @@ mkdir -p ~/wubbo/data && cd ~/wubbo          # put docker/compose.yaml here
 docker compose up -d                        # then open http://<the Pi's name>.local:3000
 ```
 
-The pet lives in `~/wubbo/data` (`wubbo.db`, plus `wubbo.config.yaml` if you add one). To update, run `docker compose pull && docker compose up -d`. See [ADR 16](docs/decisions/0016-docker-on-the-pi.md).
+The pet lives in `~/wubbo/data` (`wubbo.db`, plus `wubbo.config.yaml` if you add one). It updates itself: a systemd timer (`docker/wubbo-update.timer`) checks for a new image every 15 minutes and restarts Wubbo on it, so every push that passes CI is live on the Pi within about half an hour. To update by hand, run `docker compose pull && docker compose up -d`. See [ADR 16](docs/decisions/0016-docker-on-the-pi.md).
 
 ### API
 
