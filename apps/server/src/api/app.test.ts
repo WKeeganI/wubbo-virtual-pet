@@ -21,7 +21,13 @@ const BORN = new Date(2026, 11, 3, 9, 0).getTime();
 
 /** A pet, its loop and the API around it, on a clock the test controls. */
 function setUp(
-  options: { interactionsPerMinute?: number; webRoot?: string; behindCloudflare?: boolean } = {},
+  options: {
+    interactionsPerMinute?: number;
+    webRoot?: string;
+    behindCloudflare?: boolean;
+    maxStreams?: number;
+    maxStreamsPerVisitor?: number;
+  } = {},
 ) {
   let nowMs = BORN;
   const store = createPetStore(openDatabase(":memory:"));
@@ -45,6 +51,10 @@ function setUp(
       ? { interactionsPerMinute: options.interactionsPerMinute }
       : {}),
     ...(options.behindCloudflare ? { behindCloudflare: true } : {}),
+    ...(options.maxStreams === undefined ? {} : { maxStreams: options.maxStreams }),
+    ...(options.maxStreamsPerVisitor === undefined
+      ? {}
+      : { maxStreamsPerVisitor: options.maxStreamsPerVisitor }),
   });
   return {
     app,
@@ -200,6 +210,69 @@ describe("API", () => {
       if (message.event === "world") streamMessageSchemas.world.parse(message.data);
       if (message.event === "log") streamMessageSchemas.log.parse(message.data);
     }
+  });
+});
+
+describe("not being overrun", () => {
+  /** Opens a live stream as the visitor Cloudflare says is at `address`. */
+  const openStream = (app: ReturnType<typeof setUp>["app"], address: string) =>
+    app.request("/api/v1/stream", { headers: { "CF-Connecting-IP": address } });
+
+  /** Waits until the stream has sent its first message, then hangs up. */
+  async function close(response: Response) {
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error("the stream has no body");
+    await reader.read();
+    await reader.cancel();
+    // Let the server notice the hang-up.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+
+  it("turns away a feed, pat or throw bigger than 1 KB before reading it", async () => {
+    const { app } = setUp();
+    const response = await app.request(
+      "/api/v1/interactions",
+      post({ kind: "pet", padding: "x".repeat(2000) }),
+    );
+    expect(response.status).toBe(413);
+    errorResponseSchema.parse(await response.json());
+  });
+
+  it("lets one visitor open only so many live streams at once", async () => {
+    const { app } = setUp({ behindCloudflare: true, maxStreamsPerVisitor: 2 });
+    const first = await openStream(app, "203.0.113.1");
+    const second = await openStream(app, "203.0.113.1");
+    const third = await openStream(app, "203.0.113.1");
+    expect([first.status, second.status, third.status]).toEqual([200, 200, 429]);
+    // Someone else still gets in.
+    const other = await openStream(app, "203.0.113.2");
+    expect(other.status).toBe(200);
+    for (const open of [first, second, other]) await close(open);
+  });
+
+  it("caps live streams from everyone, and frees a place when a page goes away", async () => {
+    const { app } = setUp({ behindCloudflare: true, maxStreams: 2 });
+    const first = await openStream(app, "203.0.113.1");
+    const second = await openStream(app, "203.0.113.2");
+    const full = await openStream(app, "203.0.113.3");
+    expect(full.status).toBe(503);
+    expect(full.headers.get("retry-after")).toBe("30");
+    errorResponseSchema.parse(await full.json());
+
+    await close(first);
+    const again = await openStream(app, "203.0.113.3");
+    expect(again.status).toBe(200);
+    for (const open of [second, again]) await close(open);
+  });
+
+  it("sends safety headers: no showing Wubbo inside other sites, scripts only from his own", async () => {
+    const { app } = setUp();
+    const response = await app.request("/api/v1/health");
+    const policy = response.headers.get("content-security-policy") ?? "";
+    expect(policy).toContain("frame-ancestors 'none'");
+    expect(policy).toContain("script-src 'self'");
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(response.headers.get("x-frame-options")).toBe("SAMEORIGIN");
   });
 });
 
