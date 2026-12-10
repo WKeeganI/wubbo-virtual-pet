@@ -1,0 +1,31 @@
+# Runs Wubbo on the Pi (or any Docker host). Copy this file to a folder on the host, e.g.
+# ~/wubbo, then: docker compose up -d
+#
+# The pet lives in ./data next to this file: wubbo.db, and wubbo.config.yaml if you add one
+# (see wubbo.config.example.yaml in the repo). Updating the image never touches it.
+# To update: docker compose pull && docker compose up -d
+
+services:
+  wubbo:
+    image: ghcr.io/wkeegani/wubbo-virtual-pet:latest
+    container_name: wubbo
+    # Start again after a crash or a reboot, unless you stopped it yourself.
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./data:/app/data
+    environment:
+      # Wubbo's day and night follow this time zone: his clock starts at the local time of
+      # day when he's born, so set it before his first start. (Log times use it too.)
+      TZ: America/Toronto
+    # Docker sends SIGTERM and waits this long: time for Wubbo to save before it goes.
+    stop_grace_period: 20s
+    # A Pi 3 has 1 GB in all: keep Wubbo to a fair share so it can't starve the system.
+    mem_limit: 384m
+    # Keep Docker's own log of Wubbo small, for the SD card.
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"

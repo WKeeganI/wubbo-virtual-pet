@@ -17,7 +17,7 @@ An autonomous virtual pet that lives on a website, 24/7. A wubbo has needs (hung
 
 ## Tech
 
-TypeScript (strict) · Node.js · pnpm workspaces · Hono · Zod · SQLite (`node:sqlite`) + Drizzle ORM · Server-Sent Events · Vite · Three.js (WebGPU, with WebGL 2 fallback) · Vitest · ESLint + Prettier · GitHub Actions. Coming next: Vercel AI SDK, Docker.
+TypeScript (strict) · Node.js · pnpm workspaces · Hono · Zod · SQLite (`node:sqlite`) + Drizzle ORM · Server-Sent Events · Vite · Three.js (WebGPU, with WebGL 2 fallback) · Vitest · ESLint + Prettier · GitHub Actions · Docker (multi-arch, runs on a Raspberry Pi 3). Coming next: Vercel AI SDK.
 
 ## Repo layout
 
@@ -27,6 +27,7 @@ TypeScript (strict) · Node.js · pnpm workspaces · Hono · Zod · SQLite (`nod
 | `packages/shared` | The API contract: Zod schemas shared by the server and the web app.  |
 | `apps/server`     | Hono server: tick loop, SQLite persistence, REST + SSE API.          |
 | `apps/web`        | The 3D planet (Vite + Three.js) and the HTML HUD.                    |
+| `docker/`         | The Dockerfile and the compose file that runs Wubbo on the Pi.       |
 | `docs/decisions/` | Short architecture decision records (ADRs): why things are this way. |
 
 ## Development
@@ -46,6 +47,19 @@ pnpm typecheck     # TypeScript
 ```
 
 The pet is saved in `data/wubbo.db`. To give it a personality, copy `wubbo.config.example.yaml` to `wubbo.config.yaml` and edit it. Add `?local` to the garden's address to run a throwaway pet in the browser instead, with a speed control (`?local&seed=42&hour=21` picks the random seed and starts at 9pm, handy for seeing night; add `&day=12` to start later on, after the first fair day, when the weather has come in, and `&biome=snow` to start in a biome).
+
+### Running it on a Raspberry Pi
+
+Wubbo runs 24/7 on a Raspberry Pi 3 Model B (1 GB) with 64-bit Raspberry Pi OS Lite. After CI passes on main, GitHub Actions builds the Docker image for arm64 and amd64 and publishes it as `ghcr.io/wkeegani/wubbo-virtual-pet`, so the Pi never builds anything. On the Pi:
+
+```bash
+sudo apt install docker.io docker-compose   # Docker from Debian's own packages
+sudo usermod -aG docker $USER               # use Docker without sudo (log in again after)
+mkdir -p ~/wubbo/data && cd ~/wubbo          # put docker/compose.yaml here
+docker compose up -d                        # then open http://<the Pi's name>.local:3000
+```
+
+The pet lives in `~/wubbo/data` (`wubbo.db`, plus `wubbo.config.yaml` if you add one). To update, run `docker compose pull && docker compose up -d`. See [ADR 16](docs/decisions/0016-docker-on-the-pi.md).
 
 ### API
 

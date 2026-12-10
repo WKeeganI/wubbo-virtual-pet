@@ -1,0 +1,20 @@
+# What `docker build` never sees: dependencies (installed fresh inside), build output,
+# the pet's data, personal config and secrets, and private notes.
+**/node_modules
+**/dist
+**/coverage
+**/*.tsbuildinfo
+.git
+.github
+.claude
+data
+*.db
+*.db-*
+wubbo.config.yaml
+.env
+.env.*
+CLAUDE.md
+PLAN.md
+docs
+.DS_Store
+**/.DS_Store
