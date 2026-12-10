@@ -18,13 +18,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PetLoop } from "../pets/pet-loop.ts";
 import { createRateLimiter } from "./rate-limit.ts";
+import { visitorKey } from "./visitor.ts";
 
 export interface AppOptions {
   readonly loop: PetLoop;
   /** The built web app (apps/web/dist) to serve, or null to serve only the API. */
   readonly webRoot: string | null;
   readonly now: () => number;
-  /** Who's asking, for rate limiting. Defaults to the visitor's IP address. */
+  /** Who's asking, for rate limiting. Defaults to the visitor's IP address (IPv6: its /64). */
   readonly clientKey?: (c: Context) => string;
   /** Whether visitors come through Cloudflare, so their address is in its header. */
   readonly behindCloudflare?: boolean;
@@ -109,9 +110,9 @@ function cloudflareAddress(c: Context): string {
  */
 export function createApp(options: AppOptions): Hono {
   const { loop } = options;
-  const clientKey =
-    options.clientKey ??
-    (options.behindCloudflare === true ? cloudflareAddress : connectionAddress);
+  const address = options.behindCloudflare === true ? cloudflareAddress : connectionAddress;
+  // IPv6 visitors are counted by their /64 block (see visitor.ts).
+  const clientKey = options.clientKey ?? ((c: Context) => visitorKey(address(c)));
   const limiter = createRateLimiter({
     limit: options.interactionsPerMinute ?? 20,
     windowMs: 60_000,

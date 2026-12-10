@@ -250,6 +250,15 @@ describe("not being overrun", () => {
     for (const open of [first, second, other]) await close(open);
   });
 
+  it("counts IPv6 visitors by their /64 block, so switching addresses doesn't get round the cap", async () => {
+    const { app } = setUp({ behindCloudflare: true, maxStreamsPerVisitor: 2 });
+    const first = await openStream(app, "2001:db8:1:2::aaaa");
+    const second = await openStream(app, "2001:db8:1:2::bbbb");
+    const third = await openStream(app, "2001:db8:1:2::cccc");
+    expect([first.status, second.status, third.status]).toEqual([200, 200, 429]);
+    for (const open of [first, second]) await close(open);
+  });
+
   it("caps live streams from everyone, and frees a place when a page goes away", async () => {
     const { app } = setUp({ behindCloudflare: true, maxStreams: 2 });
     const first = await openStream(app, "203.0.113.1");
