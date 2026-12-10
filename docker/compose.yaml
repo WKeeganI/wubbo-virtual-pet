@@ -6,12 +6,16 @@
 # To update: docker compose pull && docker compose up -d
 #
 # Going public: the `tunnel` service below connects Wubbo to Cloudflare, so visitors reach him
-# at your domain with no ports opened on the router. It's off until a `.env` file next to
-# this one switches it on (keep it private: chmod 600 .env):
+# at your domain with no ports opened on the router. It's off until switched on. One-off setup
+# (no dashboard and no payment method needed), with `cf` standing for
+#   docker run --rm -it --user 1000:1000 -e HOME=/cf -v ./cloudflared:/cf/.cloudflared cloudflare/cloudflared
+#   cf tunnel login                          # opens a link: log in and pick your domain
+#   cf tunnel create wubbo                   # writes ./cloudflared/<tunnel id>.json, its key
+#   cf tunnel route dns wubbo your.domain    # points the domain at the tunnel
+# then copy docker/cloudflared.example.yml to ./cloudflared/config.yml and fill it in, delete
+# ./cloudflared/cert.pem (the login, only needed for setup), and add a `.env` file here:
 #   COMPOSE_PROFILES=tunnel
-#   TUNNEL_TOKEN=<the token from Cloudflare's dashboard when you create the tunnel>
 #   WUBBO_BEHIND_CLOUDFLARE=true
-# In the dashboard, point the tunnel's public hostname at http://wubbo:3000.
 
 services:
   wubbo:
@@ -47,9 +51,11 @@ services:
     container_name: wubbo-tunnel
     profiles: [tunnel]
     restart: unless-stopped
-    command: tunnel --no-autoupdate run
-    environment:
-      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    # As your user, so it can read its key (only you can).
+    user: "1000:1000"
+    command: tunnel --no-autoupdate --config /etc/cloudflared/config.yml run
+    volumes:
+      - ./cloudflared:/etc/cloudflared:ro
     depends_on:
       - wubbo
     mem_limit: 128m

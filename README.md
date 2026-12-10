@@ -50,7 +50,7 @@ The pet is saved in `data/wubbo.db`. To give it a personality, copy `wubbo.confi
 
 ### Running it on a Raspberry Pi
 
-Wubbo runs 24/7 on a Raspberry Pi 3 Model B (1 GB) with 64-bit Raspberry Pi OS Lite. After CI passes on main, GitHub Actions builds the Docker image for arm64 and amd64 and publishes it as `ghcr.io/wkeegani/wubbo-virtual-pet`, so the Pi never builds anything. On the Pi:
+Wubbo runs 24/7 on a Raspberry Pi 3 Model B (1 GB) with 64-bit Raspberry Pi OS Lite, live at **[wubbo.dev](https://wubbo.dev)** through a Cloudflare Tunnel (no ports open at home; the setup is at the top of `docker/compose.yaml`). After CI passes on main, GitHub Actions builds the Docker image for arm64 and amd64 and publishes it as `ghcr.io/wkeegani/wubbo-virtual-pet`, so the Pi never builds anything. On the Pi:
 
 ```bash
 sudo apt install docker.io docker-compose   # Docker from Debian's own packages

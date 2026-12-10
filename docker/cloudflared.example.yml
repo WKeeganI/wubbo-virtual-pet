@@ -1,0 +1,10 @@
+# Cloudflare Tunnel settings for Wubbo. Copy to cloudflared/config.yml next to compose.yaml
+# and put in your tunnel's id (from `cloudflared tunnel create`) and your domain.
+tunnel: <tunnel id>
+credentials-file: /etc/cloudflared/<tunnel id>.json
+ingress:
+  # Your domain goes to Wubbo...
+  - hostname: your.domain
+    service: http://wubbo:3000
+  # ...and anything else gets a 404, so the tunnel can't be used to reach anything more.
+  - service: http_status:404
