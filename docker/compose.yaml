@@ -35,6 +35,16 @@ services:
       TZ: America/Toronto
       # True once the tunnel is on (set in .env): tells visitors apart by Cloudflare's header.
       WUBBO_BEHIND_CLOUDFLARE: ${WUBBO_BEHIND_CLOUDFLARE:-false}
+    # Locked down: nothing in the container can be changed except his data folder (and a
+    # scratch /tmp in memory), it has none of Linux's special powers, and it can never gain
+    # more rights than it starts with. A bug in Wubbo could do very little.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     # Docker sends SIGTERM and waits this long: time for Wubbo to save before it goes.
     stop_grace_period: 20s
     # A Pi 3 has 1 GB in all: keep Wubbo to a fair share so it can't starve the system.
@@ -60,6 +70,14 @@ services:
       - ./cloudflared:/etc/cloudflared:ro
     depends_on:
       - wubbo
+    # Locked down the same way as Wubbo.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     mem_limit: 128m
     logging:
       driver: json-file

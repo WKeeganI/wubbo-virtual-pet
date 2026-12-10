@@ -3,16 +3,22 @@ name: Image
 # Builds Wubbo's Docker image for the Pi (arm64) and a cloud server (amd64) and publishes it
 # to GitHub's container registry, but only once CI has passed on main: a broken commit
 # never becomes an image. The Pi then pulls ghcr.io/wkeegani/wubbo-virtual-pet:latest.
+#
+# It also rebuilds every Monday, even with no new commits, so the image picks up the security
+# fixes in its base (node:26-slim) instead of waiting for the next push.
 on:
   workflow_run:
     workflows: [CI]
     types: [completed]
     branches: [main]
+  schedule:
+    - cron: "17 6 * * 1" # Mondays 06:17 UTC (early morning in Toronto)
   workflow_dispatch:
 
 permissions:
   contents: read
   packages: write
+  actions: read # to check CI passed on the commit, for a scheduled rebuild
 
 concurrency:
   group: image
@@ -23,6 +29,7 @@ jobs:
     # From CI: only if it passed, and only for a push (not a pull request).
     if: >-
       github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'schedule' ||
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
@@ -31,6 +38,18 @@ jobs:
         with:
           # The commit CI tested, not whatever main is now.
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      # A scheduled rebuild is of whatever main is now: only if CI passed on that commit.
+      - if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          result=$(gh run list --workflow CI --commit "$(git rev-parse HEAD)" --status completed \
+            --json conclusion --jq '.[0].conclusion')
+          if [ "$result" != "success" ]; then
+            echo "CI hasn't passed on main's latest commit ($result): not rebuilding."
+            exit 1
+          fi
 
       # QEMU lets this amd64 runner build the arm64 image's last stage (see the Dockerfile).
       - uses: docker/setup-qemu-action@v4
@@ -63,5 +82,7 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          # Always fetch the newest base image, so its security fixes come in.
+          pull: true
           cache-from: type=gha
           cache-to: type=gha,mode=max

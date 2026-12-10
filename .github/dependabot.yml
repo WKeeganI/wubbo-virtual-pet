@@ -1,0 +1,24 @@
+# Dependabot: GitHub's bot that opens pull requests to update dependencies.
+#
+# - npm packages: security fixes only. When a package Wubbo uses gets a known hole, a PR
+#   arrives with the fix (that's the repo's "Dependabot security updates" setting; the 0 here
+#   turns off routine version bumps, which would be noise). Merging it deploys as usual.
+# - GitHub Actions: once a month, one grouped PR if any action used by the workflows has a
+#   new version.
+# The Docker base image isn't listed: the weekly image rebuild (image.yml) picks up its
+# security fixes, and moving to a new Node major version is done by hand.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
