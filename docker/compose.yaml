@@ -6,16 +6,14 @@
 # To update: docker compose pull && docker compose up -d
 #
 # Going public: the `tunnel` service below connects Wubbo to Cloudflare, so visitors reach him
-# at your domain with no ports opened on the router. It's off until switched on. One-off setup
-# (no dashboard and no payment method needed), with `cf` standing for
-#   docker run --rm -it --user 1000:1000 -e HOME=/cf -v ./cloudflared:/cf/.cloudflared cloudflare/cloudflared
-#   cf tunnel login                          # opens a link: log in and pick your domain
-#   cf tunnel create wubbo                   # writes ./cloudflared/<tunnel id>.json, its key
-#   cf tunnel route dns wubbo your.domain    # points the domain at the tunnel
-# then copy docker/cloudflared.example.yml to ./cloudflared/config.yml and fill it in, delete
-# ./cloudflared/cert.pem (the login, only needed for setup), and add a `.env` file here:
-#   COMPOSE_PROFILES=tunnel
-#   WUBBO_BEHIND_CLOUDFLARE=true
+# at your domain with no ports opened on the router. It's off until switched on:
+#   1. In Cloudflare's dashboard, Networking -> Tunnels -> Create a tunnel (cloudflared), copy
+#      its token, and add a public hostname: your domain -> HTTP -> wubbo:3000.
+#   2. Add a `.env` file next to this one (private: chmod 600 .env, never commit it):
+#        COMPOSE_PROFILES=tunnel
+#        WUBBO_BEHIND_CLOUDFLARE=true
+#        TUNNEL_TOKEN=<the token>
+#   3. docker compose up -d
 
 services:
   wubbo:
@@ -63,11 +61,10 @@ services:
     container_name: wubbo-tunnel
     profiles: [tunnel]
     restart: unless-stopped
-    # As your user, so it can read its key (only you can).
-    user: "1000:1000"
-    command: tunnel --no-autoupdate --config /etc/cloudflared/config.yml run
-    volumes:
-      - ./cloudflared:/etc/cloudflared:ro
+    # Its routes are set in Cloudflare's dashboard; the token (from .env) says which tunnel.
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
     depends_on:
       - wubbo
     # Locked down the same way as Wubbo.
