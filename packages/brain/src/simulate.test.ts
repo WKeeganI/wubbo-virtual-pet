@@ -35,7 +35,9 @@ function secondsOf(events: readonly BrainEvent[], actionIds: readonly string[]):
   );
 }
 
-describe("a simulated day", () => {
+// Simulating whole days takes a few seconds each, more on a slow CI machine than the
+// default 5 s limit allows.
+describe("a simulated day", { timeout: 30_000 }, () => {
   it.each(SEEDS)("looks believable (seed %i): eats, sleeps, and no need ever runs out", (seed) => {
     const { events } = runDay(seed);
     const meals = events.filter((e) => e.type === "finished" && e.actionId === "eat").length;
@@ -97,7 +99,7 @@ describe("a simulated day", () => {
   });
 });
 
-describe("hiding in the long grass", () => {
+describe("hiding in the long grass", { timeout: 30_000 }, () => {
   it.each(SEEDS)("a playful pet hides in the long grass most days (seed %i)", (seed) => {
     const { events } = runDay(seed, { playful: 1 });
     expect(secondsOf(events, ["hide"])).toBeGreaterThan(0);
