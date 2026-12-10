@@ -40,6 +40,19 @@ export interface PetStore {
  * SQLite file a write takes well under a millisecond.
  */
 export function createPetStore(db: Database): PetStore {
+  /**
+   * The world each pet's row holds, as last read or written. The world is big (every house,
+   * tree and rock: about 700 KB) and doesn't change while the pet lives in it, only when a
+   * new starter world replaces it. Rewriting it every save was most of what went to the SD
+   * card, so a save writes it only when it's a different world from this one. (Compared by
+   * reference: the brain never changes a world in place, it makes a new one.)
+   */
+  const worldInRow = new Map<number, World>();
+  const remember = (pet: StoredPet): StoredPet => {
+    worldInRow.set(pet.id, pet.world);
+    return pet;
+  };
+
   /** JSON from the database is checked like any other input: it may predate a brain change. */
   function toStoredPet(row: typeof pets.$inferSelect): StoredPet {
     // A save from the flat garden is turned round first (see world-upgrade.ts).
@@ -58,7 +71,7 @@ export function createPetStore(db: Database): PetStore {
   return {
     loadFirst() {
       const row = db.select().from(pets).orderBy(asc(pets.id)).limit(1).get();
-      return row ? toStoredPet(row) : null;
+      return row ? remember(toStoredPet(row)) : null;
     },
 
     create(pet, nowMs) {
@@ -72,7 +85,7 @@ export function createPetStore(db: Database): PetStore {
         })
         .returning()
         .get();
-      return toStoredPet(row);
+      return remember(toStoredPet(row));
     },
 
     save(pet, newEvents, nowMs) {
@@ -83,7 +96,7 @@ export function createPetStore(db: Database): PetStore {
             rngState: pet.rngState,
             simNowMs: pet.simNowMs,
             state: pet.state,
-            world: pet.world,
+            ...(worldInRow.get(pet.id) === pet.world ? {} : { world: pet.world }),
             updatedAt: new Date(nowMs),
           })
           .where(eq(pets.id, pet.id))
@@ -116,6 +129,8 @@ export function createPetStore(db: Database): PetStore {
             .run();
         }
       });
+      // Only once the save has gone through: a failed one is tried again, world and all.
+      worldInRow.set(pet.id, pet.world);
     },
 
     recentEvents(petId, limit) {

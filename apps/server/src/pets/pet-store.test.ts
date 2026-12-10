@@ -50,6 +50,42 @@ describe("pet store", () => {
     expect(store.recentEvents(pet.id, 10)).toEqual([event]);
   });
 
+  it("writes the world only when it's a different one, to spare the SD card", () => {
+    const db = openDatabase(":memory:");
+    const store = createPetStore(db);
+    const pet = store.create(
+      createNewPet({ name: "Pebble", personality: {}, seed: 42, nowMs: NOW }),
+      NOW,
+    );
+    // Mark the world as stored, behind the store's back, to see whether a save rewrites it.
+    const marker = JSON.stringify({ ...pet.world, version: -1 });
+    const mark = () => db.$client.prepare("UPDATE pets SET world = ?").run(marker);
+    const storedVersion = () =>
+      (
+        JSON.parse(
+          (db.$client.prepare("SELECT world FROM pets").get() as { world: string }).world,
+        ) as { version: number }
+      ).version;
+
+    mark();
+    store.save({ ...pet, simNowMs: pet.simNowMs + 30_000 }, [], NOW);
+    expect(storedVersion()).toBe(-1); // the same world: left alone
+
+    store.save({ ...pet, world: { ...pet.world } }, [], NOW);
+    expect(storedVersion()).toBe(pet.world.version); // a different world: written
+  });
+
+  it("a pet saved without rewriting its world still loads back whole", () => {
+    const store = freshStore();
+    const pet = store.create(
+      createNewPet({ name: "Pebble", personality: {}, seed: 42, nowMs: NOW }),
+      NOW,
+    );
+    const later = { ...pet, simNowMs: pet.simNowMs + 30_000 };
+    store.save(later, [], NOW);
+    expect(store.loadFirst()).toEqual(later);
+  });
+
   it("returns the latest events, oldest first", () => {
     const store = freshStore();
     const pet = store.create(
