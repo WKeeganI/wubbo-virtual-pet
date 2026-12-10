@@ -56,7 +56,7 @@ Wubbo runs 24/7 on a Raspberry Pi 3 Model B (1 GB) with 64-bit Raspberry Pi OS L
 sudo apt install docker.io docker-compose   # Docker from Debian's own packages
 sudo usermod -aG docker $USER               # use Docker without sudo (log in again after)
 mkdir -p ~/wubbo/data && cd ~/wubbo          # put docker/compose.yaml here
-docker compose up -d                        # then open http://<the Pi's name>.local:3000
+docker compose up -d                        # see the top of compose.yaml to go public
 ```
 
 The pet lives in `~/wubbo/data` (`wubbo.db`, plus `wubbo.config.yaml` if you add one). It updates itself: a systemd timer (`docker/wubbo-update.timer`) checks for a new image every 15 minutes and restarts Wubbo on it, so every push that passes CI is live on the Pi within about half an hour. To update by hand, run `docker compose pull && docker compose up -d`. See [ADR 16](docs/decisions/0016-docker-on-the-pi.md).

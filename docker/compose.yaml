@@ -23,8 +23,10 @@ services:
     container_name: wubbo
     # Start again after a crash or a reboot, unless you stopped it yourself.
     restart: unless-stopped
-    ports:
-      - "3000:3000"
+    # No ports open: visitors come through the tunnel, which reaches Wubbo inside Docker's
+    # own network. Without a tunnel, uncomment these to reach him at http://<host>:3000.
+    # ports:
+    #   - "3000:3000"
     volumes:
       - ./data:/app/data
     environment:
