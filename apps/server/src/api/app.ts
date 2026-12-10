@@ -22,8 +22,10 @@ export interface AppOptions {
   /** The built web app (apps/web/dist) to serve, or null to serve only the API. */
   readonly webRoot: string | null;
   readonly now: () => number;
-  /** Who's asking, for rate limiting. Defaults to the connection's IP address. */
+  /** Who's asking, for rate limiting. Defaults to the visitor's IP address. */
   readonly clientKey?: (c: Context) => string;
+  /** Whether visitors come through Cloudflare, so their address is in its header. */
+  readonly behindCloudflare?: boolean;
   /** Interactions allowed per visitor per minute. */
   readonly interactionsPerMinute?: number;
 }
@@ -48,7 +50,7 @@ function cacheControlFor(path: string): string {
   return path.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache";
 }
 
-/** The connection's IP address. (Behind a proxy like Cloudflare, M8 will trust its header.) */
+/** The connection's IP address. */
 function connectionAddress(c: Context): string {
   try {
     return getConnInfo(c).remote.address ?? "unknown";
@@ -59,13 +61,25 @@ function connectionAddress(c: Context): string {
 }
 
 /**
+ * The visitor's IP address as Cloudflare saw it. Through the tunnel every request comes from
+ * the tunnel itself, so the connection's address is the same for everyone; Cloudflare puts
+ * the real one in `CF-Connecting-IP`. Only trusted when told it's behind Cloudflare.
+ */
+function cloudflareAddress(c: Context): string {
+  const address = c.req.header("CF-Connecting-IP")?.trim() ?? "";
+  return address === "" ? connectionAddress(c) : address;
+}
+
+/**
  * The HTTP API (≈ an ASP.NET minimal API: routes mapped to handlers). Built by a function
  * rather than at import time, so tests can create one around a pet of their own and call it
  * with `app.request(...)`, no network needed.
  */
 export function createApp(options: AppOptions): Hono {
   const { loop } = options;
-  const clientKey = options.clientKey ?? connectionAddress;
+  const clientKey =
+    options.clientKey ??
+    (options.behindCloudflare === true ? cloudflareAddress : connectionAddress);
   const limiter = createRateLimiter({
     limit: options.interactionsPerMinute ?? 20,
     windowMs: 60_000,

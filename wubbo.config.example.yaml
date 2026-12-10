@@ -1,6 +1,6 @@
 # Copy this file to wubbo.config.yaml (which git ignores) and change what you like.
 # Every setting is optional: anything left out uses the default shown here.
-# Environment variables win over this file: PORT, HOST, WUBBO_DB, and WUBBO_CONFIG
+# Environment variables win over this file: PORT, HOST, WUBBO_DB, WUBBO_BEHIND_CLOUDFLARE, and WUBBO_CONFIG
 # (to use a config file somewhere else).
 
 pet:
@@ -18,6 +18,10 @@ server:
   # 127.0.0.1 = this computer only. 0.0.0.0 = reachable from your network (and needed in Docker).
   host: 127.0.0.1
   port: 3000
+  # true when visitors come through Cloudflare (the tunnel): then visitors are told apart by
+  # the address Cloudflare passes on, for the limit on feeding and patting. Leave it false
+  # otherwise, or anyone could pretend to be someone else by sending Cloudflare's header.
+  behindCloudflare: false
 
 database:
   # The SQLite file that holds your pet. Relative paths start from this file's folder.

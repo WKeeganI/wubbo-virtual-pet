@@ -4,6 +4,14 @@
 # The pet lives in ./data next to this file: wubbo.db, and wubbo.config.yaml if you add one
 # (see wubbo.config.example.yaml in the repo). Updating the image never touches it.
 # To update: docker compose pull && docker compose up -d
+#
+# Going public: the `tunnel` service below connects Wubbo to Cloudflare, so visitors reach him
+# at your domain with no ports opened on the router. It's off until a `.env` file next to
+# this one switches it on (keep it private: chmod 600 .env):
+#   COMPOSE_PROFILES=tunnel
+#   TUNNEL_TOKEN=<the token from Cloudflare's dashboard when you create the tunnel>
+#   WUBBO_BEHIND_CLOUDFLARE=true
+# In the dashboard, point the tunnel's public hostname at http://wubbo:3000.
 
 services:
   wubbo:
@@ -19,11 +27,32 @@ services:
       # Wubbo's day and night follow this time zone: his clock starts at the local time of
       # day when he's born, so set it before his first start. (Log times use it too.)
       TZ: America/Toronto
+      # True once the tunnel is on (set in .env): tells visitors apart by Cloudflare's header.
+      WUBBO_BEHIND_CLOUDFLARE: ${WUBBO_BEHIND_CLOUDFLARE:-false}
     # Docker sends SIGTERM and waits this long: time for Wubbo to save before it goes.
     stop_grace_period: 20s
     # A Pi 3 has 1 GB in all: keep Wubbo to a fair share so it can't starve the system.
     mem_limit: 384m
     # Keep Docker's own log of Wubbo small, for the SD card.
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+  # Cloudflare Tunnel: an outbound connection from here to Cloudflare that carries visitors
+  # from your domain to Wubbo. Only runs with COMPOSE_PROFILES=tunnel (see the top).
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: wubbo-tunnel
+    profiles: [tunnel]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on:
+      - wubbo
+    mem_limit: 128m
     logging:
       driver: json-file
       options:

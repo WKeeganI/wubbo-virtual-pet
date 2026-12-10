@@ -20,7 +20,9 @@ import { createApp } from "./app.ts";
 const BORN = new Date(2026, 11, 3, 9, 0).getTime();
 
 /** A pet, its loop and the API around it, on a clock the test controls. */
-function setUp(options: { interactionsPerMinute?: number; webRoot?: string } = {}) {
+function setUp(
+  options: { interactionsPerMinute?: number; webRoot?: string; behindCloudflare?: boolean } = {},
+) {
   let nowMs = BORN;
   const store = createPetStore(openDatabase(":memory:"));
   const stored = store.create(
@@ -42,6 +44,7 @@ function setUp(options: { interactionsPerMinute?: number; webRoot?: string } = {
     ...(options.interactionsPerMinute
       ? { interactionsPerMinute: options.interactionsPerMinute }
       : {}),
+    ...(options.behindCloudflare ? { behindCloudflare: true } : {}),
   });
   return {
     app,
@@ -130,6 +133,26 @@ describe("API", () => {
       statuses.push((await app.request("/api/v1/interactions", post({ kind: "pet" }))).status);
     }
     expect(statuses).toEqual([200, 200, 429]);
+  });
+
+  /** Pats Wubbo as a visitor Cloudflare says is at `address`; returns the HTTP status. */
+  async function patFrom(app: ReturnType<typeof setUp>["app"], address: string) {
+    const request = post({ kind: "pet" });
+    const headers = { ...request.headers, "CF-Connecting-IP": address };
+    return (await app.request("/api/v1/interactions", { ...request, headers })).status;
+  }
+
+  it("behind Cloudflare, each visitor gets their own limit, told apart by Cloudflare's header", async () => {
+    const { app } = setUp({ interactionsPerMinute: 1, behindCloudflare: true });
+    expect(await patFrom(app, "203.0.113.1")).toBe(200);
+    expect(await patFrom(app, "203.0.113.1")).toBe(429);
+    expect(await patFrom(app, "203.0.113.2")).toBe(200);
+  });
+
+  it("not behind Cloudflare, the header is ignored, so nobody can dodge the limit with it", async () => {
+    const { app } = setUp({ interactionsPerMinute: 1 });
+    expect(await patFrom(app, "203.0.113.1")).toBe(200);
+    expect(await patFrom(app, "203.0.113.2")).toBe(429);
   });
 
   it("an unknown API route is a JSON 404", async () => {

@@ -11,7 +11,7 @@ describe("parseConfig", () => {
     expect(config.pet.name).toBe("Wubbo");
     expect(config.pet.personality).toEqual({});
     expect(config.pet.seed).toBeUndefined();
-    expect(config.server).toEqual({ host: "127.0.0.1", port: 3000 });
+    expect(config.server).toEqual({ host: "127.0.0.1", port: 3000, behindCloudflare: false });
     expect(config.database.path).toBe("/home/wubbo/data/wubbo.db");
   });
 
@@ -39,9 +39,14 @@ describe("parseConfig", () => {
     const config = parseConfig({
       yaml,
       path: at,
-      env: { PORT: "8080", HOST: "0.0.0.0", WUBBO_DB: "/var/lib/wubbo/pet.db" },
+      env: {
+        PORT: "8080",
+        HOST: "0.0.0.0",
+        WUBBO_DB: "/var/lib/wubbo/pet.db",
+        WUBBO_BEHIND_CLOUDFLARE: "true",
+      },
     });
-    expect(config.server).toEqual({ host: "0.0.0.0", port: 8080 });
+    expect(config.server).toEqual({ host: "0.0.0.0", port: 8080, behindCloudflare: true });
     expect(config.database.path).toBe("/var/lib/wubbo/pet.db");
   });
 
@@ -63,6 +68,12 @@ describe("parseConfig", () => {
 
   it("rejects a PORT that isn't a port number", () => {
     expect(() => parseConfig({ yaml: null, path: at, env: { PORT: "lots" } })).toThrow(/PORT/);
+  });
+
+  it("rejects a WUBBO_BEHIND_CLOUDFLARE that isn't true or false", () => {
+    expect(() =>
+      parseConfig({ yaml: null, path: at, env: { WUBBO_BEHIND_CLOUDFLARE: "yes" } }),
+    ).toThrow(/WUBBO_BEHIND_CLOUDFLARE/);
   });
 
   it("rejects a file that isn't YAML", () => {

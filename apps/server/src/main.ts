@@ -73,7 +73,12 @@ function main() {
 
   const webRoot = resolve(REPO_ROOT, "apps/web/dist");
   const hasWebApp = existsSync(resolve(webRoot, "index.html"));
-  const app = createApp({ loop, webRoot: hasWebApp ? webRoot : null, now: Date.now });
+  const app = createApp({
+    loop,
+    webRoot: hasWebApp ? webRoot : null,
+    now: Date.now,
+    behindCloudflare: config.server.behindCloudflare,
+  });
 
   const server = serve(
     { fetch: app.fetch, hostname: config.server.host, port: config.server.port },

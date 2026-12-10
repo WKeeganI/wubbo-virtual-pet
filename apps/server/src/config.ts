@@ -36,6 +36,12 @@ const configSchema = z.strictObject({
       /** 127.0.0.1 is this computer only; 0.0.0.0 accepts connections from the network. */
       host: z.string().default("127.0.0.1"),
       port: z.int().min(1).max(65_535).default(3000),
+      /**
+       * True when visitors come through Cloudflare (the tunnel): then each visitor is told
+       * apart by the address Cloudflare passes on, not the tunnel's own. Leave it off
+       * otherwise, or anyone could claim to be anyone by sending that header.
+       */
+      behindCloudflare: z.boolean().default(false),
     })
     .prefault({}),
   database: z
@@ -63,7 +69,7 @@ export class ConfigError extends Error {
 
 /**
  * Builds the config from the file and environment variables:
- * `PORT`, `HOST` and `WUBBO_DB` override the file. (`WUBBO_CONFIG` picks the file itself;
+ * `PORT`, `HOST`, `WUBBO_DB` and `WUBBO_BEHIND_CLOUDFLARE` ("true" or "false") override the file. (`WUBBO_CONFIG` picks the file itself;
  * see main.ts.) Throws a ConfigError that says exactly which setting is wrong.
  */
 export function parseConfig(source: ConfigSource): Config {
@@ -86,10 +92,19 @@ export function parseConfig(source: ConfigSource): Config {
     throw new ConfigError(`PORT must be a whole number from 1 to 65535, not "${String(env.PORT)}"`);
   }
   const dbPath = env.WUBBO_DB ?? config.database.path;
+  const cloudflare = env.WUBBO_BEHIND_CLOUDFLARE;
+  if (cloudflare !== undefined && cloudflare !== "true" && cloudflare !== "false") {
+    throw new ConfigError(`WUBBO_BEHIND_CLOUDFLARE must be "true" or "false", not "${cloudflare}"`);
+  }
 
   return {
     ...config,
-    server: { host: env.HOST ?? config.server.host, port },
+    server: {
+      host: env.HOST ?? config.server.host,
+      port,
+      behindCloudflare:
+        cloudflare === undefined ? config.server.behindCloudflare : cloudflare === "true",
+    },
     database: {
       path:
         dbPath === ":memory:" || isAbsolute(dbPath)
