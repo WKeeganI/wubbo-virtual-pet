@@ -3,7 +3,9 @@ import {
   activityOf,
   createStarterWorld,
   HOME,
+  isWalkable,
   STARTER_WORLD_VERSION,
+  type Activity,
   type Like,
   type Memory,
   type World,
@@ -63,12 +65,27 @@ export function layoutSignature(world: World): string {
 }
 
 /**
+ * What a pet can carry on doing in a new world: something done right where it is (camping out,
+ * a nap, sitting under its umbrella), if the new world still offers it. Walks and things done
+ * at an object were planned for the old layout, so it decides afresh instead.
+ */
+function carryOn(activity: Activity, world: World): Activity {
+  if (activity.kind !== "performing") return { kind: "idle" };
+  const { commitment } = activity;
+  const stillOffered = world.freeActions.some((action) => action.id === commitment.action.id);
+  return commitment.objectId === null && commitment.path.length === 0 && stillOffered
+    ? activity
+    : { kind: "idle" };
+}
+
+/**
  * Moves a pet into the current starter world if its saved world isn't laid out like it: an
  * older version, or the same version saved by code that has since changed (a version bump
- * that was forgotten, or the server restarting halfway through an edit). The pet goes back
- * home and stops whatever it was doing (its plans were for the old layout) to decide afresh.
- * Its needs, memories and clock are untouched; its likes come along by activity
- * (`carryLikesInto`). A pet whose world is already the current one is left alone.
+ * that was forgotten, or the server restarting halfway through an edit). It stays where it is
+ * if it can still stand there (otherwise it goes home), and carries on with anything it was
+ * doing on the spot, so an update in the night doesn't wake it (`carryOn`); anything else it
+ * stops, to decide afresh. Its needs, memories and clock are untouched; its likes come along
+ * by activity (`carryLikesInto`). A pet whose world is already the current one is left alone.
  */
 export function moveIntoCurrentWorld(stored: StoredPet): {
   readonly pet: StoredPet;
@@ -78,16 +95,20 @@ export function moveIntoCurrentWorld(stored: StoredPet): {
   if (stored.world.version >= STARTER_WORLD_VERSION && layoutSignature(stored.world) === current) {
     return { pet: stored, moved: false };
   }
+  const world = createStarterWorld();
+  const { position } = stored.state;
+  const standing = isWalkable(world, position);
+  const activity = standing ? carryOn(stored.state.activity, world) : { kind: "idle" as const };
   return {
     pet: {
       ...stored,
-      world: createStarterWorld(),
+      world,
       state: {
         ...stored.state,
-        position: HOME,
-        activity: { kind: "idle" },
-        lastDecision: null,
-        memory: carryLikesInto(stored.state.memory, createStarterWorld()),
+        position: standing ? position : HOME,
+        activity,
+        lastDecision: activity.kind === "idle" ? null : stored.state.lastDecision,
+        memory: carryLikesInto(stored.state.memory, world),
       },
     },
     moved: true,

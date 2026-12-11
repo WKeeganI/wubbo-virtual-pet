@@ -47,6 +47,37 @@ describe("moving a saved pet into the current world", () => {
     expect(pet.state.needs.hunger).toBe(33);
   });
 
+  it("an update in the night doesn't wake a sleeping pet or move it", () => {
+    const old = storedPet();
+    const spot = offset(HOME, 8, -6);
+    const camp = createStarterWorld().freeActions.find((a) => a.id === "sleep");
+    if (!camp) throw new Error("no camping out");
+    const action = {
+      id: camp.id,
+      label: camp.label,
+      durationSeconds: camp.durationSeconds,
+      effects: camp.effects,
+      tags: camp.tags,
+    };
+    const asleep: StoredPet = {
+      ...old,
+      world: { ...old.world, version: 1 },
+      state: {
+        ...old.state,
+        position: spot,
+        activity: {
+          kind: "performing",
+          commitment: { action, objectId: null, target: spot, path: [] },
+          remainingSeconds: 3 * 3600,
+        },
+      },
+    };
+    const { pet, moved } = moveIntoCurrentWorld(asleep);
+    expect(moved).toBe(true);
+    expect(pet.state.position).toEqual(spot);
+    expect(pet.state.activity).toEqual(asleep.state.activity);
+  });
+
   it("a pet already in the current world is left alone", () => {
     const current = storedPet();
     expect(moveIntoCurrentWorld(current)).toEqual({ pet: current, moved: false });

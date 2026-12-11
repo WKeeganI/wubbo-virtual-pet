@@ -112,6 +112,17 @@ export function momentFor(event: BrainEvent, tuning: Tuning): Moment | null {
         label: `was desperately ${NEED_FEELINGS[event.need]}`,
         feeling: -0.8,
       };
+    case "heard":
+      // Kind words are a lovely visit to remember; wishes and questions aren't moments.
+      return event.shape === "compliment"
+        ? {
+            atMs: event.atMs,
+            kind: "visitor",
+            key: null,
+            label: "was told something nice",
+            feeling: tuning.visitorFeeling,
+          }
+        : null;
     case "decided":
     case "started":
     case "arrived":

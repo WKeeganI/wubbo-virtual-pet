@@ -1,0 +1,237 @@
+import { observe } from "./day.ts";
+import type { BrainEvent } from "./events.ts";
+import { likeOf } from "./memory.ts";
+import { applyNeedChanges } from "./needs.ts";
+import { traitAffinity } from "./personality.ts";
+import type { PetState } from "./pet.ts";
+import { DEFAULT_TUNING, type Tuning } from "./tuning.ts";
+import { checkSaid, sentenceText, type Said, type Sentence, type Word } from "./words.ts";
+import { activityOf, type World } from "./world.ts";
+
+/*
+ * Hearing what a visitor said (words.ts): the pet makes up its own mind about it, from its
+ * personality and what it has come to like, and replies in its own words, written by code.
+ * Kind words cheer it up a little. Nothing here decides what it does next: a wish is just a
+ * wish until an update makes it real.
+ */
+
+/** What the pet thinks of what it heard. */
+export type Opinion = "loves" | "likes" | "meh" | "notKeen" | "curious";
+
+/** How much its personality counts towards an opinion, against what it has come to like. */
+const PERSONALITY_WEIGHT = 0.6;
+/** Something it can't do yet is a little exciting just for being new. */
+const NOVELTY = 0.1;
+/** Opinions from the score: at least this much loves, likes, then meh; below, not keen. */
+const LOVES_AT = 0.3;
+const LIKES_AT = 0.08;
+const MEH_AT = -0.12;
+/** A like this strong and it sticks up for something; this low and it agrees it can go. */
+const DEFENDS_AT = 0.15;
+const AGREES_AT = -0.1;
+/** Kind words: a little company, like a pat but smaller. */
+const KIND_WORDS = { social: 6, fun: 2 };
+
+/** The activities the world offers now: what the pet can actually do. */
+export function activitiesOf(world: World): Set<string> {
+  return new Set([
+    ...world.freeActions.map((action) => action.id),
+    ...world.objects.flatMap((object) => object.actions.map((action) => action.id)),
+  ]);
+}
+
+/** Whether the pet can already do what a word means. */
+export function canDo(word: Word, world: World): boolean {
+  return word.activity !== undefined && activitiesOf(world).has(activityOf(word.activity));
+}
+
+/** What the pet thinks of a word: from its personality, what it likes, and novelty. */
+export function opinionOf(state: PetState, word: Word, world: World): Opinion {
+  if (word.tags.length === 0) return "curious";
+  const leaning = traitAffinity(state.personality, word.tags) * PERSONALITY_WEIGHT;
+  const known = canDo(word, world);
+  const like = known && word.activity ? likeOf(state.memory, word.activity) : 0;
+  const score = leaning + like + (known ? 0 : NOVELTY);
+  if (score >= LOVES_AT) return "loves";
+  if (score >= LIKES_AT) return "likes";
+  if (score >= MEH_AT) return "meh";
+  return "notKeen";
+}
+
+/**
+ * What the pet thinks of getting rid of something already in its world: it sticks up for
+ * what it likes ("loves"), agrees about what it doesn't ("notKeen"), and doesn't mind the rest.
+ */
+function removalOpinion(state: PetState, word: Word, world: World): Opinion {
+  if (!canDo(word, world) || !word.activity) return "curious";
+  const like = likeOf(state.memory, word.activity);
+  if (like >= DEFENDS_AT) return "loves";
+  if (like <= AGREES_AT) return "notKeen";
+  return "meh";
+}
+
+/** "build a snowman" → "Build a snowman". */
+function capital(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** One of the lines, chosen by `variant` (any whole number). */
+function choose(lines: readonly string[], variant: number): string {
+  const line = lines[Math.abs(Math.trunc(variant)) % lines.length];
+  if (line === undefined) throw new Error("choose needs at least one line");
+  return line;
+}
+
+/** Fills `{name}`, `{x}` and `{X}` (the word, capitalised) in a line. */
+function fill(line: string, name: string, x: string): string {
+  return line.replaceAll("{name}", name).replaceAll("{X}", capital(x)).replaceAll("{x}", x);
+}
+
+const WISH_LINES: Readonly<Record<Opinion, readonly string[]>> = {
+  loves: [
+    "Ooh, {x}? {name} is bouncing with excitement!",
+    "{X}! {name} would love that more than anything.",
+    "{name}'s eyes go wide at the thought of {x}.",
+  ],
+  likes: [
+    "{X}? That sounds fun. {name} will think about it.",
+    "{name} likes the sound of {x}.",
+    "Ooh, {x}. Maybe one day!",
+  ],
+  meh: [
+    "{name} tilts its head. {X}? Maybe…",
+    "{X}… {name} isn't sure about that one.",
+    "{name} shrugs. {X} could be all right, it supposes.",
+  ],
+  notKeen: [
+    "{name} isn't so sure about {x}.",
+    "{X}? {name} wrinkles its nose.",
+    "Hmm, {x}… not really {name}'s thing.",
+  ],
+  curious: [
+    "{X}? {name} has never heard of that, but it sounds intriguing!",
+    "{name} is very curious about {x}.",
+  ],
+};
+
+/** For things it can already do: "go swimming" → "{name} loves to go swimming". */
+const CAN_DO_LINES: Readonly<Record<Opinion, readonly string[]>> = {
+  loves: ["Great idea! {name} loves to {x}.", "{name} loves to {x}! It might go soon."],
+  likes: ["Good idea! {name} likes to {x}.", "{name} might just {x} later."],
+  meh: ["{name} can {x} already, but isn't fussed.", "{name} could {x}, it supposes."],
+  notKeen: ["{name} can {x}, but it'd rather not.", "{name} isn't keen to {x} today."],
+  curious: ["{name} could {x}. Maybe!"],
+};
+
+const REMOVE_LINES: Readonly<Record<Opinion, readonly string[]>> = {
+  loves: ["Hey! {name} loves {x}!", "What? {name} thinks {x} is great!"],
+  likes: ["{name} quite likes {x}, actually."],
+  meh: ["{name} doesn't mind {x} either way.", "{name} shrugs. {X} is all right."],
+  notKeen: ["{name} nods. {X} isn't its favourite either.", "{name} agrees about {x}."],
+  curious: ["{name} hasn't tried {x} yet, so it can't say."],
+};
+
+const KIND_LINES: readonly string[] = [
+  "{name} beams. Thank you!",
+  "{name} does a happy little bounce.",
+  "Aww! {name} goes a little pink.",
+  "{name} wiggles with joy.",
+];
+
+/**
+ * Its favourite of a kind of thing (a topic's tags: food, play...): the best-liked activity
+ * with those tags that it actually likes, or its favourite thing overall for a topic with none.
+ */
+function favouriteFor(state: PetState, topic: Word, world: World): string | null {
+  const tagsOf = new Map<string, readonly string[]>();
+  for (const action of world.freeActions) tagsOf.set(action.id, action.tags);
+  for (const object of world.objects) {
+    for (const action of object.actions) tagsOf.set(action.id, action.tags);
+  }
+  const liked = state.memory.likes.filter(
+    (like) =>
+      like.like > 0 &&
+      (topic.tags.length === 0 ||
+        topic.tags.some((tag) => (tagsOf.get(like.key) ?? []).includes(tag))),
+  );
+  return liked[0]?.label ?? null;
+}
+
+/** The pet's reply to a sentence, and its opinion (for wishes and removals). */
+export function replyTo(
+  state: PetState,
+  sentence: Sentence,
+  world: World,
+  variant: number,
+): { readonly reply: string; readonly opinion: Opinion | null } {
+  const name = state.name;
+  const [first, second] = sentence.words;
+  if (!first) return { reply: `${name} is listening.`, opinion: null };
+  switch (sentence.shape.purpose) {
+    case "wish": {
+      const opinion = opinionOf(state, first, world);
+      if (sentence.shape.id === "should" && canDo(first, world)) {
+        return { reply: fill(choose(CAN_DO_LINES[opinion], variant), name, first.text), opinion };
+      }
+      // "a castle in the deep forest"
+      const what = second ? `${first.text} in ${second.text}` : first.text;
+      return { reply: fill(choose(WISH_LINES[opinion], variant), name, what), opinion };
+    }
+    case "remove": {
+      const opinion = removalOpinion(state, first, world);
+      return { reply: fill(choose(REMOVE_LINES[opinion], variant), name, first.text), opinion };
+    }
+    case "compliment":
+      return { reply: fill(choose(KIND_LINES, variant), name, first.text), opinion: null };
+    case "question": {
+      const favourite = favouriteFor(state, first, world);
+      return {
+        reply: favourite
+          ? `${name}'s favourite ${first.text} is ${favourite}!`
+          : `${name} hasn't picked a favourite ${first.text} yet.`,
+        opinion: null,
+      };
+    }
+  }
+}
+
+export type HearResult =
+  | {
+      readonly ok: true;
+      readonly state: PetState;
+      readonly event: BrainEvent;
+      readonly reply: string;
+    }
+  | { readonly ok: false; readonly error: string };
+
+/**
+ * The pet hears what a visitor said: checks it, makes up its mind, replies, and remembers it
+ * was said (a "heard" event, for its log and Daily Digest). `variant` picks among its ways of
+ * saying things: any whole number (the server uses a random one; tests a fixed one).
+ */
+export function hear(
+  state: PetState,
+  said: Said,
+  world: World,
+  nowMs: number,
+  variant: number,
+  tuning: Tuning = DEFAULT_TUNING,
+): HearResult {
+  const sentence = checkSaid(said);
+  if ("error" in sentence) return { ok: false, error: sentence.error };
+  const { reply, opinion } = replyTo(state, sentence, world, variant);
+  const event: BrainEvent = {
+    type: "heard",
+    atMs: nowMs,
+    shape: sentence.shape.id,
+    words: sentence.words.map((w) => w.id),
+    sentence: sentenceText(sentence, state.name),
+    opinion,
+    reply,
+  };
+  const cheered =
+    sentence.shape.purpose === "compliment"
+      ? { ...state, needs: applyNeedChanges(state.needs, KIND_WORDS, 1) }
+      : state;
+  return { ok: true, state: observe(cheered, [event], nowMs, tuning).state, event, reply };
+}

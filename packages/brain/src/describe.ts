@@ -70,6 +70,8 @@ export function describeEvent(event: BrainEvent, petName: string): string | null
       return `${petName} is desperately ${NEED_FEELINGS[event.need]}!`;
     case "interacted":
       return `${petName} ${event.label}`;
+    case "heard":
+      return `💬 “${event.sentence}” ${event.reply}`;
     case "arrived":
       // The forest is everywhere in between: only a first visit there is news.
       if (event.first) return `${petName} reaches ${BIOME_NAMES[event.biome]} for the first time!`;

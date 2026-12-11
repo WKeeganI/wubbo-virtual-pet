@@ -241,6 +241,7 @@ async function main() {
         ["Shift", "run"],
         ["Space", "jump"],
         ["Right-click", "+ drag to look"],
+        ["←↑↓→", "look"],
         ["G", "fly"],
         ["F", `find ${view.state.name}`],
       ];

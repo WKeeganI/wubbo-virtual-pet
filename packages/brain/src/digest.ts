@@ -146,6 +146,7 @@ export function tally(today: Today, event: BrainEvent): Today {
       return { ...today, weather: [...today.weather, { falling, label }] };
     }
     case "started":
+    case "heard":
     case "dayEnded":
       return today;
   }

@@ -1,5 +1,6 @@
 import type { Biome } from "./biomes.ts";
 import type { DigestFacts } from "./digest.ts";
+import type { Opinion } from "./hear.ts";
 import type { InteractionKind } from "./interactions.ts";
 import type { NeedName } from "./needs.ts";
 import type { Decision } from "./scoring.ts";
@@ -45,6 +46,19 @@ export type BrainEvent =
       readonly biome: Biome;
       /** Its first time ever there. */
       readonly first: boolean;
+    }
+  | {
+      /** A visitor said something with the sentence builder (words.ts), and it replied. */
+      readonly type: "heard";
+      readonly atMs: number;
+      /** The sentence shape and its words' ids. */
+      readonly shape: string;
+      readonly words: readonly string[];
+      /** As it read, with the pet's name: "Wubbo, you should build a snowman." */
+      readonly sentence: string;
+      /** What it thought of a wish or a removal (null for kind words and questions). */
+      readonly opinion: Opinion | null;
+      readonly reply: string;
     }
   | {
       readonly type: "interacted";

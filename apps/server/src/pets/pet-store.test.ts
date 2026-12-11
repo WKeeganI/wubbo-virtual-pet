@@ -2,7 +2,38 @@ import type { BrainEvent } from "@wubbo/brain";
 import { describe, expect, it } from "vitest";
 import { openDatabase } from "../db/database.ts";
 import { createNewPet } from "./new-pet.ts";
-import { createPetStore } from "./pet-store.ts";
+import { createPetStore, KEEP_EVENTS_MS, onePerDay } from "./pet-store.ts";
+import type { DigestEntry } from "@wubbo/shared";
+
+/** The end of a day, with an empty digest for `day` from `fromMs` to `toMs`. */
+const ended = (toMs: number, day = 1, fromMs = 0): BrainEvent => ({
+  type: "dayEnded",
+  atMs: toMs,
+  reason: "sleep",
+  digest: {
+    day,
+    fromMs,
+    toMs,
+    meals: 0,
+    sleptSeconds: 0,
+    activities: [],
+    lowNeeds: [],
+    emptyNeeds: [],
+    visitors: { feed: 0, pet: 0, throwBall: 0 },
+    highlights: [],
+    favourite: null,
+    newFavourite: false,
+    metres: 0,
+    places: [],
+    firsts: [],
+    weather: [],
+    tried: [],
+    rare: [],
+    opinions: [],
+    longing: null,
+    milestones: [],
+  },
+});
 
 const NOW = new Date(2026, 11, 3, 14, 5).getTime();
 
@@ -161,36 +192,56 @@ describe("Daily Digests", () => {
       createNewPet({ name: "Pebble", personality: {}, seed: 1, nowMs: NOW }),
       NOW,
     );
-    const ended = (toMs: number): BrainEvent => ({
-      type: "dayEnded",
-      atMs: toMs,
-      reason: "sleep",
-      digest: {
-        day: 1,
-        fromMs: 0,
-        toMs,
-        meals: 0,
-        sleptSeconds: 0,
-        activities: [],
-        lowNeeds: [],
-        emptyNeeds: [],
-        visitors: { feed: 0, pet: 0, throwBall: 0 },
-        highlights: [],
-        favourite: null,
-        newFavourite: false,
-        metres: 0,
-        places: [],
-        firsts: [],
-        weather: [],
-        tried: [],
-        rare: [],
-        opinions: [],
-        longing: null,
-        milestones: [],
-      },
-    });
-    store.save(pet, [ended(1000), ended(2000)], NOW);
+    store.save(pet, [ended(1000, 1), ended(2000, 2)], NOW);
     expect(store.recentDigests(pet.id, 5).map((d) => d.facts.toMs)).toEqual([2000, 1000]);
+  });
+
+  it("never saves two digests for the same day of the pet's life", () => {
+    const store = freshStore();
+    const pet = store.create(
+      createNewPet({ name: "Pebble", personality: {}, seed: 1, nowMs: NOW }),
+      NOW,
+    );
+    store.save(pet, [ended(1000, 2)], NOW);
+    // Woken by an update and back to bed the same night: a second "day 2", not saved.
+    store.save(pet, [ended(2000, 2, 1000)], NOW);
+    expect(store.recentDigests(pet.id, 5).map((d) => d.facts.toMs)).toEqual([1000]);
+  });
+});
+
+describe("keeping the database small", () => {
+  it("clears events from more than a week ago each night, keeping the recent ones", () => {
+    const store = freshStore();
+    const pet = store.create(
+      createNewPet({ name: "Pebble", personality: {}, seed: 1, nowMs: NOW }),
+      NOW,
+    );
+    const DAY_MS = 24 * 3_600_000;
+    const pat = (atMs: number): BrainEvent => ({
+      type: "interacted",
+      atMs,
+      kind: "pet",
+      label: "got a pat",
+    });
+    store.save(pet, [pat(0), pat(5 * DAY_MS)], NOW);
+    store.save(pet, [ended(10 * DAY_MS, 10, 9 * DAY_MS)], NOW);
+    const kept = store.recentEvents(pet.id, 10).map((e) => e.atMs);
+    expect(kept).toEqual([5 * DAY_MS, 10 * DAY_MS]);
+    expect(10 * DAY_MS - 5 * DAY_MS).toBeLessThan(KEEP_EVENTS_MS);
+  });
+});
+
+describe("one digest per day", () => {
+  it("keeps the fuller one where an older save has two for the same day", () => {
+    const entry = (day: number, fromMs: number, toMs: number): DigestEntry => {
+      const event = ended(toMs, day, fromMs);
+      if (event.type !== "dayEnded") throw new Error("a day's end");
+      return { title: "Pebble's Daily Digest", text: "", facts: event.digest };
+    };
+    const whole = entry(2, 0, 20_000);
+    const scrap = entry(2, 20_000, 22_000);
+    const dayOne = entry(1, -5_000, 0);
+    expect(onePerDay([scrap, whole, dayOne])).toEqual([whole, dayOne]);
   });
 });
 

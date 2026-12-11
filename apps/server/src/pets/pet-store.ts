@@ -1,9 +1,33 @@
 import { digestTitle, writeDigest, type BrainEvent, type PetState, type World } from "@wubbo/brain";
 import { digestFactsSchema, petStateSchema, worldSchema, type DigestEntry } from "@wubbo/shared";
 import { fromFlatSave } from "./world-upgrade.ts";
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, lt } from "drizzle-orm";
 import type { Database } from "../db/database.ts";
 import { digests, events, pets } from "../db/schema.ts";
+
+/**
+ * One digest per day of the pet's life, newest first: where an older save has two for the same
+ * day (before the guard in `save`), the one covering more of the day is kept. Digests with no
+ * day number (from before days were counted) are all kept.
+ */
+export function onePerDay(entries: readonly DigestEntry[]): DigestEntry[] {
+  const span = (entry: DigestEntry) => entry.facts.toMs - entry.facts.fromMs;
+  const best = new Map<number, DigestEntry>();
+  for (const entry of entries) {
+    const { day } = entry.facts;
+    if (day <= 0) continue;
+    const kept = best.get(day);
+    if (!kept || span(entry) > span(kept)) best.set(day, entry);
+  }
+  return entries.filter((entry) => entry.facts.day <= 0 || best.get(entry.facts.day) === entry);
+}
+
+/**
+ * How long events are kept, on the pet's clock. They only refill the log after a restart (its
+ * memories and digests live elsewhere), and there are a few hundred a day, about 1 KB each: so
+ * each night, when a day ends, older ones are cleared and the database stays small on the SD card.
+ */
+export const KEEP_EVENTS_MS = 7 * 24 * 3_600_000;
 
 /** A pet as saved: its state plus everything needed to carry on exactly where it left off. */
 export interface StoredPet {
@@ -115,6 +139,16 @@ export function createPetStore(db: Database): PetStore {
         }
         for (const event of newEvents) {
           if (event.type !== "dayEnded") continue;
+          // One digest a day, whatever happens (the brain shouldn't make two, but an update in
+          // the night once woke the pet and it went back to bed: a second "day").
+          const latest = tx
+            .select({ facts: digests.facts })
+            .from(digests)
+            .where(eq(digests.petId, pet.id))
+            .orderBy(desc(digests.id))
+            .limit(1)
+            .get();
+          if (event.digest.day > 0 && latest?.facts.day === event.digest.day) continue;
           // Written with the name the pet had when the day ended.
           tx.insert(digests)
             .values({
@@ -126,6 +160,10 @@ export function createPetStore(db: Database): PetStore {
               facts: event.digest,
               createdAt: new Date(nowMs),
             })
+            .run();
+          // The nightly clear-out: events from more than a week ago (see KEEP_EVENTS_MS).
+          tx.delete(events)
+            .where(and(eq(events.petId, pet.id), lt(events.atMs, event.atMs - KEEP_EVENTS_MS)))
             .run();
         }
       });
@@ -147,14 +185,16 @@ export function createPetStore(db: Database): PetStore {
     },
 
     recentDigests(petId, limit) {
-      return db
+      const rows = db
         .select({ title: digests.title, text: digests.text, facts: digests.facts })
         .from(digests)
         .where(eq(digests.petId, petId))
         .orderBy(desc(digests.id))
-        .limit(limit)
+        // Room for a few duplicate days saved before there was a guard (see `onePerDay`).
+        .limit(limit * 2)
         .all()
         .map((row) => ({ ...row, facts: digestFactsSchema.parse(row.facts) }));
+      return onePerDay(rows).slice(0, limit);
     },
   };
 }
