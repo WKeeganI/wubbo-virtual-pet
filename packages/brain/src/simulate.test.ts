@@ -9,7 +9,8 @@ import type { BrainEvent } from "./events.ts";
 import { createPet } from "./pet.ts";
 import type { Personality } from "./personality.ts";
 import { simulate } from "./simulate.ts";
-import { createStarterWorld } from "./starter-world.ts";
+import { createStarterWorld, HOME } from "./starter-world.ts";
+import { travel } from "./planet.ts";
 import { DEFAULT_TUNING } from "./tuning.ts";
 import { actionKey, activityOf } from "./world.ts";
 
@@ -49,10 +50,12 @@ describe("a simulated day", { timeout: 30_000 }, () => {
   it.each(SEEDS)("does a bit of everything (seed %i)", (seed) => {
     const done = new Set(summarizeActivities(runDay(seed).events).map((a) => a.label));
     const didAnyOf = (labels: readonly string[]) => labels.some((label) => done.has(label));
-    // Out in the wild: something to eat, a wash, company and a night's camp, wherever it is.
+    // Out in the wild: something to eat, a wash (in its own tub or the wild), company and a
+    // night's camp, wherever it is.
     expect(didAnyOf(["eating berries", "eating cactus fruit"])).toBe(true);
     expect(
       didAnyOf([
+        "having a bath in its tub",
         "splashing in a spring",
         "soaking in a hot spring",
         "splashing in an oasis",
@@ -151,22 +154,28 @@ describe("a simulated week", () => {
       // The same ordinary needs, place and moment, with and without the week's memories. (Not
       // the week's final needs: a need that happens to be full mutes a learned like.)
       const noon = 7 * 24 * 3_600_000 + 12 * 3_600_000;
-      const settled: PetState = {
-        ...state,
-        needs: { hunger: 60, energy: 80, fun: 50, social: 60, hygiene: 60 },
-      };
       // Likes are kept by activity: the best-liked one is the favourite, or nearly.
       const liked = top ?? state.memory.likes[0];
       if (!liked) throw new Error("a week without liking anything");
-      const scoreOf = (pet: PetState) =>
-        Math.max(
-          ...rankOptions(pet, world, { ...DEFAULT_TUNING, jitter: 0 }, createRng(1), noon)
-            .filter(
-              (o) =>
-                activityOf(actionKey(o.commitment.objectId, o.commitment.action.id)) === liked.key,
-            )
-            .map((o) => o.score),
-        );
+      const scoresOf = (pet: PetState) =>
+        rankOptions(pet, world, { ...DEFAULT_TUNING, jitter: 0 }, createRng(1), noon)
+          .filter(
+            (o) =>
+              activityOf(actionKey(o.commitment.objectId, o.commitment.action.id)) === liked.key,
+          )
+          .map((o) => o.score);
+      // Somewhere it's on offer: where the week ended, at home, or by the lake near town (a
+      // swim or a row is only weighed with a lake in reach).
+      const lake = world.waters[0];
+      const places = [state.position, HOME, ...(lake ? [travel(lake.at, 1, lake.radius + 3)] : [])];
+      const position = places.find((p) => scoresOf({ ...state, position: p }).length > 0);
+      if (!position) throw new Error(`nowhere offers ${liked.key}`);
+      const settled: PetState = {
+        ...state,
+        position,
+        needs: { hunger: 60, energy: 80, fun: 50, social: 60, hygiene: 60 },
+      };
+      const scoreOf = (pet: PetState) => Math.max(...scoresOf(pet));
       const newborn = { ...settled, memory: EMPTY_MEMORY };
       expect(scoreOf(settled)).toBeGreaterThan(scoreOf(newborn));
     },
@@ -181,7 +190,10 @@ describe("a simulated week", () => {
       startMs: 7 * 3600 * 1000,
     });
     const bedtimes = events.flatMap((e) =>
-      e.type === "started" && e.actionId === "sleep" ? [hourOfDay(e.atMs)] : [],
+      // Camping out, in a cottage or under its umbrella on a wet night.
+      e.type === "started" && DEFAULT_TUNING.sleepActionIds.includes(e.actionId)
+        ? [hourOfDay(e.atMs)]
+        : [],
     );
     expect(bedtimes).toHaveLength(7);
     for (const hour of bedtimes) {
@@ -202,8 +214,8 @@ describe("a simulated week", () => {
         DEFAULT_TUNING,
       )?.key;
     // Favourites are activities, wherever they're done.
-    // Playing with its own ball (wherever it is), or fishing.
-    expect(["play", "fish"]).toContain(favouriteOf({ playful: 1 }));
+    // Playing with its own ball (wherever it is), or a game by the lakes.
+    expect(["play", "fish", "swim", "row"]).toContain(favouriteOf({ playful: 1 }));
     expect(favouriteOf({ sociable: 1 })).toBe("chat");
     // Curiosity is about exploring: setting off somewhere new, looking round, wandering.
     expect(["journey", "explore", "wander"]).toContain(favouriteOf({ curious: 1 }));

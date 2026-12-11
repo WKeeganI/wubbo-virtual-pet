@@ -52,8 +52,8 @@ describe("choosing what to do", () => {
     expect(choiceFor({ social: 10 }).decision.actionId).toBe("chat");
   });
 
-  it("a bored pet with plenty of energy plays with the ball", () => {
-    expect(choiceFor({ fun: 15 }).decision.actionId).toBe("play");
+  it("a bored pet with plenty of energy goes off to play: its ball, or its boat with a lake near", () => {
+    expect(["play", "row"]).toContain(choiceFor({ fun: 15 }).decision.actionId);
   });
 
   it("a pet that is already full doesn't eat when nothing is pressing", () => {

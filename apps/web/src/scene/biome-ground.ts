@@ -6,6 +6,7 @@ import {
   travel,
   type Biome,
   type BiomeMap,
+  type Lake,
   type Point,
   type World,
 } from "@wubbo/brain";
@@ -83,7 +84,7 @@ function groundMesh(radius: number, biomes: BiomeMap): THREE.Mesh {
  * planet at its middle), a little wider than the water the pet walks round, so the jagged
  * lake bed doesn't show at the shore.
  */
-function lakeWater(lake: BiomeMap["lake"]): THREE.Mesh {
+function lakeWater(lake: Lake): THREE.Mesh {
   const rings = 10;
   const around = 64;
   const lift = 0.12;
@@ -128,11 +129,11 @@ function lakeWater(lake: BiomeMap["lake"]): THREE.Mesh {
   return water;
 }
 
-/** The planet's ground, its lake, and its flowers and pebbles. */
+/** The planet's ground, its lakes, and its flowers and pebbles. */
 export function createPlanetGround(world: World, biomes: BiomeMap): PlanetGround {
   const group = new THREE.Group();
   group.add(groundMesh(world.radius, biomes));
-  group.add(lakeWater(biomes.lake));
+  for (const lake of biomes.lakes) group.add(lakeWater(lake));
 
   // Flowers and pebbles in fixed spots (seeded, so the planet looks the same every visit),
   // about as many per square metre as ever, where each belongs, kept away from what the pet

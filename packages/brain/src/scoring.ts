@@ -1,12 +1,13 @@
 import { boredomFor } from "./boredom.ts";
 import { decayWhileDoing, nightness, perceivedNeeds } from "./clock.ts";
 import { likeOf } from "./memory.ts";
-import { weatherAt, type Falling } from "./weather.ts";
+import { biomeMapOf, biomeOf, weatherAt, type Falling } from "./weather.ts";
+import { distanceToBiome, EXPLORABLE_BIOMES, type Biome } from "./biomes.ts";
 import { NEED_MAX, NEED_NAMES, urgency, type NeedName } from "./needs.ts";
 import type { Commitment, PetState } from "./pet.ts";
 import { personalityMultiplier, traitAffinity } from "./personality.ts";
 import { randomBetween, type Rng } from "./rng.ts";
-import type { Tuning } from "./tuning.ts";
+import { DEFAULT_TUNING, type Tuning } from "./tuning.ts";
 import { isWalkable, lineIsClear, routeTo, travelDistance } from "./paths.ts";
 import { distance, travel, type Point } from "./planet.ts";
 import { actionKey, type ActionDef, type World, type WorldObject } from "./world.ts";
@@ -48,6 +49,11 @@ export interface ScoreBreakdown {
    * Negative for shelter while it's coming down (the weather counts for it).
    */
   readonly weather: number;
+  /**
+   * Wanderlust: the pull to set off exploring, growing the longer it's been since the pet saw
+   * the biome it's missed most (`wanderlustFor`). Zero for anything else.
+   */
+  readonly wanderlust: number;
   /** The small random bonus. */
   readonly jitter: number;
   readonly travelSeconds: number;
@@ -79,6 +85,10 @@ export interface Decision {
   readonly decidedAtMs: number;
 }
 
+/** Less benefit than this and an action does nothing much for the pet. */
+const MEANINGFUL_BENEFIT = 0.01;
+/** How close to shelter (a big tree, a door) counts as under cover already, metres. */
+const UNDER_COVER = 3;
 /** Tries for a random spot to wander to (or hide in) before giving up on it this time. */
 const SPOT_TRIES = 8;
 /** How far from the middle of a patch of long grass the pet hides, as a share of its radius. */
@@ -93,10 +103,16 @@ const WANDER_FAR = 14;
  * spot deep in a patch of long grass; "lakeside" ones a spot at the water's edge; "afar" ones
  * a spot a good way off, away from where the pet's been lately.
  */
-export function listOptions(state: PetState, world: World, rng: Rng, nowMs = 0): Commitment[] {
+export function listOptions(
+  state: PetState,
+  world: World,
+  rng: Rng,
+  nowMs = 0,
+  tuning: Tuning = DEFAULT_TUNING,
+): Commitment[] {
   const options: Commitment[] = [];
   const falling = weatherAt(world, state.position, nowMs).falling;
-  for (const object of nearestOfEachKind(state.position, world.objects)) {
+  for (const object of nearestOfEachKind(state.position, world)) {
     if (!Number.isFinite(travelDistance(world, state.position, object.position))) continue;
     for (const action of object.actions) {
       // Some things are only on offer in some weather (a bed indoors when it's raining).
@@ -104,9 +120,14 @@ export function listOptions(state: PetState, world: World, rng: Rng, nowMs = 0):
       options.push({ action, objectId: object.id, target: object.position, path: [] });
     }
   }
+  const underCover = world.objects.some(
+    (o) => o.sheltered === true && distance(o.position, state.position) < UNDER_COVER,
+  );
   for (const freeAction of world.freeActions) {
-    // Destructure to drop `where`, which only matters here: the commitment stores a plain ActionDef.
-    const { where, ...action } = freeAction;
+    // Destructure to drop `where` and `openSkyOnly`, which only matter here: the commitment
+    // stores a plain ActionDef.
+    const { where, openSkyOnly, ...action } = freeAction;
+    if (openSkyOnly && underCover) continue;
     // Puddles only when it's raining, snow games only when it's snowing.
     if (action.weather && action.weather !== falling) continue;
     if (where === "here") {
@@ -117,7 +138,7 @@ export function listOptions(state: PetState, world: World, rng: Rng, nowMs = 0):
       where === "anywhere"
         ? wanderSpot(state, world, rng)
         : where === "afar"
-          ? journeySpot(state, world, rng)
+          ? journeySpot(state, world, rng, nowMs, tuning)
           : nearbySpot(
               state,
               world,
@@ -138,14 +159,27 @@ const SAME_KIND_CHOICES = 2;
  */
 const IN_REACH = 60;
 
+/** The needs some free action can meet wherever the pet is (its bowl, its tub, camping out). */
+function needsMetAnywhere(world: World): Set<string> {
+  const met = new Set<string>();
+  for (const action of world.freeActions) {
+    if (action.where !== "here" || action.weather) continue;
+    for (const [need, change] of Object.entries(action.effects)) if (change > 0) met.add(need);
+  }
+  return met;
+}
+
 /**
  * The objects worth weighing from `here`: the nearest few of each kind (by name) within reach.
  * Ten cottages offer one thing to do, and the pet likes and tires of it the same in each, so
  * the nearest wins on the walk anyway; weighing every one would mean a search for the way to
- * each at every decision. Out of reach, only the nearest thing for each need (somewhere to
- * eat, to wash, company) is kept, so the pet can't be stranded without one.
+ * each at every decision. Out of reach, only the nearest thing for each need it can't meet on
+ * the spot (company: there are birds in every biome) is kept, so it can't be stranded without
+ * one. A bed in town isn't worth a trek across the planet when it can camp where it is.
  */
-function nearestOfEachKind(here: Point, objects: readonly WorldObject[]): WorldObject[] {
+function nearestOfEachKind(here: Point, world: World): WorldObject[] {
+  const { objects } = world;
+  const metAnywhere = needsMetAnywhere(world);
   const byDistance = objects
     .map((object) => ({ object, metres: distance(here, object.position) }))
     .sort((a, b) => a.metres - b.metres);
@@ -156,7 +190,9 @@ function nearestOfEachKind(here: Point, objects: readonly WorldObject[]): WorldO
     // The nearest thing for each need (food, a wash, company, rest), however far: never
     // stranded. Fun things (the ball, the boat) only count when they're within reach.
     const forNeeds = object.actions.filter((action) =>
-      Object.entries(action.effects).some(([need, change]) => need !== "fun" && change > 0),
+      Object.entries(action.effects).some(
+        ([need, change]) => need !== "fun" && change > 0 && !metAnywhere.has(need),
+      ),
     );
     const firstFor = forNeeds.some((action) => !offered.has(action.id));
     for (const action of forNeeds) offered.add(action.id);
@@ -175,20 +211,96 @@ const JOURNEY_NEAR = 25;
 const JOURNEY_FAR = 40;
 
 /**
- * Somewhere a good way off to explore: of a few spots `JOURNEY_NEAR`–`JOURNEY_FAR` metres away,
- * the one furthest from everywhere the pet has been lately (`recent`), so it keeps moving on
- * into new country rather than circling one spot. Null if none can be reached.
+ * The biomes worth settling into for a while on arrival: the big wild ones. The forest is
+ * everywhere in between and the town is a small place it passes through, so it moves on from
+ * those straight away.
  */
-function journeySpot(state: PetState, world: World, rng: Rng): Point | null {
+const SETTLE_IN: readonly Biome[] = ["beach", "desert", "snow"];
+
+/**
+ * Whether the pet reached a wild biome (`SETTLE_IN`) less than `tuning.biomeStayHours` ago,
+ * and so is still settling in: exploring it, not longing to be off.
+ */
+function settlingIn(state: PetState, world: World, nowMs: number, tuning: Tuning): boolean {
+  const here = biomeOf(world, state.position);
+  const { travels } = state;
+  return (
+    SETTLE_IN.includes(here) &&
+    travels.biome === here &&
+    nowMs - travels.arrivedMs < tuning.biomeStayHours * 3_600_000
+  );
+}
+
+/**
+ * Where exploring heads now: the biome it's in, if it's one to settle into (`SETTLE_IN`) and
+ * it got there less than `tuning.biomeStayHours` ago (there's more of it to see), otherwise
+ * the one it's missed longest (never been beats any time). Null for a world without biomes.
+ * Ties (places it's never been) are picked at random.
+ */
+export function exploringTowards(
+  state: PetState,
+  world: World,
+  rng: Rng,
+  nowMs: number,
+  tuning: Tuning,
+): Biome | null {
+  if (!world.biomes) return null;
+  const here = biomeOf(world, state.position);
+  if (settlingIn(state, world, nowMs, tuning)) return here;
+  const { travels } = state;
+  const lastSeen = (biome: Biome) => travels.lastSeen[biome] ?? -Infinity;
+  const choices = EXPLORABLE_BIOMES.filter((biome) => biome !== here);
+  const oldest = Math.min(...choices.map(lastSeen));
+  const tied = choices.filter((biome) => lastSeen(biome) === oldest);
+  return tied[Math.floor(rng.next() * tied.length)] ?? null;
+}
+
+interface JourneyCandidate {
+  readonly spot: Point;
+  /** In the biome it's heading for. */
+  readonly arrived: boolean;
+  /** Metres still to go to that biome. */
+  readonly away: number;
+  /** How far from the nearest place it's been lately. */
+  readonly novelty: number;
+}
+
+/** Whether `a` is a better leg than `b`: into the biome it's after, else nearer it, else newer. */
+function betterLeg(a: JourneyCandidate, b: JourneyCandidate): boolean {
+  if (a.arrived !== b.arrived) return a.arrived;
+  if (!a.arrived && Math.abs(a.away - b.away) > 1) return a.away < b.away;
+  return a.novelty > b.novelty;
+}
+
+/**
+ * Somewhere a good way off to explore: of a few spots `JOURNEY_NEAR`–`JOURNEY_FAR` metres away,
+ * the one that takes it towards the biome it's after (`exploringTowards`), and once there,
+ * the one furthest from everywhere it's been lately (`recent`). So over a few days it gets
+ * round the whole planet (town, forest, beach, desert, snow) rather than circling home.
+ * Null if none can be reached.
+ */
+function journeySpot(
+  state: PetState,
+  world: World,
+  rng: Rng,
+  nowMs: number,
+  tuning: Tuning,
+): Point | null {
   const been = state.recent.flatMap((r) => (r.at ? [r.at] : []));
-  let best: { spot: Point; novelty: number } | null = null;
+  const map = biomeMapOf(world);
+  const target = exploringTowards(state, world, rng, nowMs, tuning);
+  let best: JourneyCandidate | null = null;
   for (let attempt = 0; attempt < SPOT_TRIES * 2; attempt++) {
     const heading = rng.next() * Math.PI * 2;
     const spot = travel(state.position, heading, randomBetween(rng, JOURNEY_NEAR, JOURNEY_FAR));
     if (!isWalkable(world, spot)) continue;
-    // How new it is: how far from the nearest place it's been lately.
-    const novelty = been.length === 0 ? 0 : Math.min(...been.map((b) => distance(b, spot)));
-    if (!best || novelty > best.novelty) best = { spot, novelty };
+    const candidate: JourneyCandidate = {
+      spot,
+      arrived: target === null || biomeOf(world, spot) === target,
+      away: map && world.biomes && target ? distanceToBiome(map, world.biomes, target, spot) : 0,
+      novelty: been.length === 0 ? 0 : Math.min(...been.map((b) => distance(b, spot))),
+    };
+    if (!best || betterLeg(candidate, best)) best = candidate;
   }
   // Only the one picked is checked for a way there.
   return best && Number.isFinite(travelDistance(world, state.position, best.spot))
@@ -208,9 +320,10 @@ function wanderSpot(state: PetState, world: World, rng: Rng): Point | null {
 
 /**
  * One of the nearer of some fixed `spots` (in long grass, at a lake's edge) that the pet can
- * get to, around things if need be, or null if there's none. Only the nearest few are
- * considered (on a big planet the far ones aren't worth the trip), and only the one picked
- * is checked for a way there.
+ * get to, around things if need be, or null if there's none. Only the nearest few within
+ * reach are considered: these are pastimes (a swim, a row, a game of hide and seek), and like
+ * fun things to go to (`nearestOfEachKind`), they aren't worth a trek across the planet. Only
+ * the one picked is checked for a way there.
  */
 function nearbySpot(
   state: PetState,
@@ -220,6 +333,7 @@ function nearbySpot(
 ): Point | null {
   const nearest = spots
     .map((spot) => ({ spot, metres: distance(state.position, spot) }))
+    .filter((s) => s.metres <= IN_REACH)
     .sort((a, b) => a.metres - b.metres)
     .slice(0, NEAREST_SPOTS);
   // Try them in a random order until one can be reached.
@@ -379,22 +493,29 @@ export function scoreOption(
   }
   // Rain or snow puts the pet off doing things out in the open, and draws it to shelter:
   // indoors, or under a big tree. Negative means the weather counts for it (shelter while
-  // it's coming down where the pet is); nothing for games the weather's the point of.
+  // it's coming down where the pet is, even for a bed only offered in the rain, so a cottage
+  // close by beats camping under its umbrella); nothing for games the weather's the point of.
+  // A bed only offered in the rain draws it in only when it's tired: nobody goes to bed
+  // just to keep dry (or it'd sleep the morning away after a night's sleep).
   const sheltered =
     commitment.objectId !== null &&
-    world.objects.some((o) => o.id === commitment.objectId && o.sheltered === true);
+    world.objects.some((o) => o.id === commitment.objectId && o.sheltered === true) &&
+    (!action.weather || benefit > MEANINGFUL_BENEFIT);
   const shelterPull = sheltered
     ? tuning.weatherDislike * weatherAt(world, state.position, nowMs).intensity
     : 0;
   // (Written to avoid -0 when it's dry: JSON can't keep the sign, so a saved pet wouldn't
   // round-trip.)
-  const weather = action.weather
-    ? 0
-    : sheltered
-      ? shelterPull > 0
-        ? -shelterPull
-        : 0
+  const weather = sheltered
+    ? shelterPull > 0
+      ? -shelterPull
+      : 0
+    : action.weather
+      ? 0
       : tuning.weatherDislike * weatherAt(world, commitment.target, nowMs).intensity;
+  const wanderlust = tuning.journeyActionIds.includes(action.id)
+    ? wanderlustFor(state, world, nowMs, tuning)
+    : 0;
   const jitter = rng.next() * tuning.jitter;
   const score =
     benefit * personality -
@@ -405,6 +526,7 @@ export function scoreOption(
     boredom +
     rhythm -
     weather +
+    wanderlust +
     jitter;
 
   return {
@@ -421,10 +543,38 @@ export function scoreOption(
       boredom,
       rhythm,
       weather,
+      wanderlust,
       jitter,
       travelSeconds,
     },
   };
+}
+
+/**
+ * How much the pet longs to set off exploring: up to `tuning.wanderlust`, growing over
+ * `tuning.wanderlustHours` since it last saw the biome it's missed most (other than the one
+ * it's in). One it's never seen counts as missed since the earliest place it remembers, so a
+ * newborn's wanderlust starts at nothing and grows. Zero while it's settling into a wild biome
+ * it's just reached, and in a world without biomes.
+ */
+export function wanderlustFor(
+  state: PetState,
+  world: World,
+  nowMs: number,
+  tuning: Tuning,
+): number {
+  // Just arrived somewhere wild, it's busy exploring there (and having a swim or a row).
+  if (!world.biomes || settlingIn(state, world, nowMs, tuning)) return 0;
+  const { lastSeen } = state.travels;
+  const remembered = Object.values(lastSeen);
+  if (remembered.length === 0) return 0;
+  const earliest = Math.min(...remembered);
+  const here = biomeOf(world, state.position);
+  const missed = EXPLORABLE_BIOMES.filter((biome) => biome !== here).map(
+    (biome) => lastSeen[biome] ?? earliest,
+  );
+  const hours = (nowMs - Math.min(...missed)) / 3_600_000;
+  return tuning.wanderlust * Math.min(1, Math.max(0, hours / tuning.wanderlustHours));
 }
 
 /** Scores every option, best first. */
@@ -435,7 +585,7 @@ export function rankOptions(
   rng: Rng,
   nowMs: number,
 ): ScoredOption[] {
-  return listOptions(state, world, rng, nowMs)
+  return listOptions(state, world, rng, nowMs, tuning)
     .map((option) => scoreOption(state, world, option, tuning, rng, nowMs))
     .sort((a, b) => b.score - a.score);
 }

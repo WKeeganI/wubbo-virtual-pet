@@ -7,6 +7,11 @@ export interface Tuning {
   /** Walking speed in metres per second. */
   readonly walkSpeed: number;
   /**
+   * How long the pet stays exploring a wild biome it's just reached (beach, desert, snow)
+   * before setting off for the one it's missed longest, hours.
+   */
+  readonly biomeStayHours: number;
+  /**
    * The cost of getting up and going to an object to use it. It stops the pet topping up
    * needs that are nearly full. Free actions (sitting, wandering) don't pay it.
    */
@@ -64,6 +69,15 @@ export interface Tuning {
   readonly sleepActionIds: readonly string[];
   /** Daytime naps: pushed away at night, when the pet should sleep properly instead. */
   readonly napActionIds: readonly string[];
+  /** Setting off to explore: what wanderlust pulls towards. */
+  readonly journeyActionIds: readonly string[];
+  /**
+   * Wanderlust: how much setting off to explore is pulled up, at most, when the pet hasn't
+   * seen one of the biomes for `wanderlustHours`. Whatever its personality, it gets round the
+   * planet, but it's kept below what a real need is worth.
+   */
+  readonly wanderlust: number;
+  readonly wanderlustHours: number;
   /** A pet that hasn't slept for this long gets its day ended anyway. */
   readonly longestDaySeconds: number;
 
@@ -92,6 +106,7 @@ export interface Tuning {
 export const DEFAULT_TUNING: Tuning = {
   decayPerHour: { hunger: 7, energy: 4, fun: 8, social: 4, hygiene: 3 },
   walkSpeed: 1,
+  biomeStayHours: 3,
   effort: 0.02,
   weatherDislike: 0.07,
   jitter: 0.005,
@@ -113,8 +128,11 @@ export const DEFAULT_TUNING: Tuning = {
   likeRetention: 0.97,
   favouriteAt: 0.2,
   likeWeight: 2,
-  sleepActionIds: ["sleep"],
+  sleepActionIds: ["sleep", "umbrella-sleep"],
   napActionIds: ["nap"],
+  journeyActionIds: ["journey"],
+  wanderlust: 0.08,
+  wanderlustHours: 24,
   longestDaySeconds: 36 * 3600,
   night: { startHour: 22, endHour: 5, rampHours: 2 },
   nightTiredness: 30,

@@ -1,5 +1,6 @@
 import {
   ACTION_TAGS,
+  BIOMES,
   NEED_NAMES,
   TRAIT_NAMES,
   type Activity,
@@ -89,6 +90,7 @@ export const actionDefSchema: z.ZodType<ActionDef> = z.strictObject(actionShape)
 const freeActionDefSchema: z.ZodType<FreeActionDef> = z.strictObject({
   ...actionShape,
   where: z.enum(["here", "anywhere", "long grass", "lakeside", "afar"]),
+  openSkyOnly: z.boolean().optional(),
 });
 
 const worldObjectSchema: z.ZodType<WorldObject> = z.strictObject({
@@ -188,6 +190,7 @@ const decisionSchema: z.ZodType<Decision> = z.strictObject({
     boredom: z.number().default(0), // added in M4
     rhythm: z.number().default(0), // added with day and night
     weather: z.number().default(0), // added with the weather
+    wanderlust: z.number().default(0), // added 10 Dec 2026
     jitter: z.number(),
     travelSeconds: z.number(),
   }),
@@ -233,6 +236,7 @@ const visitorsSchema = z.strictObject({
 
 const todaySchema: z.ZodType<Today> = z.strictObject({
   startedMs: z.number().nullable(),
+  previousDay: z.number().default(0), // added 10 Dec 2026; 0 lets the next digest through
   activities: z
     .array(
       z.strictObject({
@@ -287,9 +291,18 @@ export const petStateSchema: z.ZodType<PetState> = z.strictObject({
   memory: memorySchema.default({ shortTerm: [], longTerm: [], likes: [] }), // added in M4
   today: todaySchema.default({
     startedMs: null,
+    previousDay: 0,
     activities: [],
     lowNeeds: [],
     emptyNeeds: [],
     visitors: { feed: 0, pet: 0, throwBall: 0 },
   }), // added in M4
+  travels: z
+    .strictObject({
+      biome: z.enum(BIOMES).nullable(),
+      arrivedMs: z.number(),
+      // partialRecord ≈ a Dictionary<Biome, double> that may leave keys out.
+      lastSeen: z.partialRecord(z.enum(BIOMES), z.number()),
+    })
+    .default({ biome: null, arrivedMs: 0, lastSeen: {} }), // added 10 Dec 2026
 });

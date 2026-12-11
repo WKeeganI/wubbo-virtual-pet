@@ -1,7 +1,10 @@
 /*
- * The card over the planet when you arrive: whose planet it is, what they're doing, and a
- * button to go down and visit. Enter (or Space) does the same.
+ * The card over the planet when you arrive: whose planet it is, what they're doing, how to get
+ * about once you're down, and a button to go down and visit. Enter (or Space) does the same.
  */
+
+/** One line of "how to get about": the key (or gesture) and what it does. */
+export type ControlHint = readonly [keys: string, does: string];
 
 export interface LandingCard {
   /** What the pet's up to, under its name. */
@@ -12,6 +15,7 @@ export interface LandingCard {
 
 export function createLandingCard(
   name: string,
+  controls: readonly ControlHint[],
   onEnter: () => void,
   parent: HTMLElement = document.body,
 ): LandingCard {
@@ -33,7 +37,17 @@ export function createLandingCard(
   hint.textContent = window.matchMedia("(pointer: coarse)").matches
     ? "Drag to spin the planet"
     : "Drag to spin the planet · Enter to go down";
-  card.append(title, status, button, hint);
+  // A <dl> (description list) pairs each key with what it does, for screen readers too.
+  const keys = document.createElement("dl");
+  keys.className = "landing-keys";
+  for (const [key, does] of controls) {
+    const term = document.createElement("dt");
+    term.textContent = key;
+    const detail = document.createElement("dd");
+    detail.textContent = does;
+    keys.append(term, detail);
+  }
+  card.append(title, status, keys, button, hint);
   parent.append(card);
   button.focus({ preventScroll: true });
 

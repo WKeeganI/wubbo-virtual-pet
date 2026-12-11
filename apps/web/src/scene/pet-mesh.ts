@@ -118,6 +118,7 @@ export function createPetMesh(): PetMesh {
       case "eat":
         return { hop: 0, squash: 0.97, lean: 0.35 + Math.sin(t * 7) * 0.12, eyesOpen: 0.6 };
       case "sleep":
+      case "umbrella-sleep":
       case "nap":
         return { hop: 0, squash: 0.72 + Math.sin(t * 1.2) * 0.03, lean: 0, eyesOpen: 0 };
       case "play": {
@@ -150,6 +151,9 @@ export function createPetMesh(): PetMesh {
           eyesOpen: 1,
         };
       }
+      case "umbrella":
+        // Snug under its umbrella, watching the rain.
+        return { hop: 0, squash: 0.86 + breathe, lean: 0.05, eyesOpen: 0.8 };
       case "fish":
         // Settled on the bank, watching the float.
         return { hop: 0, squash: 0.9 + breathe, lean: 0.12, eyesOpen: 0.85 };

@@ -93,6 +93,14 @@ describe("brain schemas", () => {
     expect(loaded.lastDecision?.breakdown.enjoyment).toBe(0);
   });
 
+  it("load a pet saved before it remembered its travels or its last digest's day", () => {
+    const current = createPet({ name: "Pebble" });
+    const saved = { ...without(current, "travels"), today: without(current.today, "previousDay") };
+    const loaded = petStateSchema.parse(viaJson(saved));
+    expect(loaded.travels).toEqual({ biome: null, arrivedMs: 0, lastSeen: {} });
+    expect(loaded.today.previousDay).toBe(0);
+  });
+
   it("reject a pet with a field the brain doesn't have", () => {
     const state = { ...createPet({ name: "Pebble" }), favouriteColour: "teal" };
     expect(petStateSchema.safeParse(state).success).toBe(false);

@@ -31,7 +31,7 @@ import {
   type MoveInput,
   type PlayerState,
 } from "../player/movement.ts";
-import { createObjectMesh } from "./objects.ts";
+import { createBoat, createObjectMesh } from "./objects.ts";
 import { createPlanetGround } from "./biome-ground.ts";
 import { startSpotNear } from "../player/start-spot.ts";
 import { createTouchControls } from "../player/touch-controls.ts";
@@ -41,7 +41,7 @@ import { createCamp } from "./camp.ts";
 import { createProps } from "./props.ts";
 import { createClouds } from "./clouds.ts";
 import { createPrecipitation } from "./precipitation.ts";
-import { fishingFacing, mooredBoat, rowingBoat } from "./outings.ts";
+import { fishingFacing, nearestWater, rowingBoat } from "./outings.ts";
 import { alongGround, placePet } from "./placement.ts";
 import { orient, standOn, toVector } from "./planet-frame.ts";
 import { buildingsOf } from "./buildings.ts";
@@ -307,6 +307,10 @@ export async function createGardenScene(
   const clouds = createClouds(world);
   planet.add(clouds.mesh);
   let cloudsUpdatedAt = -Infinity;
+  /** The pet's boat: out on the water only while it's rowing. */
+  const boatMesh = createBoat();
+  boatMesh.visible = false;
+  planet.add(boatMesh);
   /** When the current boat trip started (seconds into the page), so the boat rows on smoothly. */
   let rowingSince: number | null = null;
   /** Which way the pet is drawn facing (eased towards where it's heading), along the ground. */
@@ -608,37 +612,37 @@ export async function createGardenScene(
         toVector(object.position, mesh.position);
         standOn(object.position, objectFacing(object.id), mesh.quaternion);
       }
-      // The boat's object is on the shore, where the pet gets in; the boat itself floats just
-      // out from there, or rows round the lake while the pet's out in it.
-      const lake = currentWorld.waters[0];
-      const mooring = currentWorld.objects.find((o) => o.id === "boat")?.position;
-      const boatMesh = objectMeshes.get("boat");
-      const rowing =
-        state.activity.kind === "performing" && state.activity.commitment.objectId === "boat";
+      // Rowing: the brain has the pet on the shore of the nearest lake; its boat pops into the
+      // water there and rows out and round, with the pet in it.
+      const rowingFrom =
+        state.activity.kind === "performing" &&
+        state.activity.commitment.objectId === null &&
+        state.activity.commitment.action.id === "row"
+          ? state.activity.commitment.target
+          : null;
+      const lake = rowingFrom ? nearestWater(rowingFrom, currentWorld.waters) : null;
+      const rowing = rowingFrom !== null && lake !== null;
       if (rowing) rowingSince ??= elapsed;
       else rowingSince = null;
       const boat =
-        lake && mooring
-          ? rowingSince !== null
-            ? rowingBoat(lake, mooring, elapsed - rowingSince)
-            : mooredBoat(lake, mooring)
+        rowingFrom && lake && rowingSince !== null
+          ? rowingBoat(lake, rowingFrom, elapsed - rowingSince)
           : null;
-      if (boat && boatMesh) {
+      boatMesh.visible = boat !== null;
+      if (boat && rowingSince !== null) {
+        // A quick grow from nothing, like the pet's other things (props.ts).
+        const grow = Math.min(1, (elapsed - rowingSince) / 0.3);
+        boatMesh.scale.setScalar(Math.max(0.01, grow * (1 + Math.sin(grow * Math.PI) * 0.15)));
         // Afloat: the lake's surface is a little above the ground.
         raised(boat.position, 0.12, boatMesh.position);
         standOn(boat.position, boat.facing, boatMesh.quaternion);
+        // The oars out over the water either side, sweeping together with each stroke.
         boatMesh.children
           .filter((child) => child.name === "oar")
           .forEach((oar, i) => {
             const side = i === 0 ? -1 : 1;
-            if (rowing) {
-              // Out over the water either side, sweeping together with each stroke.
-              oar.rotation.set(Math.sin(elapsed * 2.2) * 0.5, 0, side * 1.15);
-              oar.position.x = side * 0.7;
-            } else {
-              oar.rotation.set(Math.PI / 2, 0, 0);
-              oar.position.x = side * 0.3;
-            }
+            oar.rotation.set(Math.sin(elapsed * 2.2) * 0.5, 0, side * 1.15);
+            oar.position.x = side * 0.7;
           });
       }
 

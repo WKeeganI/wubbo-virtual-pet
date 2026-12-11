@@ -48,4 +48,35 @@ describe("the pet's day", () => {
     const { events } = observe(pet, [], endMs, tuning);
     expect(events).toEqual([expect.objectContaining({ type: "dayEnded", reason: "longDay" })]);
   });
+
+  it("a pet born in the night that goes straight to sleep gets one digest for day 1, not two", () => {
+    // Born at 2 am, before its first dawn: that sleep is still the night it was born.
+    const born = observe(
+      createPet({ name: "Pebble" }),
+      [goesToSleep(2 * HOUR_MS)],
+      2 * HOUR_MS,
+      tuning,
+    );
+    expect(born.events.some((e) => e.type === "dayEnded")).toBe(false);
+
+    const evening = observe(born.state, [goesToSleep(21 * HOUR_MS)], 21 * HOUR_MS, tuning);
+    const ended = evening.events.find((e) => e.type === "dayEnded");
+    expect(ended?.type === "dayEnded" && ended.digest.day).toBe(1);
+  });
+
+  it("dozing off again before dawn is the same night, so it doesn't end another day", () => {
+    const first = observe(
+      createPet({ name: "Pebble" }),
+      [goesToSleep(21 * HOUR_MS)],
+      21 * HOUR_MS,
+      tuning,
+    );
+    // Awake at half past three, back to sleep at four: still day 1's night.
+    const again = observe(first.state, [goesToSleep(28 * HOUR_MS)], 28 * HOUR_MS, tuning);
+    expect(again.events.some((e) => e.type === "dayEnded")).toBe(false);
+
+    const nextEvening = observe(again.state, [goesToSleep(45 * HOUR_MS)], 45 * HOUR_MS, tuning);
+    const ended = nextEvening.events.find((e) => e.type === "dayEnded");
+    expect(ended?.type === "dayEnded" && ended.digest.day).toBe(2);
+  });
 });

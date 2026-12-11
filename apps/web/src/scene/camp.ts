@@ -81,7 +81,9 @@ export function createCamp(): Camp {
       const camping =
         activity.kind === "performing" &&
         activity.commitment.objectId === null &&
-        activity.commitment.action.id === "sleep";
+        // On a wet night it camps under its umbrella (props.ts draws that).
+        (activity.commitment.action.id === "sleep" ||
+          activity.commitment.action.id === "umbrella-sleep");
       group.visible = camping;
       if (!camping) {
         light.intensity = 0;

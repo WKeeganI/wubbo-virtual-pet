@@ -6,6 +6,10 @@ export interface HudPrefs {
   readonly statusMinimised: boolean;
   /** Log card shows only its title. */
   readonly logMinimised: boolean;
+  /** The buttons bar shows only its fold button. */
+  readonly controlsMinimised: boolean;
+  /** The corner map is folded away to a small button. */
+  readonly mapMinimised: boolean;
   /** The whole HUD is hidden, leaving just a button to bring it back. */
   readonly hidden: boolean;
 }
@@ -20,13 +24,21 @@ export type PrefsStorage = Pick<Storage, "getItem" | "setItem">;
 const savedSchema = z.object({
   statusMinimised: z.boolean().optional().catch(undefined),
   logMinimised: z.boolean().optional().catch(undefined),
+  controlsMinimised: z.boolean().optional().catch(undefined),
+  mapMinimised: z.boolean().optional().catch(undefined),
   hidden: z.boolean().optional().catch(undefined),
 });
 
-/** On a small screen the log starts minimised; everything else starts open. */
+/** On a small screen both cards start minimised; everything else starts open. */
 export function defaultHudPrefs(smallScreen: boolean): HudPrefs {
   // On a phone both cards start folded, so you can see where you're walking.
-  return { statusMinimised: smallScreen, logMinimised: smallScreen, hidden: false };
+  return {
+    statusMinimised: smallScreen,
+    logMinimised: smallScreen,
+    controlsMinimised: false,
+    mapMinimised: false,
+    hidden: false,
+  };
 }
 
 export function loadHudPrefs(storage: PrefsStorage | null, smallScreen: boolean): HudPrefs {
@@ -39,6 +51,8 @@ export function loadHudPrefs(storage: PrefsStorage | null, smallScreen: boolean)
     return {
       statusMinimised: saved.data.statusMinimised ?? defaults.statusMinimised,
       logMinimised: saved.data.logMinimised ?? defaults.logMinimised,
+      controlsMinimised: saved.data.controlsMinimised ?? defaults.controlsMinimised,
+      mapMinimised: saved.data.mapMinimised ?? defaults.mapMinimised,
       hidden: saved.data.hidden ?? defaults.hidden,
     };
   } catch {

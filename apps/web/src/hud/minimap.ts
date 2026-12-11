@@ -54,16 +54,16 @@ export interface Minimap {
   draw(me: Point, facing: number, pet: Point, world: World, nowMs: number): void;
 }
 
-/** Adds the corner map to the HUD. */
-export function createMinimap(hud: HTMLElement, world: World, biomes: BiomeMap): Minimap {
+/** Adds the corner map to `box` (the HUD's `mapBox`). */
+export function createMinimap(box: HTMLElement, world: World, biomes: BiomeMap): Minimap {
   const canvas = document.createElement("canvas");
   canvas.className = "minimap";
   canvas.setAttribute("role", "img");
   canvas.setAttribute("aria-label", "Map of the ground around you");
-  hud.append(canvas);
+  box.append(canvas);
   const context = canvas.getContext("2d");
   const buildings = buildingsOf(world);
-  const lake = world.obstacles.find((o) => o.kind === "lake");
+  const lakes = world.obstacles.filter((o) => o.kind === "lake");
   let lastDrawn = -Infinity;
 
   return {
@@ -73,7 +73,7 @@ export function createMinimap(hud: HTMLElement, world: World, biomes: BiomeMap):
 
       // Draw at the screen's real resolution, so it's sharp on a phone.
       const size = canvas.clientWidth;
-      // Hidden with the rest of the HUD (H): nothing to draw, and no room to draw it in.
+      // Folded, or hidden with the rest of the HUD (H): nothing to draw, and no room for it.
       if (size === 0) return;
       const ratio = window.devicePixelRatio || 1;
       if (canvas.width !== Math.round(size * ratio)) {
@@ -128,8 +128,8 @@ export function createMinimap(hud: HTMLElement, world: World, biomes: BiomeMap):
         context.fill();
       };
 
-      // The lake: drawn even when its middle is off the map, as its shore may be on it.
-      if (lake) {
+      // The lakes: drawn even when the middle is off the map, as the shore may be on it.
+      for (const lake of lakes) {
         const [x, y] = map(place(lake.at));
         context.fillStyle = COLOURS.lake;
         context.beginPath();

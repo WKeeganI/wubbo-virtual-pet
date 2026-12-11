@@ -25,6 +25,8 @@ describe("HUD preferences", () => {
     expect(defaultHudPrefs(false)).toEqual({
       statusMinimised: false,
       logMinimised: false,
+      controlsMinimised: false,
+      mapMinimised: false,
       hidden: false,
     });
     expect(defaultHudPrefs(true).logMinimised).toBe(true);
@@ -33,7 +35,13 @@ describe("HUD preferences", () => {
 
   it("are remembered between visits", () => {
     const storage = memoryStorage();
-    const prefs = { statusMinimised: true, logMinimised: false, hidden: true };
+    const prefs = {
+      statusMinimised: true,
+      logMinimised: false,
+      controlsMinimised: true,
+      mapMinimised: true,
+      hidden: true,
+    };
     saveHudPrefs(storage, prefs);
     expect(loadHudPrefs(storage, true)).toEqual(prefs);
   });
@@ -48,8 +56,17 @@ describe("HUD preferences", () => {
     expect(loadHudPrefs(odd, true)).toEqual({
       statusMinimised: true,
       logMinimised: true,
+      controlsMinimised: false,
+      mapMinimised: false,
       hidden: true,
     });
+  });
+
+  it("remember the buttons bar and the corner map folded on their own", () => {
+    const storage = memoryStorage({ [HUD_PREFS_KEY]: '{"mapMinimised":true}' });
+    const prefs = loadHudPrefs(storage, false);
+    expect(prefs.mapMinimised).toBe(true);
+    expect(prefs.controlsMinimised).toBe(false);
   });
 
   it("still work when storage is blocked", () => {

@@ -2,11 +2,20 @@ import { describe, expect, it } from "vitest";
 import { consolidate, EMPTY_MEMORY, likeOf, type Moment } from "./memory.ts";
 import { isWalkable } from "./paths.ts";
 import type { PetState } from "./pet.ts";
-import { createPet } from "./pet.ts";
-import { distance, offset, randomPoint } from "./planet.ts";
+import { createPet, NO_TRAVELS, noteBiome } from "./pet.ts";
+import { distance, offset, randomPoint, travel, type Point } from "./planet.ts";
 import { createRng } from "./rng.ts";
-import { decide, listOptions, rankOptions, shoreSpots } from "./scoring.ts";
+import {
+  decide,
+  exploringTowards,
+  listOptions,
+  rankOptions,
+  shoreSpots,
+  wanderlustFor,
+} from "./scoring.ts";
+import { createBiomeMap, distanceToBiome } from "./biomes.ts";
 import { createStarterWorld, HOME, PLANET_RADIUS, STARTER_BIOMES } from "./starter-world.ts";
+import { tick } from "./tick.ts";
 import { DEFAULT_TUNING } from "./tuning.ts";
 
 const world = createStarterWorld();
@@ -87,15 +96,20 @@ describe("going into any building", () => {
 });
 
 describe("fishing and the boat", () => {
-  const [lake] = world.waters;
+  /** How far a spot is from the nearest lake's edge, metres. */
+  const fromShore = (spot: Point) =>
+    Math.min(...world.waters.map((w) => distance(spot, w.at) - w.radius));
 
-  it("has spots all round the lake's edge where the pet can stand", () => {
+  it("has spots all round both lakes' edges where the pet can stand", () => {
     const spots = shoreSpots(world);
-    expect(spots.length).toBeGreaterThan(10);
-    if (!lake) throw new Error("no lake");
+    expect(spots.length).toBeGreaterThan(20);
     for (const spot of spots) {
       expect(isWalkable(world, spot)).toBe(true);
-      expect(distance(spot, lake.at) - lake.radius).toBeLessThan(2);
+      expect(fromShore(spot)).toBeLessThan(2);
+    }
+    // Some by each lake.
+    for (const water of world.waters) {
+      expect(spots.some((s) => distance(s, water.at) - water.radius < 2)).toBe(true);
     }
   });
 
@@ -106,13 +120,20 @@ describe("fishing and the boat", () => {
     expect(fishing.breakdown.effort).toBe(DEFAULT_TUNING.effort);
   });
 
-  it("rows out from a boat moored at the shore facing town", () => {
-    const boat = world.objects.find((o) => o.id === "boat");
-    expect(boat?.actions.map((a) => a.id)).toEqual(["row"]);
-    if (boat && lake) {
-      expect(distance(boat.position, lake.at) - lake.radius).toBeLessThan(2);
-      expect(distance(boat.position, HOME)).toBeLessThan(distance(lake.at, HOME));
-    }
+  it("spawns its own boat at the nearest lake's shore to go rowing, a pastime like hiding", () => {
+    expect(world.objects.some((o) => o.name === "rowing boat")).toBe(false);
+    const rowing = option("row");
+    expect(rowing.commitment.objectId).toBeNull();
+    expect(shoreSpots(world)).toContainEqual(rowing.commitment.target);
+    expect(rowing.breakdown.effort).toBe(0);
+  });
+
+  it("rows on the big lake too, when that's the one nearby", () => {
+    const bigLake = world.waters[1];
+    if (!bigLake) throw new Error("no big lake");
+    const byTheBigLake = travel(bigLake.at, 0.5, bigLake.radius + 6);
+    const target = option("row", byTheBigLake).commitment.target;
+    expect(distance(target, bigLake.at) - bigLake.radius).toBeLessThan(2);
   });
 });
 
@@ -186,18 +207,149 @@ describe("roaming, with no home", () => {
     for (const place of been) expect(distance(target, place)).toBeGreaterThan(20);
   });
 
-  it("far from anything, still weighs the nearest berries and springs, but not far-off fun", () => {
+  it("far from anything, still weighs the nearest company, but not a far-off meal, bed or boat", () => {
     const desert = spotIn("desert", 11);
     const pet = createPet({ name: "Testy", position: desert });
-    const objects = new Set(
-      listOptions(pet, world, createRng(1)).flatMap((o) => (o.objectId ? [o.objectId] : [])),
+    const weighed = world.objects.filter((o) =>
+      listOptions(pet, world, createRng(1)).some((option) => option.objectId === o.id),
     );
-    // Something to eat and somewhere to wash is always weighed, however far...
-    const food = world.objects.filter(
-      (o) => objects.has(o.id) && o.actions.some((a) => a.id === "eat"),
+    // Company (the birds) is always weighed, however far: it can't make its own...
+    expect(weighed.some((o) => o.actions.some((a) => a.id === "chat"))).toBe(true);
+    // ...but it has its own bowl, tub and sleeping bag, so nothing for those is worth a trek,
+    // and the boat on the far-off lake isn't worth thinking about from out here.
+    const farOff = weighed.filter((o) => distance(o.position, desert) > 60);
+    expect(farOff.every((o) => o.actions.some((a) => a.id === "chat"))).toBe(true);
+    expect(weighed.some((o) => o.id === "boat")).toBe(false);
+  });
+});
+
+describe("exploring the whole planet", () => {
+  const HOUR = 3_600_000;
+  const now = 100 * HOUR;
+  const biomes = world.biomes;
+  if (!biomes) throw new Error("the starter world should have biomes");
+  const map = createBiomeMap(biomes);
+  const desert = STARTER_BIOMES.desert;
+
+  it("remembers when it arrived in a biome, and keeps that time while it stays", () => {
+    const arrived = noteBiome(NO_TRAVELS, "desert", 5 * HOUR);
+    const stayed = noteBiome(arrived, "desert", 7 * HOUR);
+    expect(stayed).toMatchObject({ biome: "desert", arrivedMs: 5 * HOUR });
+    expect(stayed.lastSeen.desert).toBe(7 * HOUR);
+    const moved = noteBiome(stayed, "forest", 8 * HOUR);
+    expect(moved).toMatchObject({ biome: "forest", arrivedMs: 8 * HOUR });
+    expect(moved.lastSeen.desert).toBe(7 * HOUR);
+  });
+
+  it("sets off towards the biome it has missed longest", () => {
+    // Been everywhere lately but the desert, on the far side of the planet.
+    const lastSeen = { town: now, forest: now, beach: now, snow: now };
+    const pet: PetState = {
+      ...createPet({ name: "Testy" }),
+      travels: { biome: "town", arrivedMs: now, lastSeen },
+    };
+    const before = distanceToBiome(map, biomes, "desert", HOME);
+    for (const seed of [1, 2, 3, 4, 5]) {
+      expect(exploringTowards(pet, world, createRng(seed), now, DEFAULT_TUNING)).toBe("desert");
+      const journey = listOptions(pet, world, createRng(seed), now).find(
+        (o) => o.action.id === "journey",
+      );
+      if (!journey) throw new Error("no journey on offer");
+      expect(distanceToBiome(map, biomes, "desert", journey.target)).toBeLessThan(before - 15);
+    }
+  });
+
+  it("settles into a wild biome it's just reached for a while, then moves on", () => {
+    const lastSeen = { town: now, forest: now, beach: now - 5 * HOUR, desert: now };
+    const justArrived: PetState = {
+      ...createPet({ name: "Testy", position: desert }),
+      travels: { biome: "desert", arrivedMs: now - HOUR, lastSeen },
+    };
+    expect(exploringTowards(justArrived, world, createRng(1), now, DEFAULT_TUNING)).toBe("desert");
+    const beenAWhile: PetState = {
+      ...justArrived,
+      travels: { ...justArrived.travels, arrivedMs: now - 4 * HOUR },
+    };
+    // The snow, never seen, beats the beach, seen five hours ago.
+    expect(exploringTowards(beenAWhile, world, createRng(1), now, DEFAULT_TUNING)).toBe("snow");
+  });
+
+  it("doesn't settle in town: it's a small place it passes through", () => {
+    const pet: PetState = {
+      ...createPet({ name: "Testy" }),
+      travels: { biome: "town", arrivedMs: now, lastSeen: { town: now } },
+    };
+    expect(exploringTowards(pet, world, createRng(1), now, DEFAULT_TUNING)).not.toBe("town");
+  });
+
+  it("has no wanderlust as a newborn: it grows the longer a biome goes unseen", () => {
+    const newborn = createPet({ name: "Testy" });
+    expect(wanderlustFor(newborn, world, now, DEFAULT_TUNING)).toBe(0);
+    const inTown = (lastSeen: Partial<Record<string, number>>): PetState => ({
+      ...newborn,
+      travels: { biome: "town", arrivedMs: 0, lastSeen },
+    });
+    const all = (ms: number) => ({ town: now, forest: now, beach: now, snow: now, desert: ms });
+    const halfADay = wanderlustFor(inTown(all(now - 12 * HOUR)), world, now, DEFAULT_TUNING);
+    const twoDays = wanderlustFor(inTown(all(now - 48 * HOUR)), world, now, DEFAULT_TUNING);
+    expect(halfADay).toBeCloseTo(DEFAULT_TUNING.wanderlust / 2);
+    expect(twoDays).toBe(DEFAULT_TUNING.wanderlust);
+    // Only setting off to explore feels it.
+    const options = rankOptions(inTown(all(now - 48 * HOUR)), world, noJitter, createRng(1), now);
+    const wanderlustOf = (id: string) =>
+      options.find((o) => o.commitment.action.id === id)?.breakdown.wanderlust;
+    expect(wanderlustOf("journey")).toBe(DEFAULT_TUNING.wanderlust);
+    expect(wanderlustOf("sit")).toBe(0);
+  });
+
+  it("never longs to be off so much that it would go hungry", () => {
+    const longingAndHungry: PetState = {
+      ...createPet({ name: "Testy", needs: { hunger: 10 } }),
+      travels: { biome: "town", arrivedMs: 0, lastSeen: { town: now, desert: now - 99 * HOUR } },
+    };
+    expect(decide(longingAndHungry, world, noJitter, createRng(1), now).decision.actionId).toBe(
+      "eat",
     );
-    expect(food.length).toBeGreaterThan(0);
-    // ...but the boat on the far-off lake isn't worth thinking about from out here.
-    expect(objects.has("boat")).toBe(false);
+  });
+
+  it("feels no wanderlust while settling into a wild biome it's just reached", () => {
+    const lastSeen = { town: now - 50 * HOUR, desert: now };
+    const settling: PetState = {
+      ...createPet({ name: "Testy", position: desert }),
+      travels: { biome: "desert", arrivedMs: now - HOUR, lastSeen },
+    };
+    expect(wanderlustFor(settling, world, now, DEFAULT_TUNING)).toBe(0);
+    const settled: PetState = {
+      ...settling,
+      travels: { ...settling.travels, arrivedMs: now - 4 * HOUR },
+    };
+    expect(wanderlustFor(settled, world, now, DEFAULT_TUNING)).toBe(DEFAULT_TUNING.wanderlust);
+  });
+
+  it(
+    "a playful pet, happy with hide and seek and a swim, still gets round the planet",
+    { timeout: 60_000 },
+    () => {
+      // The example config's personality: before wanderlust it never left town and the lakes.
+      let pet = createPet({ name: "Testy", personality: { playful: 0.5, lazy: -0.2 } });
+      const rng = createRng(7);
+      for (let s = 0; s < 6 * 8640; s++) {
+        pet = tick(pet, { world, dtSeconds: 10, nowMs: 7 * HOUR + s * 10_000, rng }).state;
+      }
+      for (const biome of ["town", "forest", "beach", "desert", "snow"] as const) {
+        expect(pet.travels.lastSeen[biome]).toBeDefined();
+      }
+    },
+  );
+
+  it("gets to every biome over a few days, not mostly round town", { timeout: 60_000 }, () => {
+    let pet = createPet({ name: "Testy" });
+    const rng = createRng(42);
+    for (let s = 0; s < 5 * 8640; s++) {
+      pet = tick(pet, { world, dtSeconds: 10, nowMs: 7 * HOUR + s * 10_000, rng }).state;
+    }
+    for (const biome of ["town", "forest", "beach", "desert", "snow"] as const) {
+      expect(pet.travels.lastSeen[biome]).toBeDefined();
+    }
   });
 });

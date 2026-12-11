@@ -23,7 +23,7 @@ const HOUR = 60 * MINUTE;
  * Bump this whenever the layout changes: saved pets in an older layout move to the new one.
  * (7 and 8 were a city planet, tried and reverted.)
  */
-export const STARTER_WORLD_VERSION = 12;
+export const STARTER_WORLD_VERSION = 14;
 
 /** The planet's radius: about 628 m round, room for its biomes. */
 export const PLANET_RADIUS = 100;
@@ -80,11 +80,12 @@ const SLEEP_INDOORS: ActionDef = {
 };
 
 /**
- * The few things that are one of a kind, laid out from home: the first cottage (where Wubbo
- * once lived; he has no home now, and sleeps wherever he is) and the boat. Food, springs and
- * bird trees are scattered over the whole planet with the rest of the layout, and he spawns
- * his own bowl, ball and tub wherever he is (free actions), so he can roam. A building's object is just outside its door: the pet walks to the door and
- * goes in. The buildings themselves are obstacles, behind it.
+ * The things that are one of a kind, laid out from home: the first cottage (where Wubbo once
+ * lived; he has no home now, and sleeps wherever he is). Food, springs and bird trees are
+ * scattered over the whole planet with the rest of the layout, and he spawns his own bowl,
+ * ball, tub, umbrella and boat wherever he is (free actions), so he can roam. A building's
+ * object is just outside its door: the pet walks to the door and goes in. The buildings
+ * themselves are obstacles, behind it.
  */
 const OBJECTS: readonly WorldObject[] = [
   {
@@ -93,26 +94,6 @@ const OBJECTS: readonly WorldObject[] = [
     position: fromHome(-15, -12),
     actions: [exploreAction("having a look around a cottage"), SLEEP_INDOORS],
     sheltered: true,
-  },
-  {
-    id: "boat",
-    name: "rowing boat",
-    // Moored at the lake's shore, on the side facing town. The pet walks down to it and rows
-    // out; the 3D scene draws the boat out on the water while it does.
-    position: travel(
-      STARTER_BIOMES.lake.at,
-      bearing(STARTER_BIOMES.lake.at, HOME),
-      STARTER_BIOMES.lake.radius + 1.2,
-    ),
-    actions: [
-      {
-        id: "row",
-        label: "rowing about on the lake",
-        durationSeconds: 25 * MINUTE,
-        effects: { fun: 18, energy: -3 },
-        tags: ["play", "explore"],
-      },
-    ],
   },
 ];
 
@@ -259,7 +240,7 @@ const WILD_THINGS: readonly {
     id: "berries",
     name: "berry bush",
     action: eating("eating berries"),
-    counts: { forest: 24, town: 2, beach: 2, snow: 3 },
+    counts: { forest: 24, town: 2, beach: 4, snow: 3 },
   },
   {
     id: "cactus-fruit",
@@ -290,7 +271,7 @@ const WILD_THINGS: readonly {
       effects: { social: 30, fun: 4 },
       tags: ["social"],
     },
-    counts: { forest: 14, town: 2, beach: 2, snow: 3 },
+    counts: { forest: 14, town: 2, beach: 4, snow: 3 },
     // A big tree: somewhere to sit out a shower, chatting with the birds.
     sheltered: true,
   },
@@ -328,9 +309,22 @@ function layOutPlanet(): { obstacles: Obstacle[]; objects: WorldObject[] } {
   const rng = createRng(LAYOUT_SEED);
   const placed = createPlacement();
   for (const b of BUILDINGS) placed.add(b);
-  const { lake } = STARTER_BIOMES;
+  const { lakes } = STARTER_BIOMES;
   // Not to be jumped over: a visitor shouldn't walk on water.
-  placed.add({ shape: "circle", kind: "lake", at: lake.at, radius: lake.radius, height: 1.5 });
+  for (const lake of lakes) {
+    placed.add({ shape: "circle", kind: "lake", at: lake.at, radius: lake.radius, height: 1.5 });
+  }
+  /** A spot round one of the lakes (picked at random, the bigger more often), `near` to `far` metres out from its edge. */
+  const roundALake = (near: number, far: number) => {
+    const total = lakes.reduce((sum, l) => sum + l.radius, 0);
+    let pick = rng.next() * total;
+    const lake = lakes.find((l) => (pick -= l.radius) < 0) ?? STARTER_BIOMES.lake;
+    return travel(
+      lake.at,
+      rng.next() * Math.PI * 2,
+      lake.radius + near + rng.next() * (far - near),
+    );
+  };
 
   const cottages: Obstacle[] = [];
   /** The cottages' doors: something to do inside each (see the cottage loop below). */
@@ -428,10 +422,8 @@ function layOutPlanet(): { obstacles: Obstacle[]; objects: WorldObject[] } {
     });
   }
   // Wild things to eat, wash in and chat at, all over the planet, each in a clearing of its
-  // own. The beach is too small to find by chance, so its spots come from round the lake.
-  const { lake: water } = STARTER_BIOMES;
-  const aroundTheLake = () =>
-    travel(water.at, rng.next() * Math.PI * 2, water.radius + 2 + rng.next() * 6);
+  // own. The beaches are too small to find by chance, so their spots come from round the lakes.
+  const aroundTheLake = () => roundALake(2, 8);
   for (const thing of WILD_THINGS) {
     for (const [biome, count] of Object.entries(thing.counts) as [Biome, number][]) {
       for (let made = 0, attempt = 0; made < count && attempt < 4000; attempt++) {
@@ -468,9 +460,9 @@ function layOutPlanet(): { obstacles: Obstacle[]; objects: WorldObject[] } {
   scatter(["forest"], Math.round(70 * AREA * SHARE.forest), 2.6, tree);
 
   // Palms on the beach; cacti across the desert; snowy pines, in clumps and alone.
-  // Round the lake's shore, out to the edge of the sand.
-  const onShore = () => travel(lake.at, rng.next() * Math.PI * 2, lake.radius + 1 + rng.next() * 8);
-  scatter(["beach"], 14, 3.5, (p) => circle("palm", p, 0.25, randomBetween(rng, 5, 7)), onShore);
+  // Round the lakes' shores, out to the edge of the sand.
+  const onShore = () => roundALake(1, 9);
+  scatter(["beach"], 30, 3.5, (p) => circle("palm", p, 0.25, randomBetween(rng, 5, 7)), onShore);
   scatter(["desert"], 9 * AREA, 4, (p) => circle("cactus", p, 0.35, randomBetween(rng, 1.6, 3)));
   groves(["snow"], 2 * AREA, 2.4, (p) => circle("snowpine", p, 0.35, randomBetween(rng, 4, 7)));
   scatter(["snow"], 4 * AREA, 3, (p) => circle("snowpine", p, 0.35, randomBetween(rng, 4, 7)));
@@ -525,7 +517,7 @@ let layout: { obstacles: readonly Obstacle[]; objects: readonly WorldObject[] } 
 let meadows: readonly Meadow[] | null = null;
 
 /**
- * A small planet to roam: a town of cottages to look round, a boat on the lake, and berries,
+ * A small planet to roam: a town of cottages to look round, two lakes to row on, and berries,
  * springs and bird trees out in every biome (forest, beach, desert, snow). Wubbo has no home:
  * he spawns his bowl, ball and tub wherever he is, naps and camps for the night wherever he
  * is, and keeps setting off to explore somewhere new.
@@ -533,14 +525,13 @@ let meadows: readonly Meadow[] | null = null;
 export function createStarterWorld(): World {
   layout ??= layOutPlanet();
   meadows ??= layOutMeadows(layout.obstacles, layout.objects);
-  const { lake } = STARTER_BIOMES;
   return {
     version: STARTER_WORLD_VERSION,
     radius: PLANET_RADIUS,
     objects: [...OBJECTS, ...layout.objects],
     obstacles: layout.obstacles,
     meadows,
-    waters: [{ at: lake.at, radius: lake.radius }],
+    waters: STARTER_BIOMES.lakes.map(({ at, radius }) => ({ at, radius })),
     biomes: BIOME_SPEC,
     freeActions: [
       {
@@ -586,6 +577,33 @@ export function createStarterWorld(): World {
         tags: ["rest"],
         // Setting up camp takes a little doing. Without it, a pet that wakes before dawn with
         // nothing much to do would camp again just because nothing scored better.
+        costsEffort: true,
+      },
+      // Rain where he is: he spawns his umbrella on the spot rather than trekking to a
+      // cottage (a bed indoors only wins when one's close). The rain never puts him off
+      // these (`weather`), as it does sitting or camping out in the open.
+      {
+        id: "umbrella",
+        label: "sitting under its umbrella",
+        where: "here",
+        weather: "rain",
+        openSkyOnly: true,
+        durationSeconds: 20 * MINUTE,
+        // Like sitting: a rest that restores nothing much, but dry. No effort (as sitting has
+        // none), or he'd rather sit in the rain; he tires of it like anything else.
+        effects: { energy: 0.3 },
+        tags: ["rest"],
+      },
+      {
+        id: "umbrella-sleep",
+        label: "camping out under its umbrella",
+        where: "here",
+        weather: "rain",
+        openSkyOnly: true,
+        // A wet night's camp, its umbrella over the sleeping bag (a sleep: see sleepActionIds).
+        durationSeconds: 8 * HOUR,
+        effects: { energy: 120 },
+        tags: ["rest"],
         costsEffort: true,
       },
       {
@@ -670,6 +688,19 @@ export function createStarterWorld(): World {
         costsEffort: true,
       },
       {
+        id: "row",
+        label: "rowing its boat on the lake",
+        where: "lakeside",
+        // Down to the shore of whichever lake is near, where his boat pops into the water and
+        // he rows round (the 3D scene draws it). Any lake will do, so a trip to the big lake
+        // is as good as one to the town's. A treat: more fun than his ball (which he has
+        // everywhere), or he'd never bother. And a pastime, like hiding: no effort to set
+        // off, or with his fun nearly always full (exploring tops it up) he never would.
+        durationSeconds: 25 * MINUTE,
+        effects: { fun: 30, energy: -3 },
+        tags: ["play", "explore"],
+      },
+      {
         id: "journey",
         label: "setting off to explore",
         where: "afar",
@@ -677,7 +708,7 @@ export function createStarterWorld(): World {
         // what keeps Wubbo roaming the planet rather than staying round one spot. Curious
         // pets most, but all pets like seeing somewhere new.
         durationSeconds: 15 * MINUTE,
-        effects: { fun: 12, energy: -2 },
+        effects: { fun: 4, energy: -2 },
         tags: ["explore"],
       },
     ],

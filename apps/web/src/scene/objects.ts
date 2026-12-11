@@ -196,10 +196,11 @@ function tree(): THREE.Group {
 }
 
 /**
- * A little rowing boat: a red hull with a pointed bow, a plank seat and two oars. Its front is
- * +z. The scene moors it in the water by the shore, and rows it round the lake.
+ * The pet's little rowing boat: a red hull with a pointed bow, a plank seat and two oars. Its
+ * front is +z. It pops into the water when the pet goes rowing, and the scene rows it round
+ * the lake (garden-scene.ts).
  */
-function boat(): THREE.Group {
+export function createBoat(): THREE.Group {
   const group = new THREE.Group();
   const hullGeometry = new THREE.BoxGeometry(0.9, 0.32, 2);
   // Pinch the front corners together into a bow.
@@ -232,10 +233,8 @@ function unknownObject(): THREE.Group {
   return group;
 }
 
-/** Art for each object, by its id. */
-const BUILDERS: Readonly<Record<string, () => THREE.Group>> = {
-  boat,
-};
+/** Art for each one-of-a-kind object, by its id (none yet: the first cottage has a doormat). */
+const BUILDERS: Readonly<Record<string, () => THREE.Group>> = {};
 /**
  * Art for objects there are many of, by name: a mat at every cottage's door, and the wild
  * things scattered over the planet.

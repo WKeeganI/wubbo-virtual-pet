@@ -52,6 +52,11 @@ export interface WorldObject {
  */
 export interface FreeActionDef extends ActionDef {
   readonly where: "here" | "anywhere" | "long grass" | "lakeside" | "afar";
+  /**
+   * Not offered when the pet is right by shelter (a big tree, a door): it's under cover there
+   * already, so it doesn't need its umbrella (which would poke into the tree).
+   */
+  readonly openSkyOnly?: boolean | undefined;
 }
 
 /**

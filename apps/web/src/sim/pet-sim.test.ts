@@ -1,13 +1,14 @@
-import { createPet, createStarterWorld } from "@wubbo/brain";
+import { createPet, createStarterWorld, STARTER_BIOMES, type Point } from "@wubbo/brain";
 import { isPlaying } from "@wubbo/shared";
 import { describe, expect, it } from "vitest";
 import { createPetSim } from "./pet-sim.ts";
 
 const START = 9 * 3600 * 1000;
 
-function newSim(needs = {}) {
+function newSim(needs = {}, position?: Point) {
   return createPetSim({
-    pet: createPet({ name: "Pebble", needs }),
+    // (exactOptionalPropertyTypes: leave `position` out rather than pass undefined.)
+    pet: createPet(position ? { name: "Pebble", needs, position } : { name: "Pebble", needs }),
     world: createStarterWorld(),
     seed: 42,
     startMs: START,
@@ -84,7 +85,8 @@ describe("the browser simulation", () => {
   });
 
   it("knows when the pet's playing with its ball (so the HUD can say a throw must wait)", () => {
-    const sim = newSim({ fun: 5 });
+    // Out in the desert, far from a lake (by one, it'd rather go rowing).
+    const sim = newSim({ fun: 5 }, STARTER_BIOMES.desert);
     sim.advance(1);
     expect(sim.state.lastDecision?.actionId).toBe("play");
     expect(isPlaying(sim.state)).toBe(true);

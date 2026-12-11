@@ -1,4 +1,4 @@
-import { buildDigest, newDay, tally } from "./digest.ts";
+import { buildDigest, dayNumber, newDay, tally } from "./digest.ts";
 import type { BrainEvent } from "./events.ts";
 import { consolidate, momentFor, remember } from "./memory.ts";
 import type { PetState } from "./pet.ts";
@@ -36,7 +36,12 @@ export function observe(
       memory: moment ? remember(pet.memory, moment, tuning) : pet.memory,
       today: tally(pet.today, event),
     };
-    if (event.type === "started" && tuning.sleepActionIds.includes(event.actionId)) {
+    // Only a sleep on a new day ends it: dozing off again before dawn is the same night.
+    if (
+      event.type === "started" &&
+      tuning.sleepActionIds.includes(event.actionId) &&
+      dayNumber(event.atMs, tuning) > pet.today.previousDay
+    ) {
       const ended = endDay(pet, event.atMs, "sleep", tuning);
       pet = ended.state;
       out.push(ended.event);
@@ -59,13 +64,9 @@ function endDay(
   tuning: Tuning,
 ): { readonly state: PetState; readonly event: BrainEvent } {
   const night = consolidate(state.memory, tuning);
+  const digest = buildDigest(state.today, atMs, night, tuning);
   return {
-    state: { ...state, memory: night.memory, today: newDay(atMs) },
-    event: {
-      type: "dayEnded",
-      atMs,
-      reason,
-      digest: buildDigest(state.today, atMs, night, tuning),
-    },
+    state: { ...state, memory: night.memory, today: newDay(atMs, digest.day) },
+    event: { type: "dayEnded", atMs, reason, digest },
   };
 }

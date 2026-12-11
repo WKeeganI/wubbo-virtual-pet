@@ -1,3 +1,4 @@
+import type { Biome } from "./biomes.ts";
 import type { RecentAction } from "./boredom.ts";
 import { newDay, type Today } from "./digest.ts";
 import { EMPTY_MEMORY, type Memory } from "./memory.ts";
@@ -49,6 +50,31 @@ export interface PetState {
   readonly recent: readonly RecentAction[];
   readonly memory: Memory;
   readonly today: Today;
+  /** Where it's been on the planet: what exploring steers by. */
+  readonly travels: Travels;
+}
+
+/**
+ * Where the pet has been, biome by biome. Exploring stays a while in a biome it's just reached,
+ * then heads for the one it's missed longest, so it gets all round the planet.
+ */
+export interface Travels {
+  /** The biome it was in when it last decided something (null: not yet), and since when. */
+  readonly biome: Biome | null;
+  readonly arrivedMs: number;
+  /** When it was last in each biome, on its clock (missing: never). */
+  readonly lastSeen: Readonly<Partial<Record<Biome, number>>>;
+}
+
+export const NO_TRAVELS: Travels = { biome: null, arrivedMs: 0, lastSeen: {} };
+
+/** Notes that the pet is in `biome` at `atMs`: a new arrival if it wasn't there last time. */
+export function noteBiome(travels: Travels, biome: Biome, atMs: number): Travels {
+  return {
+    biome,
+    arrivedMs: travels.biome === biome ? travels.arrivedMs : atMs,
+    lastSeen: { ...travels.lastSeen, [biome]: atMs },
+  };
 }
 
 export interface CreatePetOptions {
@@ -72,5 +98,6 @@ export function createPet(options: CreatePetOptions): PetState {
     recent: [],
     memory: EMPTY_MEMORY,
     today: newDay(null),
+    travels: NO_TRAVELS,
   };
 }

@@ -28,15 +28,22 @@ export interface NeedMoment {
 export interface Today {
   /** When the day began, on the pet's clock. Null until its first tick. */
   readonly startedMs: number | null;
+  /**
+   * The day number of the last Daily Digest (0 for a newborn). A sleep only ends the day if
+   * it's on a later day than this, so a pet born in the night, or one that wakes before dawn
+   * and goes back to sleep, doesn't get two digests for one day.
+   */
+  readonly previousDay: number;
   readonly activities: readonly ActivityTally[];
   readonly lowNeeds: readonly NeedMoment[];
   readonly emptyNeeds: readonly NeedMoment[];
   readonly visitors: Readonly<Record<InteractionKind, number>>;
 }
 
-export function newDay(startedMs: number | null): Today {
+export function newDay(startedMs: number | null, previousDay = 0): Today {
   return {
     startedMs,
+    previousDay,
     activities: [],
     lowNeeds: [],
     emptyNeeds: [],
@@ -119,6 +126,15 @@ export interface DigestFacts {
 
 const DAY_MS = 24 * 3_600_000;
 
+/**
+ * Which day of its life a time on the pet's clock falls in. A day runs dawn to dawn, so a late
+ * night still belongs to the day before; the night the pet's born, before its first dawn, is 0.
+ */
+export function dayNumber(atMs: number, tuning: Tuning): number {
+  const dawnMs = tuning.night.endHour * 3_600_000;
+  return Math.floor((atMs - dawnMs) / DAY_MS) + 1;
+}
+
 export function buildDigest(
   today: Today,
   toMs: number,
@@ -128,10 +144,9 @@ export function buildDigest(
   const fromMs = today.startedMs ?? toMs;
   const sum = (filter: (a: ActivityTally) => boolean, value: (a: ActivityTally) => number) =>
     today.activities.filter(filter).reduce((total, a) => total + value(a), 0);
-  // A late night still belongs to the day before: count from dawn, not midnight.
-  const dawnMs = tuning.night.endHour * 3_600_000;
   return {
-    day: Math.max(1, Math.floor((toMs - dawnMs) / DAY_MS) + 1),
+    // Always after the last digest's day, even for a day that ran long without sleep.
+    day: Math.max(dayNumber(toMs, tuning), today.previousDay + 1),
     fromMs,
     toMs,
     meals: sum(

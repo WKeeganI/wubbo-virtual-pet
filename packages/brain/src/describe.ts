@@ -21,7 +21,10 @@ export function describeActivity(state: PetState): string {
 /** Enjoyment above this is worth a mention ("enjoys it"). */
 const ENJOYMENT_MENTION = 0.015;
 
-/** Why a decision was made, in plain words: "hunger was 31, enjoys it; bored of sitting". */
+/**
+ * Why a decision was made, with the numbers: "hunger was 31, enjoys it; next best: napping".
+ * For tuning (the brain:sim log); the pet's own log and the HUD just say what it's doing.
+ */
 export function explainDecision(decision: Decision): string {
   const reasons = decision.breakdown.helps
     .filter((help) => help.utility > 0.005)
@@ -59,7 +62,7 @@ export const NEED_FEELINGS: Readonly<Record<NeedName, string>> = {
 export function describeEvent(event: BrainEvent, petName: string): string | null {
   switch (event.type) {
     case "decided":
-      return `${petName} starts ${event.decision.label} (${explainDecision(event.decision)})`;
+      return `${petName} starts ${event.decision.label}`;
     case "needLow":
       return `${petName} is feeling ${NEED_FEELINGS[event.need]}`;
     case "needEmpty":

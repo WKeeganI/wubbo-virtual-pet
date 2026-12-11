@@ -1,7 +1,6 @@
 import {
   DEFAULT_TUNING,
   describeActivity,
-  explainDecision,
   favourite,
   formatSimTime,
   hourOfDay,
@@ -11,7 +10,7 @@ import {
   type NeedName,
   type Weather,
 } from "@wubbo/brain";
-import { isPlaying, type DigestEntry } from "@wubbo/shared";
+import type { DigestEntry } from "@wubbo/shared";
 import { loadHudPrefs, saveHudPrefs, type HudPrefs, type PrefsStorage } from "./hud-prefs.ts";
 import type { PetView } from "../pet-view.ts";
 import { SPEEDS, type Speed } from "../sim/pet-sim.ts";
@@ -19,7 +18,6 @@ import { SPEEDS, type Speed } from "../sim/pet-sim.ts";
 export interface HudHandlers {
   readonly onFeed: () => void;
   readonly onPat: () => void;
-  readonly onThrowBall: () => void;
   readonly onDigest: () => void;
   /** Take me to the pet: a few steps from it, facing it. */
   readonly onFindPet: () => void;
@@ -42,6 +40,8 @@ export interface Hud {
   showDigests(petName: string, digests: readonly DigestEntry[]): void;
   /** Whether you're flying, for the Fly button (and the climb and sink buttons on a phone). */
   setFlying(flying: boolean): void;
+  /** Where the corner map goes: beside its own fold button, so it can be tucked away. */
+  readonly mapBox: HTMLElement;
 }
 
 const NOTICE_MS = 4000;
@@ -102,7 +102,6 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
       </div>
       <p class="activity"></p>
       <div class="details" id="status-details">
-      <p class="why"></p>
       <p class="favourite" hidden></p>
       <ul class="needs">
         ${NEED_NAMES.map(
@@ -123,15 +122,18 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
       </div>
       <ol class="log" id="log-details"></ol>
     </section>
+    <div class="minimap-box" id="minimap-box">
+      <button type="button" class="minimise map-toggle" data-minimise="map" aria-controls="minimap-box"></button>
+    </div>
     <section class="card controls">
+      <button type="button" class="minimise" data-minimise="controls" aria-controls="controls-details"></button>
+      <div class="controls-body" id="controls-details">
       <div class="actions">
         <button type="button" data-action="feed">🍎 Feed</button>
         <button type="button" data-action="pat">🤚 Pat</button>
-        <button type="button" data-action="throw">⚽ Throw ball</button>
         <button type="button" data-action="digest">📰 Daily Digest</button>
         <button type="button" data-action="find" title="Take me to the pet (F)">📍 Find</button>
         <button type="button" data-action="fly" title="Fly (G): Space to climb, Q or C to sink">🪽 Fly</button>
-        <button type="button" data-action="hide-hud" title="Hide all this and just watch (H)">🙈 Hide</button>
       </div>
       ${
         handlers.onSpeed
@@ -140,6 +142,7 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
       </div>`
           : ""
       }
+      </div>
       <p class="notice" role="status"></p>
     </section>
     <footer class="footer"></footer>
@@ -160,7 +163,6 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
   const name = find(root, ".name");
   const clock = find(root, ".clock");
   const activity = find(root, ".activity");
-  const why = find(root, ".why");
   const logList = find(root, ".log");
   const footer = find(root, ".footer");
   const notice = find(root, ".notice");
@@ -170,7 +172,6 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
   const digestList = find(root, ".digests");
   const digestHeading = find(root, "#digest-heading");
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
-  const throwButton = findButton(root, '[data-action="throw"]');
   const needRows = NEED_NAMES.map((need) => {
     const row = find(root, `[data-need="${need}"]`);
     return {
@@ -184,7 +185,6 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
 
   find(root, '[data-action="feed"]').addEventListener("click", handlers.onFeed);
   find(root, '[data-action="pat"]').addEventListener("click", handlers.onPat);
-  throwButton.addEventListener("click", handlers.onThrowBall);
   find(root, '[data-action="digest"]').addEventListener("click", handlers.onDigest);
   const findButtonEl = findButton(root, '[data-action="find"]');
   findButtonEl.addEventListener("click", () => {
@@ -236,6 +236,10 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
   const logDetails = find(root, "#log-details");
   const statusToggle = findButton(root, '[data-minimise="status"]');
   const logToggle = findButton(root, '[data-minimise="log"]');
+  const controlsDetails = find(root, "#controls-details");
+  const controlsToggle = findButton(root, '[data-minimise="controls"]');
+  const mapBox = find(root, "#minimap-box");
+  const mapToggle = findButton(root, '[data-minimise="map"]');
   const showButton = findButton(root, '[data-action="show-hud"]');
 
   function setToggle(button: HTMLButtonElement, minimised: boolean, what: string) {
@@ -253,6 +257,12 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
     logDetails.hidden = logMinimised();
     setToggle(statusToggle, statusMinimised(), "the status card");
     setToggle(logToggle, logMinimised(), "the log");
+    controlsDetails.hidden = prefs.controlsMinimised;
+    setToggle(controlsToggle, prefs.controlsMinimised, "the buttons");
+    mapBox.classList.toggle("folded", prefs.mapMinimised);
+    setToggle(mapToggle, prefs.mapMinimised, "the map");
+    // Folded, the map's button is a little map to open it again.
+    if (prefs.mapMinimised) mapToggle.textContent = "🗺️";
     root.classList.toggle("hud-hidden", prefs.hidden);
     showButton.hidden = !prefs.hidden;
   }
@@ -269,9 +279,11 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
   logToggle.addEventListener("click", () => {
     changePrefs({ logMinimised: !prefs.logMinimised });
   });
-  find(root, '[data-action="hide-hud"]').addEventListener("click", () => {
-    changePrefs({ hidden: true });
-    showButton.focus();
+  controlsToggle.addEventListener("click", () => {
+    changePrefs({ controlsMinimised: !prefs.controlsMinimised });
+  });
+  mapToggle.addEventListener("click", () => {
+    changePrefs({ mapMinimised: !prefs.mapMinimised });
   });
   showButton.addEventListener("click", () => {
     changePrefs({ hidden: false });
@@ -296,6 +308,7 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
   let shownLog: PetView["log"] | null = null;
 
   return {
+    mapBox,
     update(view) {
       const { state } = view;
       name.textContent = state.name;
@@ -304,7 +317,6 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
       const sky = weatherIcon(weatherAt(view.world, state.position, view.nowMs));
       clock.textContent = `${timeOfDayIcon(view.nowMs)}${sky} ${formatSimTime(view.nowMs)}`;
       activity.textContent = describeActivity(state);
-      why.textContent = state.lastDecision ? `Why: ${explainDecision(state.lastDecision)}` : "";
       const loves = favourite(state.memory, DEFAULT_TUNING);
       favouriteLine.hidden = loves === null;
       favouriteLine.textContent = loves ? `♥ Favourite thing: ${loves.label}` : "";
@@ -317,9 +329,6 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
         row.value.textContent = value.toString();
       }
 
-      const playing = isPlaying(state);
-      throwButton.disabled = playing;
-      throwButton.title = playing ? `${state.name} is already playing with its ball` : "";
       for (const button of speedButtons) {
         button.setAttribute("aria-pressed", String(Number(button.dataset.speed) === view.speed));
       }

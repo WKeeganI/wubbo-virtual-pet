@@ -4,8 +4,8 @@ import { orient, toVector } from "./planet-frame.ts";
 import { ballFlight } from "./reactions.ts";
 
 /*
- * The things Wubbo spawns wherever he is when he decides to use them: his bowl, his ball and
- * his tub. Each pops into being beside him (a quick grow from nothing) and vanishes when he's
+ * The things Wubbo spawns wherever he is when he decides to use them: his bowl, his ball, his
+ * tub, and his umbrella when it rains (over his camp, too, on a wet night). Each pops into being beside him (a quick grow from nothing) and vanishes when he's
  * done, so you can come across him having a bath in the middle of the desert. Also the ball a
  * visitor throws him: it flies in an arc, lands near him, and fades away.
  */
@@ -74,6 +74,36 @@ function tub(): THREE.Group {
   return group;
 }
 
+/**
+ * His umbrella: stuck in the ground beside him and leaning over, so its canopy (yellow, eight
+ * panels) keeps him dry, high enough to clear his head. Drawn the same over his camp at night.
+ */
+function umbrella(): THREE.Group {
+  const group = new THREE.Group();
+  // Leaning in from 0.75 m to his side, so the canopy is right over him.
+  const lean = new THREE.Group();
+  const height = 1.9;
+  lean.position.x = 0.75;
+  lean.rotation.z = Math.atan2(0.7, height);
+  const pole = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.03, 0.03, height, 6),
+    material("#4b5563", 0.4),
+  );
+  pole.position.y = height / 2;
+  // Open underneath, so it's seen from both sides.
+  const canopy = new THREE.Mesh(
+    new THREE.ConeGeometry(1.1, 0.42, 8, 1, true),
+    new THREE.MeshStandardMaterial({ color: "#ffcc33", roughness: 0.5, side: THREE.DoubleSide }),
+  );
+  canopy.position.y = height + 0.12;
+  canopy.castShadow = true;
+  const tip = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), material("#e5484d", 0.4));
+  tip.position.y = height + 0.36;
+  lean.add(pole, canopy, tip);
+  group.add(lean);
+  return group;
+}
+
 /** The free action the pet's doing on the spot, if any (spawned things go with these). */
 function usingOnTheSpot(state: PetState): string | null {
   const { activity } = state;
@@ -83,7 +113,14 @@ function usingOnTheSpot(state: PetState): string | null {
 
 export function createProps(): Props {
   const group = new THREE.Group();
-  const spawned = { eat: bowl(), play: ball(), bathe: tub() } as const;
+  const spawned = {
+    eat: bowl(),
+    play: ball(),
+    bathe: tub(),
+    umbrella: umbrella(),
+    // Over its camp (camp.ts draws the sleeping bag and fire).
+    "umbrella-sleep": umbrella(),
+  } as const;
   for (const prop of Object.values(spawned)) {
     prop.visible = false;
     group.add(prop);
@@ -124,6 +161,7 @@ export function createProps(): Props {
         prop.scale.setScalar(Math.max(0.01, grow * (1 + Math.sin(grow * Math.PI) * 0.15)));
         if (action === "eat") besidePet(prop, at, facing, 0.75);
         if (action === "bathe") besidePet(prop, at, facing, 0);
+        if (action === "umbrella" || action === "umbrella-sleep") besidePet(prop, at, facing, 0);
         if (action === "play") {
           // Bouncing about in front of him.
           besidePet(prop, at, facing, 0.8, 0.3 + Math.abs(Math.sin(t * 6 + 1)) * 0.6);

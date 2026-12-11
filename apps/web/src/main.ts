@@ -12,7 +12,7 @@ import { createHud, type Hud } from "./hud/hud.ts";
 import { connectToServer, type ConnectionStatus } from "./live/server-pet.ts";
 import { connectPatiently, isOutOfDate } from "./live/patient-connect.ts";
 import { createStartNotice, type StartNotice } from "./hud/start-notice.ts";
-import { createLandingCard } from "./hud/landing-card.ts";
+import { createLandingCard, type ControlHint } from "./hud/landing-card.ts";
 import type { PetView } from "./pet-view.ts";
 import { isTouchDevice } from "./player/touch-controls.ts";
 import { createMinimap } from "./hud/minimap.ts";
@@ -74,10 +74,6 @@ async function serverMode(
     onPat: () => {
       viewHandlers.react("pat");
       void pet.interact("pet").then(report);
-    },
-    onThrowBall: () => {
-      viewHandlers.react("throw");
-      void pet.interact("throwBall").then(report);
     },
     onDigest: () => {
       pet
@@ -167,10 +163,6 @@ function localMode(
       viewHandlers.react("pat");
       sim.interact("pet");
     },
-    onThrowBall: () => {
-      viewHandlers.react("throw");
-      sim.interact("throwBall");
-    },
     onDigest: () => {
       hud.showDigests(sim.state.name, sim.digests);
     },
@@ -230,24 +222,34 @@ async function main() {
     scene.goToPet();
   };
   flight = scene.flight;
-  const minimap = createMinimap(hudElement, view.world, STARTER_BIOMES);
+  const minimap = createMinimap(hud.mapBox, view.world, STARTER_BIOMES);
   react = (kind) => {
     scene.react(kind);
   };
   // Up in space, the HUD waits: just the planet and a card to go down and visit.
   hudElement.classList.add("landing");
-  const landingCard = createLandingCard(view.state.name, () => {
+  // How to get about, on the card up in space, so it's read before you go down.
+  const controls: readonly ControlHint[] = isTouchDevice()
+    ? [
+        ["Slide left side", "walk"],
+        ["Drag right side", "look around"],
+        ["Tap", "jump"],
+        ["🪽", "fly"],
+      ]
+    : [
+        ["WASD", "walk"],
+        ["Shift", "run"],
+        ["Hold right mouse", "look around"],
+        ["Space", "jump"],
+        ["G", "fly"],
+        ["F", `find ${view.state.name}`],
+        ["H", "hide the screen"],
+        ["Arrow keys", "look too"],
+      ];
+  const landingCard = createLandingCard(view.state.name, controls, () => {
     landingCard.remove();
     void scene.enter().then(() => {
       hudElement.classList.remove("landing");
-      // How to get about, once, on arrival.
-      hud.notify(
-        isTouchDevice()
-          ? "Slide on the left to walk · drag on the right to look · tap to jump · 🪽 to fly"
-          : "WASD to walk · arrow keys or the mouse to look (click to grab the mouse, Esc lets go) · Shift to run · Space to jump · G to fly · F to find " +
-              view.state.name,
-        9000,
-      );
     });
   });
   hud.setFooter(mode.footer());

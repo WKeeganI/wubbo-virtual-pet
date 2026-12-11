@@ -79,16 +79,23 @@ export function storminess(point: Point, nowMs: number): number {
   return raw * calm;
 }
 
+// WeakMap ≈ a ConditionalWeakTable: one map per layout, dropped when the layout is.
 const maps = new WeakMap<BiomeSpec, BiomeMap>();
-/** The biome at a spot, if the world knows its biomes; otherwise mild, like a forest. */
-export function biomeOf(world: World, point: Point): Biome {
-  if (!world.biomes) return "forest";
+
+/** The world's biome map, made once per layout; null if the world has no biomes. */
+export function biomeMapOf(world: World): BiomeMap | null {
+  if (!world.biomes) return null;
   let map = maps.get(world.biomes);
   if (!map) {
     map = createBiomeMap(world.biomes);
     maps.set(world.biomes, map);
   }
-  return map.at(point);
+  return map;
+}
+
+/** The biome at a spot, if the world knows its biomes; otherwise mild, like a forest. */
+export function biomeOf(world: World, point: Point): Biome {
+  return biomeMapOf(world)?.at(point) ?? "forest";
 }
 
 /** The weather in a biome for a given storminess. */

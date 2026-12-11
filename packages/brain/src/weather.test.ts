@@ -7,7 +7,7 @@ import { decide, rankOptions } from "./scoring.ts";
 import { DEFAULT_TUNING } from "./tuning.ts";
 import { pointAt, travel, type Point } from "./planet.ts";
 import { createStarterWorld, HOME, STARTER_BIOMES } from "./starter-world.ts";
-import { storminess, weatherAt, weatherFor, type Falling } from "./weather.ts";
+import { biomeOf, storminess, weatherAt, weatherFor, type Falling } from "./weather.ts";
 import type { World } from "./world.ts";
 
 const world = createStarterWorld();
@@ -163,6 +163,38 @@ describe("what the weather makes the pet do", () => {
     expect(wetNight.decision.label).toBe("sleeping in a cottage");
     const fineNight = decide(tired, world, noJitter, createRng(1), firstHour(false, true));
     expect(fineNight.decision.label).toBe("camping out for the night");
+  });
+
+  it("camps under its umbrella on a wet night when no cottage is close", () => {
+    // Deep in the forest, well away from the cottages round home.
+    const deepForest = travel(HOME, 3.6, 110);
+    expect(biomeOf(world, deepForest)).toBe("forest");
+    const tired = createPet({
+      name: "Testy",
+      needs: { ...content, energy: 25 },
+      position: deepForest,
+    });
+    // A night hour when it's raining out in the forest, a long way from town.
+    const wetNight = Array.from({ length: 24 * 60 }, (_, h) => h * HOUR_MS).find(
+      (ms) => (ms / HOUR_MS) % 24 >= 21 && weatherAt(world, deepForest, ms).falling === "rain",
+    );
+    if (wetNight === undefined) throw new Error("no wet night in the forest in two months");
+    const { decision, commitment } = decide(tired, world, noJitter, createRng(1), wetNight);
+    expect(decision.label).toBe("camping out under its umbrella");
+    expect(commitment.target).toEqual(deepForest);
+  });
+
+  it("doesn't open its umbrella right under a big tree: it's under cover there already", () => {
+    const tree = world.objects.find((o) => o.sheltered === true && o.id.startsWith("birds"));
+    if (!tree) throw new Error("no bird tree");
+    const underTree = createPet({ name: "Testy", needs: content, position: tree.position });
+    expect(scoreOf("umbrella", rainy, underTree)).toBeUndefined();
+  });
+
+  it("only spawns its umbrella while it's raining where it is", () => {
+    expect(scoreOf("umbrella", rainy)).toBeDefined();
+    expect(scoreOf("umbrella", fair)).toBeUndefined();
+    expect(scoreOf("umbrella-sleep", fair)).toBeUndefined();
   });
 
   it("says when it's raining, in why it chose what it did", () => {

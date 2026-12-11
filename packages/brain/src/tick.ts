@@ -4,11 +4,12 @@ import { observe } from "./day.ts";
 import type { BrainEvent } from "./events.ts";
 import { feelingAbout } from "./memory.ts";
 import { applyNeedChanges, decayNeeds, NEED_NAMES, type Needs } from "./needs.ts";
-import type { PetState } from "./pet.ts";
+import { noteBiome, type PetState } from "./pet.ts";
 import type { Rng } from "./rng.ts";
 import { decide } from "./scoring.ts";
 import { DEFAULT_TUNING, type Tuning } from "./tuning.ts";
 import { distance, moveTowards } from "./planet.ts";
+import { biomeOf } from "./weather.ts";
 import { actionKey, type World } from "./world.ts";
 
 export interface TickInput {
@@ -64,6 +65,10 @@ export function tick(state: PetState, input: TickInput): TickResult {
             },
             tuning,
           ),
+          // Noted at each decision: often enough to know where it's been.
+          travels: input.world.biomes
+            ? noteBiome(pet.travels, biomeOf(input.world, pet.position), atMs)
+            : pet.travels,
         };
         break;
       }

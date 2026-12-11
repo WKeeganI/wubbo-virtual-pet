@@ -1,39 +1,47 @@
 import { bearing, createStarterWorld, distance, travel } from "@wubbo/brain";
 import { describe, expect, it } from "vitest";
-import { campfireStrength, fishingFacing, mooredBoat, rowingBoat } from "./outings.ts";
+import { campfireStrength, fishingFacing, nearestWater, rowingBoat } from "./outings.ts";
 
 const world = createStarterWorld();
-const [lake] = world.waters;
-const mooring = world.objects.find((o) => o.id === "boat")?.position;
-if (!lake || !mooring) throw new Error("the starter world has a lake with a boat");
+const [lake, bigLake] = world.waters;
+if (!lake || !bigLake) throw new Error("the starter world has two lakes");
+/** Where the pet gets in: on the shore, on the side facing town. */
+const shore = travel(lake.at, 2.4, lake.radius + 1);
 
 /** The smallest turn between two bearings, radians. */
 const turn = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 
-describe("the boat", () => {
-  it("floats just out from its mooring, on the water, bow towards the lake", () => {
-    const moored = mooredBoat(lake, mooring);
-    expect(distance(moored.position, lake.at)).toBeLessThan(lake.radius);
-    expect(distance(moored.position, mooring)).toBeLessThan(3);
-    expect(turn(moored.facing, bearing(moored.position, lake.at))).toBeLessThan(1e-6);
+describe("the pet's boat", () => {
+  it("pops into the water just out from where the pet got in, bow towards the middle", () => {
+    const launched = rowingBoat(lake, shore, 0);
+    expect(distance(launched.position, lake.at)).toBeLessThan(lake.radius);
+    expect(distance(launched.position, shore)).toBeLessThan(3);
+    expect(turn(launched.facing, bearing(launched.position, lake.at))).toBeLessThan(1e-6);
   });
 
-  it("rows slowly round the lake, staying well out on the water", () => {
-    const positions = [0, 30, 60, 90].map((s) => rowingBoat(lake, mooring, s).position);
+  it("rows out, then slowly round the lake, staying well out on the water", () => {
+    const positions = [8, 30, 60, 90].map((s) => rowingBoat(lake, shore, s).position);
     for (const p of positions) expect(distance(p, lake.at)).toBeLessThan(lake.radius * 0.7);
     // About half a metre a second: a gentle row.
     const step = distance(
-      rowingBoat(lake, mooring, 0).position,
-      rowingBoat(lake, mooring, 5).position,
+      rowingBoat(lake, shore, 10).position,
+      rowingBoat(lake, shore, 15).position,
     );
     expect(step).toBeGreaterThan(1.5);
     expect(step).toBeLessThan(4);
   });
 
-  it("points its bow along the way it's going", () => {
-    const now = rowingBoat(lake, mooring, 20);
-    const soon = rowingBoat(lake, mooring, 21);
+  it("points its bow along the way it's going, once it's turned", () => {
+    const now = rowingBoat(lake, shore, 20);
+    const soon = rowingBoat(lake, shore, 21);
     expect(turn(now.facing, bearing(now.position, soon.position))).toBeLessThan(0.1);
+  });
+
+  it("goes out on whichever lake is nearest", () => {
+    const byTheBigLake = travel(bigLake.at, 1, bigLake.radius + 1);
+    expect(nearestWater(byTheBigLake, world.waters)).toBe(bigLake);
+    expect(nearestWater(shore, world.waters)).toBe(lake);
+    expect(nearestWater(shore, [])).toBeNull();
   });
 });
 
@@ -46,7 +54,7 @@ describe("fishing", () => {
   });
 
   it("has nowhere to look with no water", () => {
-    expect(fishingFacing(mooring, [])).toBeNull();
+    expect(fishingFacing(shore, [])).toBeNull();
   });
 });
 

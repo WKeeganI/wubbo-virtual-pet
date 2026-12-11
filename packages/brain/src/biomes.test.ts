@@ -36,13 +36,24 @@ describe("the planet's biomes", () => {
     expect(distance(biomes.desert, HOME)).toBeGreaterThan(PLANET_RADIUS * 2.5);
   });
 
-  it("starts the pet in town among the cottages; the boat's on the beach", () => {
+  it("starts the pet in town among the cottages", () => {
     expect(biomes.at(HOME)).toBe("town");
     for (const object of world.objects.filter((o) => o.name === "cottage")) {
       expect(biomes.at(object.position)).toBe("town");
     }
-    const boat = world.objects.find((o) => o.id === "boat");
-    expect(boat && biomes.at(boat.position)).toBe("beach");
+  });
+
+  it("has a second, bigger lake out in the forest, with a beach of its own", () => {
+    const [nearTown, big] = biomes.lakes;
+    if (!nearTown || !big) throw new Error("two lakes");
+    expect(big.radius).toBeGreaterThan(nearTown.radius * 1.4);
+    expect(biomes.at(big.at)).toBe("lake");
+    for (let angle = 0; angle < Math.PI * 2; angle += 0.5) {
+      expect(biomes.at(travel(big.at, angle, big.radius + 1))).toBe("beach");
+      expect(biomes.at(travel(big.at, angle, big.radius + 12))).toBe("forest");
+    }
+    expect(world.waters).toHaveLength(2);
+    expect(isWalkable(world, big.at)).toBe(false);
   });
 
   it("scatters food, springs and bird trees over the planet, each in the biome it belongs to", () => {

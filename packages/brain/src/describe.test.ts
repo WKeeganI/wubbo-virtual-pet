@@ -26,6 +26,14 @@ describe("describing the pet", () => {
     expect(explanation).toContain("next best:");
   });
 
+  it("logs a decision as just what the pet starts, with no scores or runner-up", () => {
+    const pet = createPet({ name: "Pebble", needs: { hunger: 15 } });
+    const { decision } = decide(pet, createStarterWorld(), DEFAULT_TUNING, createRng(1), 0);
+    const line = describeEvent({ type: "decided", atMs: 0, decision }, "Pebble");
+    expect(line).toBe(`Pebble starts ${decision.label}`);
+    expect(line).not.toMatch(/\d|next best/);
+  });
+
   it("turns events into log lines in plain words, skipping the small ones", () => {
     expect(describeEvent({ type: "needLow", atMs: 0, need: "social", value: 19 }, "Pebble")).toBe(
       "Pebble is feeling lonely",

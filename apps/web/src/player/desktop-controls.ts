@@ -10,7 +10,7 @@ export interface DesktopControls {
    * speed). Clears the one-off parts (a jump, mouse movement) once read.
    */
   read(dtSeconds: number): MoveInput;
-  /** Lets go of the mouse and forgets held keys, e.g. when leaving walk mode. */
+  /** Stops looking and forgets held keys, e.g. when leaving walk mode. */
   release(): void;
 }
 
@@ -43,9 +43,9 @@ function keysAreForSomethingElse(): boolean {
 
 /**
  * WASD to walk, Shift to run, Space to jump, G to fly (then Space to climb, Q or C to sink),
- * and the arrow keys or the mouse to look. Click
- * the garden to grab the mouse (Pointer Lock, as in most first-person games; Esc lets go).
- * Dragging also looks around, for browsers that won't lock the pointer.
+ * and the arrow keys or the mouse to look: hold the right button (as in many RPGs) or drag
+ * with the left, for trackpads. The cursor stays free the rest of the time, so the HUD is
+ * always a click away. No Pointer Lock: browsers flash a "Press Esc" bar each time it locks.
  */
 export function createDesktopControls(
   canvas: HTMLElement,
@@ -57,8 +57,6 @@ export function createDesktopControls(
   let turnYaw = 0;
   let turnPitch = 0;
   let dragging = false;
-
-  const locked = () => document.pointerLockElement === canvas;
 
   // Keys are tracked in both views (the bird's-eye view moves with them too); jumping and the
   // mouse only count while walking.
@@ -79,23 +77,28 @@ export function createDesktopControls(
     held.clear();
   });
 
-  // Touches are touch-controls.ts's job: a tap also fires "click", and a phone has no mouse
-  // pointer to lock.
-  let lastPointerWasTouch = false;
+  // Touches are touch-controls.ts's job.
   canvas.addEventListener("pointerdown", (event) => {
-    lastPointerWasTouch = event.pointerType === "touch";
-    if (!lastPointerWasTouch && isActive() && !locked()) dragging = true;
+    // The left button (0) drags, the right (2) is held to look.
+    if (event.pointerType === "touch" || !isActive() || (event.button !== 0 && event.button !== 2))
+      return;
+    dragging = true;
+    // Keeps the moves coming even if the cursor slides off the canvas onto the HUD.
+    canvas.setPointerCapture(event.pointerId);
+    canvas.classList.add("looking");
   });
-  canvas.addEventListener("click", () => {
-    if (lastPointerWasTouch || !isActive() || locked()) return;
-    // Returns a promise in newer browsers; a refusal is fine (dragging still works).
-    void Promise.resolve(canvas.requestPointerLock()).catch(() => undefined);
+  // The right button looks around, so no browser menu.
+  canvas.addEventListener("contextmenu", (event) => {
+    if (isActive()) event.preventDefault();
   });
-  window.addEventListener("pointerup", () => {
+  const stopLooking = () => {
     dragging = false;
-  });
+    canvas.classList.remove("looking");
+  };
+  window.addEventListener("pointerup", stopLooking);
+  window.addEventListener("pointercancel", stopLooking);
   window.addEventListener("mousemove", (event) => {
-    if (!isActive() || !(locked() || dragging)) return;
+    if (!isActive() || !dragging) return;
     // Moving the mouse right turns right, which is negative yaw in this convention.
     turnYaw -= event.movementX * LOOK_SENSITIVITY;
     turnPitch -= event.movementY * LOOK_SENSITIVITY;
@@ -132,8 +135,7 @@ export function createDesktopControls(
 
     release() {
       held.clear();
-      dragging = false;
-      if (locked()) document.exitPointerLock();
+      stopLooking();
     },
   };
 }
