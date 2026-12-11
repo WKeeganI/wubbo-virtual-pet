@@ -17,6 +17,18 @@ const starts = (actionId: string, atMs: number): BrainEvent => ({
   objectId: "house",
 });
 const goesToSleep = (atMs: number) => starts("sleep", atMs);
+/** Something done during the day, so there's a day worth a digest. */
+const playsAt = (atMs: number): BrainEvent => ({
+  type: "finished",
+  atMs,
+  actionId: "play",
+  label: "playing with its ball",
+  objectId: null,
+  key: "play",
+  tags: ["play"],
+  durationSeconds: 900,
+  feeling: 0,
+});
 
 describe("the pet's day", () => {
   it("starts with the pet's first tick", () => {
@@ -49,6 +61,16 @@ describe("the pet's day", () => {
     expect(events).toEqual([expect.objectContaining({ type: "dayEnded", reason: "longDay" })]);
   });
 
+  it("a pet born late in the evening that goes straight to bed waits for a real day's digest", () => {
+    const born = observe(
+      createPet({ name: "Pebble" }),
+      [goesToSleep(23 * HOUR_MS)],
+      23 * HOUR_MS,
+      tuning,
+    );
+    expect(born.events.some((e) => e.type === "dayEnded")).toBe(false);
+  });
+
   it("a pet born in the night that goes straight to sleep gets one digest for day 1, not two", () => {
     // Born at 2 am, before its first dawn: that sleep is still the night it was born.
     const born = observe(
@@ -59,7 +81,12 @@ describe("the pet's day", () => {
     );
     expect(born.events.some((e) => e.type === "dayEnded")).toBe(false);
 
-    const evening = observe(born.state, [goesToSleep(21 * HOUR_MS)], 21 * HOUR_MS, tuning);
+    const evening = observe(
+      born.state,
+      [playsAt(20 * HOUR_MS), goesToSleep(21 * HOUR_MS)],
+      21 * HOUR_MS,
+      tuning,
+    );
     const ended = evening.events.find((e) => e.type === "dayEnded");
     expect(ended?.type === "dayEnded" && ended.digest.day).toBe(1);
   });
@@ -67,15 +94,25 @@ describe("the pet's day", () => {
   it("dozing off again before dawn is the same night, so it doesn't end another day", () => {
     const first = observe(
       createPet({ name: "Pebble" }),
-      [goesToSleep(21 * HOUR_MS)],
+      [playsAt(20 * HOUR_MS), goesToSleep(21 * HOUR_MS)],
       21 * HOUR_MS,
       tuning,
     );
     // Awake at half past three, back to sleep at four: still day 1's night.
-    const again = observe(first.state, [goesToSleep(28 * HOUR_MS)], 28 * HOUR_MS, tuning);
+    const again = observe(
+      first.state,
+      [playsAt(27 * HOUR_MS), goesToSleep(28 * HOUR_MS)],
+      28 * HOUR_MS,
+      tuning,
+    );
     expect(again.events.some((e) => e.type === "dayEnded")).toBe(false);
 
-    const nextEvening = observe(again.state, [goesToSleep(45 * HOUR_MS)], 45 * HOUR_MS, tuning);
+    const nextEvening = observe(
+      again.state,
+      [playsAt(40 * HOUR_MS), goesToSleep(45 * HOUR_MS)],
+      45 * HOUR_MS,
+      tuning,
+    );
     const ended = nextEvening.events.find((e) => e.type === "dayEnded");
     expect(ended?.type === "dayEnded" && ended.digest.day).toBe(2);
   });

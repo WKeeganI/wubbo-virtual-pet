@@ -36,11 +36,14 @@ export function observe(
       memory: moment ? remember(pet.memory, moment, tuning) : pet.memory,
       today: tally(pet.today, event),
     };
-    // Only a sleep on a new day ends it: dozing off again before dawn is the same night.
+    // Only a sleep on a new day ends it: dozing off again before dawn is the same night. And
+    // not a day in which nothing has happened yet (a pet born late at night that goes straight
+    // to bed): its first digest waits for a day worth telling.
     if (
       event.type === "started" &&
       tuning.sleepActionIds.includes(event.actionId) &&
-      dayNumber(event.atMs, tuning) > pet.today.previousDay
+      dayNumber(event.atMs, tuning) > pet.today.previousDay &&
+      somethingHappened(pet.today)
     ) {
       const ended = endDay(pet, event.atMs, "sleep", tuning);
       pet = ended.state;
@@ -55,6 +58,11 @@ export function observe(
     out.push(ended.event);
   }
   return { state: pet, events: out };
+}
+
+/** Whether anything worth a digest happened today: something done, or a visitor. */
+function somethingHappened(today: PetState["today"]): boolean {
+  return today.activities.length > 0 || Object.values(today.visitors).some((n) => n > 0);
 }
 
 function endDay(
