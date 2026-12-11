@@ -2,7 +2,7 @@
   "name": "wubbo",
   "version": "0.0.0",
   "private": true,
-  "description": "An autonomous virtual pet that lives on a website, driven by needs, personality and memory, with an optional AI advisor that helps it learn.",
+  "description": "An autonomous virtual pet that lives on a website, driven by needs, personality and memory, shaped by what visitors wish for.",
   "license": "MIT",
   "type": "module",
   "packageManager": "pnpm@12.25.1",

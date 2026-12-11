@@ -52,7 +52,19 @@ export interface PetState {
   readonly today: Today;
   /** Where it's been on the planet: what exploring steers by. */
   readonly travels: Travels;
+  /** Running totals over its whole life, for the Daily Digest's milestones. */
+  readonly lifetime: Lifetime;
 }
+
+/** Running totals over the pet's life, added to each night when its day ends. */
+export interface Lifetime {
+  /** How far it has walked, metres. */
+  readonly metres: number;
+  /** How many times it has done each activity (`activityOf` an action key), and its wording. */
+  readonly activities: Readonly<Record<string, { readonly count: number; readonly label: string }>>;
+}
+
+export const NO_LIFETIME: Lifetime = { metres: 0, activities: {} };
 
 /**
  * Where the pet has been, biome by biome. Exploring stays a while in a biome it's just reached,
@@ -99,5 +111,6 @@ export function createPet(options: CreatePetOptions): PetState {
     memory: EMPTY_MEMORY,
     today: newDay(null),
     travels: NO_TRAVELS,
+    lifetime: NO_LIFETIME,
   };
 }

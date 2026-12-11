@@ -135,12 +135,23 @@ describe("Daily Digests", () => {
         highlights: [],
         favourite: null,
         newFavourite: false,
+        metres: 0,
+        places: [],
+        firsts: [],
+        weather: [],
+        tried: [],
+        rare: [],
+        opinions: [],
+        longing: null,
+        milestones: [],
       },
     };
     store.save(pet, [dayEnded], NOW);
     const [digest] = store.recentDigests(pet.id, 5);
     expect(digest?.title).toBe("Pebble's Daily Digest");
-    expect(digest?.text).toBe("Pebble ate twice and didn't sleep. Visitors brought 1 pat.");
+    expect(digest?.text).toMatch(
+      /^A (quiet|gentle|peaceful) day\. Visitors brought 1 pat\. Pebble ate twice and didn't sleep\.$/,
+    );
     expect(digest?.facts.meals).toBe(2);
   });
 
@@ -167,6 +178,15 @@ describe("Daily Digests", () => {
         highlights: [],
         favourite: null,
         newFavourite: false,
+        metres: 0,
+        places: [],
+        firsts: [],
+        weather: [],
+        tried: [],
+        rare: [],
+        opinions: [],
+        longing: null,
+        milestones: [],
       },
     });
     store.save(pet, [ended(1000), ended(2000)], NOW);

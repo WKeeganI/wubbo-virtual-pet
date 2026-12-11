@@ -1,3 +1,4 @@
+import { BIOME_NAMES } from "./biomes.ts";
 import { hourOfDay, nightness } from "./clock.ts";
 import type { BrainEvent } from "./events.ts";
 import type { NeedName } from "./needs.ts";
@@ -57,7 +58,7 @@ export const NEED_FEELINGS: Readonly<Record<NeedName, string>> = {
 
 /**
  * One log line for an event, or null for events too small to mention (like arriving).
- * Written by code, so the pet can still "say" what it's doing with AI turned off.
+ * Written by code, like everything the pet says.
  */
 export function describeEvent(event: BrainEvent, petName: string): string | null {
   switch (event.type) {
@@ -69,6 +70,10 @@ export function describeEvent(event: BrainEvent, petName: string): string | null
       return `${petName} is desperately ${NEED_FEELINGS[event.need]}!`;
     case "interacted":
       return `${petName} ${event.label}`;
+    case "arrived":
+      // The forest is everywhere in between: only a first visit there is news.
+      if (event.first) return `${petName} reaches ${BIOME_NAMES[event.biome]} for the first time!`;
+      return event.biome === "forest" ? null : `${petName} reaches ${BIOME_NAMES[event.biome]}`;
     case "dayEnded": {
       const fell =
         event.reason === "sleep"

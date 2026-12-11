@@ -21,7 +21,7 @@ The first day is always fair (a gentle start for a newborn), and the weather com
 
 **Fronts sweep across the planet.** Storminess is timed by distance along a fixed axis through the planet: a spot at one end gets the weather up to 12 hours before the other end. So it can be raining in town while the far side is clear. The first try timed it by longitude, so fronts went round the planet once a day, but at the poles every longitude is a few steps apart: it could be snowing on Wubbo and clear where you stood next to him. A straight axis has no such pinch point. A test checks the weather barely changes over 5 m anywhere, poles included.
 
-**It changes what he does, through the scorer.** The AI still decides nothing (rule 2); this is ordinary scoring:
+**It changes what he does, through the scorer.** Code still decides everything; this is ordinary scoring:
 
 - **Out in the open is a little worse** while it's falling where he'd do it (`weatherDislike`, 0.07 at full strength).
 - **Shelter is a little better** by the same amount while it's falling where he is. Shelter means cottages and bird trees (`sheltered: true` on the object).

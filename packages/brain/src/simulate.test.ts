@@ -223,3 +223,27 @@ describe("a simulated week", () => {
     expect(favouriteOf({ foodie: 1 })).toBe("eat");
   });
 });
+
+describe("a simulated few days, for the Daily Digest", { timeout: 60_000 }, () => {
+  const { events, state } = simulate({
+    pet: createPet({ name: "Testy" }),
+    world,
+    seed: 42,
+    durationSeconds: 3 * DAY,
+    startMs: 7 * 3600 * 1000,
+  });
+  const digests = events.flatMap((e) => (e.type === "dayEnded" ? [e.digest] : []));
+
+  it("knows how far it walked each day, and keeps a lifetime total", () => {
+    for (const digest of digests) expect(digest.metres).toBeGreaterThan(100);
+    const walked = digests.reduce((sum, d) => sum + d.metres, 0);
+    expect(Math.abs(state.lifetime.metres - walked)).toBeLessThan(digests.length);
+  });
+
+  it("follows it from biome to biome, and notes the places it saw for the first time", () => {
+    const arrivals = events.filter((e) => e.type === "arrived");
+    expect(arrivals.length).toBeGreaterThan(3);
+    expect(digests.some((d) => d.places.length > 0)).toBe(true);
+    expect(digests.flatMap((d) => d.firsts).length).toBeGreaterThan(0);
+  });
+});

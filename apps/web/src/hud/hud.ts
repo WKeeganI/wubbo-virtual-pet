@@ -1,6 +1,7 @@
 import {
   DEFAULT_TUNING,
   describeActivity,
+  digestStory,
   favourite,
   formatSimTime,
   hourOfDay,
@@ -378,9 +379,30 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
             const span = `${time(digest.facts.fromMs)} – ${time(digest.facts.toMs)}`;
             when.textContent =
               digest.facts.day > 0 ? `Day ${digest.facts.day.toString()} · ${span}` : span;
-            const text = document.createElement("p");
-            text.textContent = digest.text;
-            article.append(when, text);
+            // The story, from the day's facts: a headline, its notable lines, and the numbers.
+            const story = digestStory(digest.facts, petName);
+            const headline = document.createElement("p");
+            headline.className = "digest-headline";
+            headline.textContent = story.headline;
+            const lines = document.createElement("ul");
+            lines.className = "digest-lines";
+            for (const line of story.lines) {
+              const item = document.createElement("li");
+              const emoji = document.createElement("span");
+              emoji.className = "digest-emoji";
+              emoji.setAttribute("aria-hidden", "true");
+              emoji.textContent = line.emoji;
+              item.append(emoji, line.text);
+              lines.append(item);
+            }
+            // <details> ≈ a built-in collapsible section: closed until you click its summary.
+            const more = document.createElement("details");
+            const summary = document.createElement("summary");
+            summary.textContent = "More";
+            const numbers = document.createElement("p");
+            numbers.textContent = story.details.join(" ");
+            more.append(summary, numbers);
+            article.append(when, headline, lines, more);
             return article;
           }),
         );

@@ -11,6 +11,26 @@ export type Biome = "town" | "forest" | "beach" | "lake" | "desert" | "snow";
 
 export const BIOMES: readonly Biome[] = ["town", "forest", "beach", "lake", "desert", "snow"];
 
+/** Where in each biome, for what the pet says: "on the beach", "in the desert". */
+export const IN_BIOME: Readonly<Record<Biome, string>> = {
+  town: "in the town",
+  forest: "in the forest",
+  beach: "on the beach",
+  lake: "on the lake",
+  desert: "in the desert",
+  snow: "in the snow",
+};
+
+/** How each biome is named in what the pet says: "saw the desert for the first time". */
+export const BIOME_NAMES: Readonly<Record<Biome, string>> = {
+  town: "the town",
+  forest: "the forest",
+  beach: "the beach",
+  lake: "the lake",
+  desert: "the desert",
+  snow: "the snow",
+};
+
 export interface BiomeSpec {
   readonly radius: number;
   /** Where the pet lives: the middle of town. */

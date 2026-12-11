@@ -1,3 +1,4 @@
+import type { Biome } from "./biomes.ts";
 import type { DigestFacts } from "./digest.ts";
 import type { InteractionKind } from "./interactions.ts";
 import type { NeedName } from "./needs.ts";
@@ -6,7 +7,7 @@ import type { ActionTag } from "./world.ts";
 
 /**
  * Things that happened during a tick. The brain only reports them; the caller decides what
- * to do (save them, show them, give them to the AI advisor as context).
+ * to do (save them, show them, turn them into log lines and the Daily Digest).
  */
 export type BrainEvent =
   | { readonly type: "decided"; readonly atMs: number; readonly decision: Decision }
@@ -37,6 +38,14 @@ export type BrainEvent =
       readonly value: number;
     }
   | { readonly type: "needEmpty"; readonly atMs: number; readonly need: NeedName }
+  | {
+      /** It found itself in a different biome when it came to decide something. */
+      readonly type: "arrived";
+      readonly atMs: number;
+      readonly biome: Biome;
+      /** Its first time ever there. */
+      readonly first: boolean;
+    }
   | {
       readonly type: "interacted";
       readonly atMs: number;

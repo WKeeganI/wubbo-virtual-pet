@@ -4,6 +4,7 @@ export * from "./boredom.ts";
 export * from "./clock.ts";
 export * from "./day.ts";
 export * from "./describe.ts";
+export * from "./digest-story.ts";
 export * from "./digest.ts";
 export type * from "./events.ts";
 export * from "./interactions.ts";

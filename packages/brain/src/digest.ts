@@ -1,10 +1,13 @@
-import { NEED_FEELINGS } from "./describe.ts";
+import type { Biome } from "./biomes.ts";
+import { EXPLORABLE_BIOMES } from "./biomes.ts";
 import type { BrainEvent } from "./events.ts";
 import type { InteractionKind } from "./interactions.ts";
-import { describeMoment, isSleepKey, type Like, type Moment } from "./memory.ts";
+import { isSleepKey, type Like, type Moment } from "./memory.ts";
 import type { NeedName } from "./needs.ts";
+import type { Lifetime, Travels } from "./pet.ts";
 import type { Tuning } from "./tuning.ts";
-import type { ActionTag } from "./world.ts";
+import { activityOf, type ActionTag } from "./world.ts";
+import type { Falling } from "./weather.ts";
 
 /** Time spent on one action today. */
 export interface ActivityTally {
@@ -13,6 +16,12 @@ export interface ActivityTally {
   readonly tags: readonly ActionTag[];
   readonly count: number;
   readonly seconds: number;
+}
+
+/** Something it did because of the weather, or that the weather couldn't spoil. */
+export interface WeatherMoment {
+  readonly falling: Exclude<Falling, "none">;
+  readonly label: string;
 }
 
 /** When a need ran low (or out). */
@@ -38,6 +47,14 @@ export interface Today {
   readonly lowNeeds: readonly NeedMoment[];
   readonly emptyNeeds: readonly NeedMoment[];
   readonly visitors: Readonly<Record<InteractionKind, number>>;
+  /** How far it has walked today, metres. */
+  readonly metres: number;
+  /** The biomes it reached today, in order (not counting where the day began). */
+  readonly places: readonly Biome[];
+  /** The biomes it saw today for the first time ever. */
+  readonly firsts: readonly Biome[];
+  /** What it did in the rain or snow, sheltered or not minding it (each once). */
+  readonly weather: readonly WeatherMoment[];
 }
 
 export function newDay(startedMs: number | null, previousDay = 0): Today {
@@ -48,8 +65,17 @@ export function newDay(startedMs: number | null, previousDay = 0): Today {
     lowNeeds: [],
     emptyNeeds: [],
     visitors: { feed: 0, pet: 0, throwBall: 0 },
+    metres: 0,
+    places: [],
+    firsts: [],
+    weather: [],
   };
 }
+
+/** Enough weather moments for a digest. */
+const WEATHER_MOMENT_LIMIT = 4;
+/** Enough places for a digest's journey. */
+const PLACES_LIMIT = 12;
 
 /** Enough need moments for a digest; more would only repeat themselves. */
 const NEED_MOMENT_LIMIT = 20;
@@ -94,7 +120,31 @@ export function tally(today: Today, event: BrainEvent): Today {
         ...today,
         visitors: { ...today.visitors, [event.kind]: today.visitors[event.kind] + 1 },
       };
-    case "decided":
+    case "arrived":
+      return {
+        ...today,
+        places:
+          today.places.at(-1) === event.biome
+            ? today.places
+            : [...today.places, event.biome].slice(0, PLACES_LIMIT),
+        firsts:
+          event.first && !today.firsts.includes(event.biome)
+            ? [...today.firsts, event.biome]
+            : today.firsts,
+      };
+    case "decided": {
+      // Out in the rain or snow, doing something it wasn't put off by: under shelter (the
+      // weather counts for it), or right there in it, a game or an umbrella the weather doesn't
+      // spoil. (Not setting off somewhere dry: the weather doesn't count against that either.)
+      const { falling, label, breakdown } = event.decision;
+      if (falling === "none") return today;
+      const sheltered = breakdown.weather < 0;
+      const undeterred = breakdown.weather === 0 && breakdown.travelSeconds === 0;
+      if (!sheltered && !undeterred) return today;
+      if (today.weather.some((w) => w.label === label)) return today;
+      if (today.weather.length >= WEATHER_MOMENT_LIMIT) return today;
+      return { ...today, weather: [...today.weather, { falling, label }] };
+    }
     case "started":
     case "dayEnded":
       return today;
@@ -102,8 +152,7 @@ export function tally(today: Today, event: BrainEvent): Today {
 }
 
 /**
- * The facts of one day, gathered by code. With AI off they're written up by `writeDigest`;
- * with AI on (M5) a model may phrase the same facts, and nothing else.
+ * The facts of one day, gathered by code and written up by `writeDigest`.
  */
 export interface DigestFacts {
   /** Which day of its life this was: 1 is the day it was born. A day lasts until dawn. */
@@ -122,9 +171,101 @@ export interface DigestFacts {
   readonly highlights: readonly Moment[];
   readonly favourite: Like | null;
   readonly newFavourite: boolean;
+  /** How far it walked today, metres. */
+  readonly metres: number;
+  /** The biomes it reached today, in order, and the ones it saw for the first time ever. */
+  readonly places: readonly Biome[];
+  readonly firsts: readonly Biome[];
+  /** What it did in the rain or snow. */
+  readonly weather: readonly WeatherMoment[];
+  /** Activities it did today for the first time in its life. */
+  readonly tried: readonly string[];
+  /** Activities it rarely does: `count` is how many times ever, including today. */
+  readonly rare: readonly { readonly label: string; readonly count: number }[];
+  /** Activities it made up its mind about today: came to like, or found it doesn't. */
+  readonly opinions: readonly { readonly label: string; readonly likes: boolean }[];
+  /** The biome it misses most, and for how many whole days (null: it's never been). */
+  readonly longing: { readonly biome: Biome; readonly days: number | null } | null;
+  /** Lifetime totals it passed today. */
+  readonly milestones: readonly Milestone[];
 }
 
+/** A lifetime total worth celebrating. */
+export type Milestone =
+  | { readonly kind: "walked"; readonly km: number }
+  | { readonly kind: "activity"; readonly label: string; readonly count: number };
+
+/** What the night adds to the day's facts: its life so far, before today, and after. */
+export interface DigestContext {
+  /** Lifetime totals before today. */
+  readonly lifetime: Lifetime;
+  /** How much it liked each activity before tonight, and after. */
+  readonly likesBefore: readonly Like[];
+  readonly likesAfter: readonly Like[];
+  /** Where it has been, at bedtime. */
+  readonly travels: Travels;
+}
+
+const NO_CONTEXT: DigestContext = {
+  lifetime: { metres: 0, activities: {} },
+  likesBefore: [],
+  likesAfter: [],
+  travels: { biome: null, arrivedMs: 0, lastSeen: {} },
+};
+
 const DAY_MS = 24 * 3_600_000;
+
+/** Done fewer times than this in its life, an activity is still a treat worth mentioning. */
+const RARE_BELOW = 5;
+/** A like this strong (or a dislike this strong) means it has made up its mind. */
+const OPINION_LIKES = 0.15;
+const OPINION_DISLIKES = -0.1;
+/** Missed for this many whole days, a biome is worth longing for. */
+const LONGING_DAYS = 2;
+/** Which biomes it's most curious about, if it's never been to several. */
+const LONGED_FOR_FIRST: readonly Biome[] = ["desert", "snow", "beach", "forest", "town"];
+/** Walking milestones, kilometres; then every 100 km. */
+const WALKED_KM = [1, 5, 10, 25, 50, 100];
+/** Activity milestones, times done (it explores dozens of times a day, so they start high). */
+const ACTIVITY_COUNTS = [50, 100, 250, 500, 1000, 2500];
+
+/** The totals after a day: today's distance and activities added to the life before it. */
+export function addDay(lifetime: Lifetime, today: Today): Lifetime {
+  const activities = { ...lifetime.activities };
+  for (const done of today.activities) {
+    const key = activityOf(done.key);
+    activities[key] = { count: (activities[key]?.count ?? 0) + done.count, label: done.label };
+  }
+  return { metres: lifetime.metres + today.metres, activities };
+}
+
+/** The walking milestone passed going from `before` to `after` metres, if any. */
+function walkedMilestone(before: number, after: number): Milestone | null {
+  const marks = [...WALKED_KM];
+  for (let km = 200; km <= after / 1000; km += 100) marks.push(km);
+  const passed = marks.filter((km) => before < km * 1000 && after >= km * 1000);
+  const km = passed.at(-1);
+  return km === undefined ? null : { kind: "walked", km };
+}
+
+/** The biome it misses most at bedtime, if it misses one enough to long for it. */
+function longingFor(travels: Travels, atMs: number): DigestFacts["longing"] {
+  const choices = LONGED_FOR_FIRST.filter(
+    (biome) => EXPLORABLE_BIOMES.includes(biome) && biome !== travels.biome,
+  );
+  const never = choices.find((biome) => travels.lastSeen[biome] === undefined);
+  // Curious about somewhere it's never been, once it has seen somewhere besides home.
+  if (never && Object.keys(travels.lastSeen).length > 1) return { biome: never, days: null };
+  const seen = choices
+    .filter((biome) => travels.lastSeen[biome] !== undefined)
+    .map((biome) => ({
+      biome,
+      days: Math.floor((atMs - (travels.lastSeen[biome] ?? atMs)) / DAY_MS),
+    }))
+    .sort((a, b) => b.days - a.days);
+  const most = seen[0];
+  return most && most.days >= LONGING_DAYS ? most : null;
+}
 
 /**
  * Which day of its life a time on the pet's clock falls in. A day runs dawn to dawn, so a late
@@ -140,8 +281,34 @@ export function buildDigest(
   toMs: number,
   night: { kept: readonly Moment[]; favourite: Like | null; newFavourite: boolean },
   tuning: Tuning,
+  context: DigestContext = NO_CONTEXT,
 ): DigestFacts {
   const fromMs = today.startedMs ?? toMs;
+  const after = addDay(context.lifetime, today);
+  const timesBefore = (key: string) => context.lifetime.activities[activityOf(key)]?.count ?? 0;
+  const timesAfter = (key: string) => after.activities[activityOf(key)]?.count ?? 0;
+  // Each activity once, wherever it was done (ten cottages are one "having a look around").
+  const doneToday = [
+    ...new Map(today.activities.map((a) => [activityOf(a.key), a] as const)).values(),
+  ].filter((a) => !isSleepKey(a.key, tuning));
+  const likeOf = (likes: readonly Like[], key: string) =>
+    likes.find((l) => l.key === key)?.like ?? 0;
+  const opinions = context.likesAfter.flatMap((like) => {
+    const before = likeOf(context.likesBefore, like.key);
+    // The favourite has a line of its own.
+    if (night.favourite?.key === like.key) return [];
+    if (before < OPINION_LIKES && like.like >= OPINION_LIKES)
+      return [{ label: like.label, likes: true }];
+    if (before > OPINION_DISLIKES && like.like <= OPINION_DISLIKES)
+      return [{ label: like.label, likes: false }];
+    return [];
+  });
+  const walked = walkedMilestone(context.lifetime.metres, after.metres);
+  const activityMilestones = doneToday.flatMap((a): Milestone[] => {
+    const passed = ACTIVITY_COUNTS.filter((n) => timesBefore(a.key) < n && timesAfter(a.key) >= n);
+    const count = passed.at(-1);
+    return count === undefined ? [] : [{ kind: "activity", label: a.label, count }];
+  });
   const sum = (filter: (a: ActivityTally) => boolean, value: (a: ActivityTally) => number) =>
     today.activities.filter(filter).reduce((total, a) => total + value(a), 0);
   return {
@@ -166,90 +333,33 @@ export function buildDigest(
     highlights: night.kept,
     favourite: night.favourite,
     newFavourite: night.newFavourite,
+    metres: Math.round(today.metres),
+    places: today.places,
+    firsts: today.firsts,
+    weather: today.weather,
+    // Not on its first day, when everything is new.
+    tried:
+      Object.keys(context.lifetime.activities).length === 0
+        ? []
+        : doneToday.filter((a) => timesBefore(a.key) === 0).map((a) => a.label),
+    rare: doneToday
+      .filter((a) => timesBefore(a.key) > 0 && timesAfter(a.key) < RARE_BELOW)
+      .map((a) => ({ label: a.label, count: timesAfter(a.key) })),
+    opinions,
+    longing: longingFor(context.travels, toMs),
+    // The walk, and the biggest activity milestone: one of each a day at most.
+    milestones: [
+      ...(walked ? [walked] : []),
+      ...activityMilestones
+        .sort(
+          (a, b) => (b.kind === "activity" ? b.count : 0) - (a.kind === "activity" ? a.count : 0),
+        )
+        .slice(0, 1),
+    ],
   };
 }
 
 /** "Wubbo's Daily Digest": always the pet's own name. One comes each night it goes to bed. */
 export function digestTitle(petName: string): string {
   return `${petName}'s Daily Digest`;
-}
-
-/** "in the morning", from a time on the pet's clock. */
-function partOfDay(atMs: number): string {
-  const hour = Math.floor((atMs % DAY_MS) / 3_600_000);
-  if (hour >= 5 && hour < 12) return "in the morning";
-  if (hour >= 12 && hour < 17) return "in the afternoon";
-  if (hour >= 17 && hour < 22) return "in the evening";
-  return "at night";
-}
-
-function times(count: number): string {
-  if (count === 1) return "once";
-  if (count === 2) return "twice";
-  return `${count.toString()} times`;
-}
-
-function duration(seconds: number): string {
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes.toString()} min`;
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  return rest === 0 ? `${hours.toString()}h` : `${hours.toString()}h ${rest.toString()}m`;
-}
-
-/** "a, b and c" */
-function list(items: readonly string[]): string {
-  if (items.length <= 1) return items.join("");
-  return `${items.slice(0, -1).join(", ")} and ${items.at(-1) ?? ""}`;
-}
-
-function plural(count: number, one: string, many: string): string {
-  return `${count.toString()} ${count === 1 ? one : many}`;
-}
-
-/** Each need once, with when it first happened: "hungry in the afternoon". */
-function needPhrases(moments: readonly NeedMoment[]): string[] {
-  const first = new Map<NeedName, number>();
-  for (const moment of moments) if (!first.has(moment.need)) first.set(moment.need, moment.atMs);
-  return [...first].map(([need, atMs]) => `${NEED_FEELINGS[need]} ${partOfDay(atMs)}`);
-}
-
-/**
- * The digest in plain sentences, written by code: the version used when AI is off, and the
- * fallback if an AI write-up fails. It only states facts, so it can never invent anything.
- */
-export function writeDigest(facts: DigestFacts, petName: string): string {
-  const sentences: string[] = [];
-
-  const ate = facts.meals > 0 ? `ate ${times(facts.meals)}` : "didn't eat";
-  const slept = facts.sleptSeconds > 0 ? `slept ${duration(facts.sleptSeconds)}` : "didn't sleep";
-  sentences.push(`${petName} ${ate} and ${slept}.`);
-
-  const busiest = facts.activities.slice(0, 3).map((a) => `${a.label} (${duration(a.seconds)})`);
-  if (busiest.length > 0) sentences.push(`Spent the most time ${list(busiest)}.`);
-
-  const low = needPhrases(facts.lowNeeds);
-  if (low.length > 0) sentences.push(`Got ${list(low)}.`);
-  const empty = needPhrases(facts.emptyNeeds);
-  if (empty.length > 0) sentences.push(`Was desperately ${list(empty)}!`);
-
-  const { feed, pet, throwBall } = facts.visitors;
-  const visits = [
-    feed > 0 ? plural(feed, "snack", "snacks") : "",
-    pet > 0 ? plural(pet, "pat", "pats") : "",
-    throwBall > 0 ? plural(throwBall, "ball throw", "ball throws") : "",
-  ].filter(Boolean);
-  if (visits.length > 0) sentences.push(`Visitors brought ${list(visits)}.`);
-
-  if (facts.highlights.length > 0) {
-    sentences.push(`Will remember: ${facts.highlights.map(describeMoment).join("; ")}.`);
-  }
-  if (facts.favourite) {
-    sentences.push(
-      facts.newFavourite
-        ? `New favourite thing: ${facts.favourite.label}!`
-        : `Favourite thing: still ${facts.favourite.label}.`,
-    );
-  }
-  return sentences.join(" ");
 }

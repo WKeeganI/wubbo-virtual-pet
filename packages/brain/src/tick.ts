@@ -50,6 +50,16 @@ export function tick(state: PetState, input: TickInput): TickResult {
       case "idle": {
         // Deciding takes no time; the loop carries on with the new activity.
         const { decision, commitment } = decide(pet, input.world, tuning, input.rng, atMs);
+        // Somewhere new since it last decided? (Not where it was born: that's just home.)
+        const here = input.world.biomes ? biomeOf(input.world, pet.position) : null;
+        if (here && pet.travels.biome !== null && pet.travels.biome !== here) {
+          events.push({
+            type: "arrived",
+            atMs,
+            biome: here,
+            first: pet.travels.lastSeen[here] === undefined,
+          });
+        }
         events.push({ type: "decided", atMs, decision });
         pet = {
           ...pet,
@@ -66,9 +76,7 @@ export function tick(state: PetState, input: TickInput): TickResult {
             tuning,
           ),
           // Noted at each decision: often enough to know where it's been.
-          travels: input.world.biomes
-            ? noteBiome(pet.travels, biomeOf(input.world, pet.position), atMs)
-            : pet.travels,
+          travels: here ? noteBiome(pet.travels, here, atMs) : pet.travels,
         };
         break;
       }
@@ -86,6 +94,7 @@ export function tick(state: PetState, input: TickInput): TickResult {
           ...pet,
           needs,
           position: moveTowards(pet.position, next, used * tuning.walkSpeed),
+          today: { ...pet.today, metres: pet.today.metres + used * tuning.walkSpeed },
         };
         if (used < secondsToNext - EPSILON) break;
         if (commitment.path.length > 1) {

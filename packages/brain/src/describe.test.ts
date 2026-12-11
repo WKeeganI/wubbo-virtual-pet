@@ -34,6 +34,20 @@ describe("describing the pet", () => {
     expect(line).not.toMatch(/\d|next best/);
   });
 
+  it("says when the pet reaches somewhere new, but not every walk through the forest", () => {
+    const arrived = (biome: "desert" | "forest", first: boolean): BrainEvent => ({
+      type: "arrived",
+      atMs: 0,
+      biome,
+      first,
+    });
+    expect(describeEvent(arrived("desert", true), "Pebble")).toBe(
+      "Pebble reaches the desert for the first time!",
+    );
+    expect(describeEvent(arrived("desert", false), "Pebble")).toBe("Pebble reaches the desert");
+    expect(describeEvent(arrived("forest", false), "Pebble")).toBeNull();
+  });
+
   it("turns events into log lines in plain words, skipping the small ones", () => {
     expect(describeEvent({ type: "needLow", atMs: 0, need: "social", value: 19 }, "Pebble")).toBe(
       "Pebble is feeling lonely",

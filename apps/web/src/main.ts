@@ -231,20 +231,18 @@ async function main() {
   // How to get about, on the card up in space, so it's read before you go down.
   const controls: readonly ControlHint[] = isTouchDevice()
     ? [
-        ["Slide left side", "walk"],
-        ["Drag right side", "look around"],
+        ["Left side", "move"],
+        ["Right side", "look"],
         ["Tap", "jump"],
         ["🪽", "fly"],
       ]
     : [
-        ["WASD", "walk"],
+        ["WASD", "move"],
         ["Shift", "run"],
-        ["Hold right mouse", "look around"],
         ["Space", "jump"],
+        ["Right-click", "+ drag to look"],
         ["G", "fly"],
         ["F", `find ${view.state.name}`],
-        ["H", "hide the screen"],
-        ["Arrow keys", "look too"],
       ];
   const landingCard = createLandingCard(view.state.name, controls, () => {
     landingCard.remove();

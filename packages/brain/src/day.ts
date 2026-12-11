@@ -1,4 +1,4 @@
-import { buildDigest, dayNumber, newDay, tally } from "./digest.ts";
+import { addDay, buildDigest, dayNumber, newDay, tally } from "./digest.ts";
 import type { BrainEvent } from "./events.ts";
 import { consolidate, momentFor, remember } from "./memory.ts";
 import type { PetState } from "./pet.ts";
@@ -64,9 +64,19 @@ function endDay(
   tuning: Tuning,
 ): { readonly state: PetState; readonly event: BrainEvent } {
   const night = consolidate(state.memory, tuning);
-  const digest = buildDigest(state.today, atMs, night, tuning);
+  const digest = buildDigest(state.today, atMs, night, tuning, {
+    lifetime: state.lifetime,
+    likesBefore: state.memory.likes,
+    likesAfter: night.memory.likes,
+    travels: state.travels,
+  });
   return {
-    state: { ...state, memory: night.memory, today: newDay(atMs, digest.day) },
+    state: {
+      ...state,
+      memory: night.memory,
+      today: newDay(atMs, digest.day),
+      lifetime: addDay(state.lifetime, state.today),
+    },
     event: { type: "dayEnded", atMs, reason, digest },
   };
 }

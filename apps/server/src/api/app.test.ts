@@ -115,7 +115,7 @@ describe("API", () => {
     );
     expect(digests.length).toBeGreaterThan(0);
     expect(digests[0]?.title).toBe("Pebble's Daily Digest");
-    expect(digests[0]?.text.startsWith("Pebble ")).toBe(true);
+    expect(digests[0]?.text).toMatch(/Pebble (ate|didn.t eat)/);
     expect(store.recentDigests(1, 10).length).toBe(digests.length);
   });
 

@@ -228,6 +228,11 @@ const memorySchema: z.ZodType<Memory> = z.strictObject({
 });
 
 const needMomentSchema = z.strictObject({ need: needNameSchema, atMs: z.number() });
+const biomeSchema = z.enum(BIOMES);
+const weatherMomentSchema = z.strictObject({
+  falling: z.enum(["rain", "snow"]),
+  label: z.string(),
+});
 const visitorsSchema = z.strictObject({
   feed: z.number(),
   pet: z.number(),
@@ -251,6 +256,11 @@ const todaySchema: z.ZodType<Today> = z.strictObject({
   lowNeeds: z.array(needMomentSchema).default([]),
   emptyNeeds: z.array(needMomentSchema).default([]),
   visitors: visitorsSchema.default({ feed: 0, pet: 0, throwBall: 0 }),
+  // Added 10 Dec 2026 for the Daily Digest's story.
+  metres: z.number().default(0),
+  places: z.array(biomeSchema).default([]),
+  firsts: z.array(biomeSchema).default([]),
+  weather: z.array(weatherMomentSchema).default([]),
 });
 
 /** The facts of one day, as the brain gathered them for the Daily Digest. */
@@ -269,6 +279,26 @@ export const digestFactsSchema: z.ZodType<DigestFacts> = z.strictObject({
   highlights: z.array(momentSchema),
   favourite: likeSchema.nullable(),
   newFavourite: z.boolean(),
+  // Added 10 Dec 2026 for the Daily Digest's story; older digests read as a day without them.
+  metres: z.number().default(0),
+  places: z.array(biomeSchema).default([]),
+  firsts: z.array(biomeSchema).default([]),
+  weather: z.array(weatherMomentSchema).default([]),
+  tried: z.array(z.string()).default([]),
+  rare: z.array(z.strictObject({ label: z.string(), count: z.number() })).default([]),
+  opinions: z.array(z.strictObject({ label: z.string(), likes: z.boolean() })).default([]),
+  longing: z
+    .strictObject({ biome: biomeSchema, days: z.number().nullable() })
+    .nullable()
+    .default(null),
+  milestones: z
+    .array(
+      z.discriminatedUnion("kind", [
+        z.strictObject({ kind: z.literal("walked"), km: z.number() }),
+        z.strictObject({ kind: z.literal("activity"), label: z.string(), count: z.number() }),
+      ]),
+    )
+    .default([]),
 });
 
 export const petStateSchema: z.ZodType<PetState> = z.strictObject({
@@ -296,13 +326,24 @@ export const petStateSchema: z.ZodType<PetState> = z.strictObject({
     lowNeeds: [],
     emptyNeeds: [],
     visitors: { feed: 0, pet: 0, throwBall: 0 },
+    metres: 0,
+    places: [],
+    firsts: [],
+    weather: [],
   }), // added in M4
   travels: z
     .strictObject({
-      biome: z.enum(BIOMES).nullable(),
+      biome: biomeSchema.nullable(),
       arrivedMs: z.number(),
       // partialRecord ≈ a Dictionary<Biome, double> that may leave keys out.
-      lastSeen: z.partialRecord(z.enum(BIOMES), z.number()),
+      lastSeen: z.partialRecord(biomeSchema, z.number()),
     })
     .default({ biome: null, arrivedMs: 0, lastSeen: {} }), // added 10 Dec 2026
+  lifetime: z
+    .strictObject({
+      metres: z.number(),
+      // record ≈ a Dictionary<string, { count, label }>.
+      activities: z.record(z.string(), z.strictObject({ count: z.number(), label: z.string() })),
+    })
+    .default({ metres: 0, activities: {} }), // added 10 Dec 2026
 });

@@ -98,7 +98,7 @@ describe("the browser simulation", () => {
     sim.advance(30 * 12); // 30 hours of pet time at 300×
     expect(sim.digests.length).toBeGreaterThan(0);
     expect(sim.digests[0]?.title).toBe("Pebble's Daily Digest");
-    expect(sim.digests[0]?.text.startsWith("Pebble ")).toBe(true);
+    expect(sim.digests[0]?.text).toMatch(/Pebble (ate|didn.t eat)/);
   });
 
   it("the same seed gives the same pet in two browsers", () => {

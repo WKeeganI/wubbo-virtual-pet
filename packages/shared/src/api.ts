@@ -50,7 +50,7 @@ export type MemoriesResponse = z.infer<typeof memoriesResponseSchema>;
 export const digestEntrySchema = z.strictObject({
   /** "Wubbo's Daily Digest" */
   title: z.string(),
-  /** The write-up: plain sentences written by code (an AI write-up from M5). */
+  /** The write-up: plain sentences written by code. */
   text: z.string(),
   facts: digestFactsSchema,
 });

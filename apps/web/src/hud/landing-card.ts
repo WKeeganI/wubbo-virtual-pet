@@ -37,15 +37,15 @@ export function createLandingCard(
   hint.textContent = window.matchMedia("(pointer: coarse)").matches
     ? "Drag to spin the planet"
     : "Drag to spin the planet · Enter to go down";
-  // A <dl> (description list) pairs each key with what it does, for screen readers too.
-  const keys = document.createElement("dl");
+  // One compact line: each key in a <kbd> chip, then what it does.
+  const keys = document.createElement("p");
   keys.className = "landing-keys";
   for (const [key, does] of controls) {
-    const term = document.createElement("dt");
-    term.textContent = key;
-    const detail = document.createElement("dd");
-    detail.textContent = does;
-    keys.append(term, detail);
+    const item = document.createElement("span");
+    const chip = document.createElement("kbd");
+    chip.textContent = key;
+    item.append(chip, ` ${does}`);
+    keys.append(item);
   }
   card.append(title, status, keys, button, hint);
   parent.append(card);
