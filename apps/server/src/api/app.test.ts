@@ -2,6 +2,7 @@ import {
   digestsResponseSchema,
   errorResponseSchema,
   feedResponseSchema,
+  mailbagResponseSchema,
   memoriesResponseSchema,
   sayResponseSchema,
   snapshotSchema,
@@ -160,6 +161,19 @@ describe("API", () => {
       expect(response.status).toBe(400);
       errorResponseSchema.parse(await response.json());
     }
+  });
+
+  it("GET /mailbag shows what visitors said and the replies, newest first", async () => {
+    const { app } = setUp();
+    await app.request("/api/v1/say", post({ shape: "compliment", words: ["compliment-fluffy"] }));
+    await app.request("/api/v1/say", post({ shape: "should", words: ["fly-a-kite"] }));
+    const response = await app.request("/api/v1/mailbag");
+    const { letters } = mailbagResponseSchema.parse(await response.json());
+    expect(letters.map((l) => l.sentence)).toEqual([
+      "Pebble, you should fly a kite.",
+      "You're fluffy!",
+    ]);
+    expect(letters.every((l) => l.reply.length > 0)).toBe(true);
   });
 
   it("POST /interactions feeds the pet", async () => {

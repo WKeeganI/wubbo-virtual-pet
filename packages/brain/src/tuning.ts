@@ -78,6 +78,12 @@ export interface Tuning {
    */
   readonly wanderlust: number;
   readonly wanderlustHours: number;
+  /**
+   * A visitor's suggestion it liked, for something it can already do: how much it pulls (if it
+   * loves the idea, and if it just likes it), and for how long, hours. Several visitors
+   * suggesting the same thing don't add up: the strongest counts.
+   */
+  readonly nudge: { readonly loves: number; readonly likes: number; readonly hours: number };
   /** A pet that hasn't slept for this long gets its day ended anyway. */
   readonly longestDaySeconds: number;
 
@@ -133,6 +139,7 @@ export const DEFAULT_TUNING: Tuning = {
   journeyActionIds: ["journey"],
   wanderlust: 0.08,
   wanderlustHours: 24,
+  nudge: { loves: 0.05, likes: 0.03, hours: 2 },
   longestDaySeconds: 36 * 3600,
   night: { startHour: 22, endHour: 5, rampHours: 2 },
   nightTiredness: 30,

@@ -3,7 +3,7 @@ import type { BrainEvent } from "./events.ts";
 import { likeOf } from "./memory.ts";
 import { applyNeedChanges } from "./needs.ts";
 import { traitAffinity } from "./personality.ts";
-import type { PetState } from "./pet.ts";
+import type { Nudge, PetState } from "./pet.ts";
 import { DEFAULT_TUNING, type Tuning } from "./tuning.ts";
 import { checkSaid, sentenceText, type Said, type Sentence, type Word } from "./words.ts";
 import { activityOf, type World } from "./world.ts";
@@ -195,6 +195,27 @@ export function replyTo(
   }
 }
 
+/** The most nudges it keeps at once. */
+const MOST_NUDGES = 5;
+
+/**
+ * Its nudges with `nudge` added: worn-off ones dropped, one per activity (the stronger, and
+ * the later end), and only the few that end last.
+ */
+function addNudge(nudges: readonly Nudge[], nudge: Nudge, nowMs: number): Nudge[] {
+  const same = nudges.find((n) => n.activity === nudge.activity && n.untilMs > nowMs);
+  const merged = same
+    ? {
+        activity: nudge.activity,
+        strength: Math.max(same.strength, nudge.strength),
+        untilMs: Math.max(same.untilMs, nudge.untilMs),
+      }
+    : nudge;
+  return [...nudges.filter((n) => n.untilMs > nowMs && n.activity !== nudge.activity), merged]
+    .sort((a, b) => b.untilMs - a.untilMs)
+    .slice(0, MOST_NUDGES);
+}
+
 export type HearResult =
   | {
       readonly ok: true;
@@ -233,5 +254,24 @@ export function hear(
     sentence.shape.purpose === "compliment"
       ? { ...state, needs: applyNeedChanges(state.needs, KIND_WORDS, 1) }
       : state;
-  return { ok: true, state: observe(cheered, [event], nowMs, tuning).state, event, reply };
+  // A suggestion it liked, for something it can do now: a little pull towards doing it.
+  const [first] = sentence.words;
+  const strength =
+    opinion === "loves" ? tuning.nudge.loves : opinion === "likes" ? tuning.nudge.likes : 0;
+  const nudged =
+    sentence.shape.id === "should" && first?.activity && strength > 0 && canDo(first, world)
+      ? {
+          ...cheered,
+          nudges: addNudge(
+            cheered.nudges,
+            {
+              activity: activityOf(first.activity),
+              strength,
+              untilMs: nowMs + tuning.nudge.hours * 3_600_000,
+            },
+            nowMs,
+          ),
+        }
+      : cheered;
+  return { ok: true, state: observe(nudged, [event], nowMs, tuning).state, event, reply };
 }

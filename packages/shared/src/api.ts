@@ -1,4 +1,4 @@
-import type { InteractionKind } from "@wubbo/brain";
+import type { BrainEvent, InteractionKind } from "@wubbo/brain";
 import { z } from "zod";
 import {
   digestFactsSchema,
@@ -110,6 +110,31 @@ export type SayRequest = z.infer<typeof sayRequestSchema>;
 /** What the pet said back. */
 export const sayResponseSchema = z.strictObject({ reply: z.string() });
 export type SayResponse = z.infer<typeof sayResponseSchema>;
+
+/**
+ * One thing a visitor said and the pet's reply, for the mailbag. The sentence is built from
+ * the curated word list (never anyone's own words), so it's safe to show to everyone.
+ */
+export const letterSchema = z.strictObject({
+  /** On the pet's clock. */
+  atMs: z.number(),
+  sentence: z.string(),
+  reply: z.string(),
+});
+export type Letter = z.infer<typeof letterSchema>;
+
+/** `GET /api/v1/mailbag`: what visitors said lately, and the pet's replies, newest first. */
+export const mailbagResponseSchema = z.strictObject({ letters: z.array(letterSchema) });
+export type MailbagResponse = z.infer<typeof mailbagResponseSchema>;
+
+/** The letters among some events (what visitors said, and the replies), newest first. */
+export function lettersFrom(events: readonly BrainEvent[]): Letter[] {
+  return events
+    .flatMap((e) =>
+      e.type === "heard" ? [{ atMs: e.atMs, sentence: e.sentence, reply: e.reply }] : [],
+    )
+    .reverse();
+}
 
 /** The body of every error response. */
 export const errorResponseSchema = z.strictObject({ error: z.string() });

@@ -477,6 +477,25 @@ button:focus-visible {
   color: #b42318;
 }
 
+.say-mailbag-heading {
+  margin: 16px 0 6px;
+  font-size: 0.9rem;
+}
+
+.say-mailbag {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.say-mailbag q {
+  color: var(--ink);
+}
+
 .digest-panel::backdrop {
   background: rgb(31 41 55 / 0.25);
 }

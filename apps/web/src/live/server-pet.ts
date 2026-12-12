@@ -11,11 +11,13 @@ import {
   API_PREFIX,
   digestsResponseSchema,
   errorResponseSchema,
+  mailbagResponseSchema,
   sayResponseSchema,
   STREAM_EVENT_NAMES,
   streamMessageSchemas,
   type DigestEntry,
   type InteractionRequest,
+  type Letter,
   type LogLine,
   type PetSnapshot,
   type SayRequest,
@@ -35,6 +37,8 @@ export interface ServerPet extends PetView {
   interact(kind: InteractionKind): Promise<string | null>;
   /** Says something to the pet (sentence builder). Resolves to its reply, or why not. */
   say(said: Said): Promise<SayOutcome>;
+  /** What visitors said lately, and the pet's replies, newest first. */
+  loadMailbag(): Promise<Letter[]>;
   /** The latest Daily Digests from the server, newest first. */
   loadDigests(): Promise<DigestEntry[]>;
   onStatusChange(listener: (status: ConnectionStatus) => void): void;
@@ -249,6 +253,12 @@ export function connectToServer(timeoutMs = 8000): Promise<ServerPet> {
         } catch {
           return { error: "Couldn't reach the server" };
         }
+      },
+
+      async loadMailbag() {
+        const response = await fetch(`${API_PREFIX}/mailbag?limit=8`);
+        if (!response.ok) throw new Error(`The server said no (${response.status.toString()})`);
+        return mailbagResponseSchema.parse(await response.json()).letters;
       },
 
       async loadDigests() {

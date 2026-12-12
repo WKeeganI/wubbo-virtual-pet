@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { describeEvent } from "./describe.ts";
+import { travel } from "./planet.ts";
+import { createRng } from "./rng.ts";
+import { decide, nudgeFor, rankOptions } from "./scoring.ts";
+import { DEFAULT_TUNING } from "./tuning.ts";
 import { hear, opinionOf, type HearResult } from "./hear.ts";
 import type { Like } from "./memory.ts";
 import { createPet, type PetState } from "./pet.ts";
@@ -123,5 +127,57 @@ describe("hearing what a visitor said", () => {
   it("puts what was said, and its reply, in its log", () => {
     const { event } = heard(pet({ playful: 1 }), { shape: "should", words: ["fly-a-kite"] });
     expect(describeEvent(event, "Pebble")).toMatch(/^💬 “Pebble, you should fly a kite\.” /);
+  });
+});
+
+describe("nudges: suggestions it likes, for things it can do", () => {
+  const swimmer = () => pet({ playful: 0.5 }, [{ key: "swim", label: "swimming", like: 0.5 }]);
+  const suggestSwim = (who: PetState) =>
+    heard(who, { shape: "should", words: ["go-swimming"] }).state;
+
+  it("a suggestion it likes pulls it towards that activity for a while", () => {
+    const nudged = suggestSwim(swimmer());
+    expect(nudged.nudges).toEqual([
+      { activity: "swim", strength: DEFAULT_TUNING.nudge.loves, untilMs: NOW + 2 * 3_600_000 },
+    ]);
+    expect(nudgeFor(nudged, "swim", NOW + 3_600_000)).toBe(DEFAULT_TUNING.nudge.loves);
+    // Worn off after a couple of hours.
+    expect(nudgeFor(nudged, "swim", NOW + 3 * 3_600_000)).toBe(0);
+  });
+
+  it("doesn't add up when many visitors suggest the same thing", () => {
+    const again = suggestSwim(suggestSwim(suggestSwim(swimmer())));
+    expect(again.nudges).toHaveLength(1);
+    expect(nudgeFor(again, "swim", NOW)).toBe(DEFAULT_TUNING.nudge.loves);
+  });
+
+  it("isn't nudged by a wish for something it can't do yet, or something it isn't keen on", () => {
+    expect(heard(swimmer(), { shape: "should", words: ["build-a-snowman"] }).state.nudges).toEqual(
+      [],
+    );
+    const lazy = pet({ lazy: 1 });
+    expect(heard(lazy, { shape: "should", words: ["play-hide-and-seek"] }).state.nudges).toEqual(
+      [],
+    );
+  });
+
+  it("a nudge tips a close choice its way, but never outweighs a real need", () => {
+    const world = createStarterWorld();
+    const lake = world.waters[0];
+    if (!lake) throw new Error("no lake");
+    const byTheLake = { ...swimmer(), position: travel(lake.at, 1, lake.radius + 3) };
+    const scoreOf = (who: PetState, id: string) =>
+      rankOptions(who, world, { ...DEFAULT_TUNING, jitter: 0 }, createRng(1), NOW).find(
+        (o) => o.commitment.action.id === id,
+      )?.score ?? -Infinity;
+    const nudged = suggestSwim(byTheLake);
+    expect(scoreOf(nudged, "swim") - scoreOf(byTheLake, "swim")).toBeCloseTo(
+      DEFAULT_TUNING.nudge.loves,
+    );
+    // Starving: it eats, nudge or no nudge.
+    const starving = { ...nudged, needs: { ...nudged.needs, hunger: 3 } };
+    expect(decide(starving, world, DEFAULT_TUNING, createRng(1), NOW).decision.actionId).toBe(
+      "eat",
+    );
   });
 });

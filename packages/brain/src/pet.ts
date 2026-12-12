@@ -54,6 +54,21 @@ export interface PetState {
   readonly travels: Travels;
   /** Running totals over its whole life, for the Daily Digest's milestones. */
   readonly lifetime: Lifetime;
+  /**
+   * Visitors' suggestions it liked, for things it can already do ("go swimming"): each a small
+   * pull towards that activity until it wears off (see hear.ts and `nudgeFor` in scoring.ts).
+   */
+  readonly nudges: readonly Nudge[];
+}
+
+/** A liked suggestion: a small, short-lived pull towards an activity it can do. */
+export interface Nudge {
+  /** The activity (`activityOf` an action key): "swim". */
+  readonly activity: string;
+  /** How much it adds to that activity's score: small, well below a real need. */
+  readonly strength: number;
+  /** When it wears off, on the pet's clock. */
+  readonly untilMs: number;
 }
 
 /** Running totals over the pet's life, added to each night when its day ends. */
@@ -112,5 +127,6 @@ export function createPet(options: CreatePetOptions): PetState {
     today: newDay(null),
     travels: NO_TRAVELS,
     lifetime: NO_LIFETIME,
+    nudges: [],
   };
 }

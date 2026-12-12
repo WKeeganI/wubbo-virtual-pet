@@ -16,6 +16,16 @@ function newStoredPet(overrides: Partial<StoredPet> = {}): StoredPet {
 }
 
 describe("live pet", () => {
+  it("keeps what visitors said for the mailbag, even after a restart", () => {
+    const pet = createLivePet({ stored: newStoredPet(), recentEvents: [] });
+    pet.hear({ shape: "compliment", words: ["compliment-cute"] }, true, 0);
+    expect(pet.mailbag(5).map((l) => l.sentence)).toEqual(["You're cute!"]);
+    // A restart refills it from the saved events.
+    const { events } = pet.takeUnsaved();
+    const restarted = createLivePet({ stored: newStoredPet(), recentEvents: events });
+    expect(restarted.mailbag(5).map((l) => l.sentence)).toEqual(["You're cute!"]);
+  });
+
   it("turns visitors away while it's asleep for the night", () => {
     const base = newStoredPet();
     const camp = base.world.freeActions.find((a) => a.id === "sleep");

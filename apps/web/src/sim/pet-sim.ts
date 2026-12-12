@@ -12,7 +12,13 @@ import {
   type World,
   writeDigest,
 } from "@wubbo/brain";
-import { logLinesFor, type DigestEntry, type LogLine } from "@wubbo/shared";
+import {
+  lettersFrom,
+  logLinesFor,
+  type DigestEntry,
+  type Letter,
+  type LogLine,
+} from "@wubbo/shared";
 import type { SayOutcome } from "../pet-view.ts";
 
 export interface PetSimOptions {
@@ -49,6 +55,8 @@ export interface PetSim {
   interact(kind: InteractionKind): void;
   /** A visitor says something (sentence builder): the pet's reply, or why not. */
   say(said: Said): SayOutcome;
+  /** What visitors said in this tab, and the pet's replies, newest first. */
+  readonly mailbag: readonly Letter[];
 }
 
 /**
@@ -65,6 +73,7 @@ export function createPetSim(options: PetSimOptions): PetSim {
   let nowMs = options.startMs;
   let speed: Speed = 1;
   let log: LogLine[] = [];
+  let letters: Letter[] = [];
   let digests: DigestEntry[] = [];
   let lastLoggedAction: string | null = null;
 
@@ -99,6 +108,10 @@ export function createPetSim(options: PetSimOptions): PetSim {
     get log() {
       return log;
     },
+    get mailbag() {
+      return letters;
+    },
+
     get digests() {
       return digests;
     },
@@ -125,6 +138,7 @@ export function createPetSim(options: PetSimOptions): PetSim {
       if (!result.ok) return { error: result.error };
       state = result.state;
       record([result.event]);
+      letters = [...lettersFrom([result.event]), ...letters].slice(0, 30);
       return { reply: result.reply };
     },
 

@@ -11,7 +11,14 @@ import {
   type Said,
   type World,
 } from "@wubbo/brain";
-import { isPlaying, logLinesFor, type LogLine, type PetSnapshot } from "@wubbo/shared";
+import {
+  isPlaying,
+  lettersFrom,
+  logLinesFor,
+  type Letter,
+  type LogLine,
+  type PetSnapshot,
+} from "@wubbo/shared";
 import type { StoredPet } from "./pet-store.ts";
 
 export interface LivePetOptions {
@@ -56,6 +63,8 @@ export interface LivePet {
    * picks among its ways of saying things.
    */
   hear(said: Said, remember: boolean, variant: number): HearResult;
+  /** What visitors said lately, and its replies, newest first. */
+  mailbag(limit: number): Letter[];
   /** Applies name and personality from the config. */
   applySettings(name: string, personality: Personality): void;
   /** The pet as it should be saved, plus the events since the last call. */
@@ -65,6 +74,8 @@ export interface LivePet {
 }
 
 const DEFAULT_LOG_LIMIT = 50;
+/** How many of visitors' sayings the mailbag keeps. */
+const MAILBAG_LIMIT = 30;
 /** Catch-up uses bigger steps: a day is 1,440 ticks instead of 86,400. */
 const CATCH_UP_STEP_SECONDS = 60;
 /** Floating-point slack when comparing times. */
@@ -89,10 +100,13 @@ export function createLivePet(options: LivePetOptions): LivePet {
   const restored = logLinesFor(options.recentEvents, state.name, null);
   let lastActionId = restored.lastActionId;
   let log: LogLine[] = [...restored.lines].reverse().slice(0, logLimit);
+  /** What visitors said lately, and its replies, newest first (refilled from saved events). */
+  let letters: Letter[] = lettersFrom(options.recentEvents).slice(0, MAILBAG_LIMIT);
 
   /** Records events: queues them for saving and turns them into log lines. */
   function record(events: readonly BrainEvent[]): readonly LogLine[] {
     unsaved.push(...events);
+    letters = [...lettersFrom(events), ...letters].slice(0, MAILBAG_LIMIT);
     const result = logLinesFor(events, state.name, lastActionId);
     lastActionId = result.lastActionId;
     if (result.lines.length > 0) {
@@ -171,6 +185,10 @@ export function createLivePet(options: LivePetOptions): LivePet {
       if (!remember) return { ok: true, reply: result.reply, lines: [] };
       state = result.state;
       return { ok: true, reply: result.reply, lines: record([result.event]) };
+    },
+
+    mailbag(limit) {
+      return letters.slice(0, limit);
     },
 
     applySettings(name, personality) {

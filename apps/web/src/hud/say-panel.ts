@@ -7,6 +7,7 @@ import {
   type Shape,
   type Word,
 } from "@wubbo/brain";
+import type { Letter } from "@wubbo/shared";
 import type { SayOutcome } from "../pet-view.ts";
 
 /*
@@ -42,6 +43,7 @@ function element<K extends keyof HTMLElementTagNameMap>(
 export function createSayPanel(
   parent: HTMLElement,
   onSay: (said: Said) => Promise<SayOutcome>,
+  onMailbag: () => Promise<readonly Letter[]>,
 ): SayPanel {
   const panel = element("dialog", "card say-panel");
   panel.setAttribute("aria-labelledby", "say-heading");
@@ -66,7 +68,10 @@ export function createSayPanel(
   send.type = "button";
   const reply = element("p", "say-reply");
   reply.setAttribute("role", "status");
-  panel.append(header, shapes, sentence, search, results, send, reply);
+  // The mailbag: what others said lately, and the replies (all from the word list).
+  const mailbagHeading = element("h3", "say-mailbag-heading", "📬 What others said");
+  const mailbag = element("ul", "say-mailbag");
+  panel.append(header, shapes, sentence, search, results, send, reply, mailbagHeading, mailbag);
   parent.append(panel);
 
   let petName = "";
@@ -197,8 +202,30 @@ export function createSayPanel(
       }
       drawSentence();
       drawResults();
+      refreshMailbag();
     });
   });
+
+  function drawMailbag(letters: readonly Letter[]) {
+    mailbagHeading.hidden = letters.length === 0;
+    mailbag.replaceChildren(
+      ...letters.map((letter) => {
+        const item = element("li");
+        item.append(
+          element("q", undefined, letter.sentence),
+          " ",
+          element("span", undefined, letter.reply),
+        );
+        return item;
+      }),
+    );
+  }
+
+  function refreshMailbag() {
+    onMailbag().then(drawMailbag, () => {
+      drawMailbag([]);
+    });
+  }
 
   close.addEventListener("click", () => {
     panel.close();
@@ -208,6 +235,7 @@ export function createSayPanel(
     open(name) {
       petName = name;
       chooseShape(shape.id);
+      refreshMailbag();
       // showModal(): the browser's own dialog handles focus, Escape and the backdrop.
       if (!panel.open) panel.showModal();
       search.focus();

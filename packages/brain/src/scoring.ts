@@ -10,7 +10,7 @@ import { randomBetween, type Rng } from "./rng.ts";
 import { DEFAULT_TUNING, type Tuning } from "./tuning.ts";
 import { isWalkable, lineIsClear, routeTo, travelDistance } from "./paths.ts";
 import { distance, travel, type Point } from "./planet.ts";
-import { actionKey, type ActionDef, type World, type WorldObject } from "./world.ts";
+import { actionKey, activityOf, type ActionDef, type World, type WorldObject } from "./world.ts";
 
 /** How much one need contributes to an action's appeal. */
 export interface NeedContribution {
@@ -54,6 +54,8 @@ export interface ScoreBreakdown {
    * the biome it's missed most (`wanderlustFor`). Zero for anything else.
    */
   readonly wanderlust: number;
+  /** A visitor's suggestion it liked, pulling it towards this activity (`nudgeFor`). */
+  readonly nudge: number;
   /** The small random bonus. */
   readonly jitter: number;
   readonly travelSeconds: number;
@@ -516,6 +518,7 @@ export function scoreOption(
   const wanderlust = tuning.journeyActionIds.includes(action.id)
     ? wanderlustFor(state, world, nowMs, tuning)
     : 0;
+  const nudge = nudgeFor(state, actionKey(commitment.objectId, action.id), nowMs);
   const jitter = rng.next() * tuning.jitter;
   const score =
     benefit * personality -
@@ -527,6 +530,7 @@ export function scoreOption(
     rhythm -
     weather +
     wanderlust +
+    nudge +
     jitter;
 
   return {
@@ -544,10 +548,22 @@ export function scoreOption(
       rhythm,
       weather,
       wanderlust,
+      nudge,
       jitter,
       travelSeconds,
     },
   };
+}
+
+/** The pull of visitors' suggestions towards an activity (`key`), while they last. */
+export function nudgeFor(state: PetState, key: string, nowMs: number): number {
+  const activity = activityOf(key);
+  return Math.max(
+    0,
+    ...state.nudges
+      .filter((n) => n.activity === activity && n.untilMs > nowMs)
+      .map((n) => n.strength),
+  );
 }
 
 /**

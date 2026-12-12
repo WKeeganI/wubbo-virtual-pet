@@ -8,6 +8,7 @@ import {
   type DigestsResponse,
   type ErrorResponse,
   type FeedResponse,
+  type MailbagResponse,
   type MemoriesResponse,
   type SayResponse,
   type StreamMessage,
@@ -44,6 +45,8 @@ export interface AppOptions {
 
 const FEED_DEFAULT = 20;
 const FEED_MAX = 50;
+const MAILBAG_DEFAULT = 8;
+const MAILBAG_MAX = 30;
 const DIGESTS_DEFAULT = 7;
 const DIGESTS_MAX = 30;
 /**
@@ -166,6 +169,11 @@ export function createApp(options: AppOptions): Hono {
       likes: [...memory.likes],
       longTerm: [...memory.longTerm].reverse(),
     } satisfies MemoriesResponse);
+  });
+
+  api.get("/mailbag", (c) => {
+    const limit = limitFrom(c.req.query("limit"), MAILBAG_DEFAULT, MAILBAG_MAX);
+    return c.json({ letters: loop.mailbag(limit) } satisfies MailbagResponse);
   });
 
   api.get("/digests", (c) => {

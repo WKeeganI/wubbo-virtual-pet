@@ -13,7 +13,7 @@ import {
   type Weather,
   type Said,
 } from "@wubbo/brain";
-import type { DigestEntry } from "@wubbo/shared";
+import type { DigestEntry, Letter } from "@wubbo/shared";
 import { createSayPanel } from "./say-panel.ts";
 import { loadHudPrefs, saveHudPrefs, type HudPrefs, type PrefsStorage } from "./hud-prefs.ts";
 import type { PetView, SayOutcome } from "../pet-view.ts";
@@ -25,6 +25,8 @@ export interface HudHandlers {
   readonly onDigest: () => void;
   /** A visitor says something to the pet: resolves to its reply, or why not. */
   readonly onSay: (said: Said) => Promise<SayOutcome>;
+  /** What visitors said lately, and the pet's replies, newest first. */
+  readonly onMailbag: () => Promise<readonly Letter[]>;
   /** Take me to the pet: a few steps from it, facing it. */
   readonly onFindPet: () => void;
   /** Start or stop flying. */
@@ -196,7 +198,7 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
   patButton.addEventListener("click", handlers.onPat);
   find(root, '[data-action="digest"]').addEventListener("click", handlers.onDigest);
   // Made after the digest panel is found above (it's the HUD's first <dialog>).
-  const sayPanel = createSayPanel(root, handlers.onSay);
+  const sayPanel = createSayPanel(root, handlers.onSay, handlers.onMailbag);
   find(root, '[data-action="say"]').addEventListener("click", () => {
     sayPanel.open(name.textContent);
   });

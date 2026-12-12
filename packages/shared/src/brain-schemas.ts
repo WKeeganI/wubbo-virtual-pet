@@ -191,6 +191,7 @@ const decisionSchema: z.ZodType<Decision> = z.strictObject({
     rhythm: z.number().default(0), // added with day and night
     weather: z.number().default(0), // added with the weather
     wanderlust: z.number().default(0), // added 10 Dec 2026
+    nudge: z.number().default(0), // added 12 Dec 2026
     jitter: z.number(),
     travelSeconds: z.number(),
   }),
@@ -376,4 +377,7 @@ export const petStateSchema: z.ZodType<PetState> = z.strictObject({
       activities: z.record(z.string(), z.strictObject({ count: z.number(), label: z.string() })),
     })
     .default({ metres: 0, activities: {} }), // added 10 Dec 2026
+  nudges: z
+    .array(z.strictObject({ activity: z.string(), strength: z.number(), untilMs: z.number() }))
+    .default([]), // added 12 Dec 2026
 });

@@ -1,5 +1,5 @@
 import { checkSaid, type BrainEvent, type InteractionKind, type Said } from "@wubbo/brain";
-import type { DigestEntry, LogLine, PetSnapshot, StreamMessage } from "@wubbo/shared";
+import type { DigestEntry, Letter, LogLine, PetSnapshot, StreamMessage } from "@wubbo/shared";
 import type { HearResult, InteractResult, LivePet } from "./live-pet.ts";
 import type { PetStore } from "./pet-store.ts";
 
@@ -38,6 +38,8 @@ export interface PetLoop {
   /** The latest Daily Digests, newest first. */
   digests(limit: number): DigestEntry[];
   interact(kind: InteractionKind): InteractResult;
+  /** What visitors said lately, and the pet's replies, newest first. */
+  mailbag(limit: number): Letter[];
   /** A visitor says something; `counts` says what of it to keep. */
   say(said: Said, counts: SayCounts): HearResult;
   /** Calls `listener` with every update until the returned function is called. */
@@ -126,6 +128,7 @@ export function createPetLoop(options: PetLoopOptions): PetLoop {
     snapshot: () => live.snapshot(),
     feed: (limit) => live.log(limit),
     digests: (limit) => store.recentDigests(live.id, limit),
+    mailbag: (limit) => live.mailbag(limit),
 
     say(said, counts) {
       // Any whole number picks its words; the server may use real randomness (the brain can't).
