@@ -1,11 +1,14 @@
 import {
+  asleep,
   createRng,
+  hear,
   interact,
   tick,
   type BrainEvent,
   type InteractionKind,
   type Personality,
   type PetState,
+  type Said,
   type World,
 } from "@wubbo/brain";
 import { isPlaying, logLinesFor, type LogLine, type PetSnapshot } from "@wubbo/shared";
@@ -21,6 +24,10 @@ export interface LivePetOptions {
 
 export type InteractResult =
   | { readonly ok: true; readonly lines: readonly LogLine[]; readonly worldChanged: boolean }
+  | { readonly ok: false; readonly error: string };
+
+export type HearResult =
+  | { readonly ok: true; readonly reply: string; readonly lines: readonly LogLine[] }
   | { readonly ok: false; readonly error: string };
 
 export interface CatchUpResult {
@@ -43,6 +50,12 @@ export interface LivePet {
   /** After the server was off: simulates up to `capSeconds` of the gap, then jumps the clock. */
   catchUp(targetMs: number, capSeconds: number): CatchUpResult;
   interact(kind: InteractionKind): InteractResult;
+  /**
+   * A visitor says something (sentence builder). With `remember`, it goes into the pet's day
+   * (its log, its digest; kind words cheer it); without, the pet only replies. `variant`
+   * picks among its ways of saying things.
+   */
+  hear(said: Said, remember: boolean, variant: number): HearResult;
   /** Applies name and personality from the config. */
   applySettings(name: string, personality: Personality): void;
   /** The pet as it should be saved, plus the events since the last call. */
@@ -141,9 +154,23 @@ export function createLivePet(options: LivePetOptions): LivePet {
       if (kind === "throwBall" && isPlaying(state)) {
         return { ok: false, error: `${state.name} is already playing with its ball` };
       }
+      if (asleep(state) === "night") {
+        return {
+          ok: false,
+          error: `${state.name} is asleep for the night. Come back in the morning!`,
+        };
+      }
       const result = interact(state, kind, simNowMs);
       state = result.state;
       return { ok: true, lines: record([result.event]), worldChanged: false };
+    },
+
+    hear(said, remember, variant) {
+      const result = hear(state, said, world, simNowMs, variant);
+      if (!result.ok) return result;
+      if (!remember) return { ok: true, reply: result.reply, lines: [] };
+      state = result.state;
+      return { ok: true, reply: result.reply, lines: record([result.event]) };
     },
 
     applySettings(name, personality) {

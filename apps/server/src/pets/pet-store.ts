@@ -1,9 +1,9 @@
 import { digestTitle, writeDigest, type BrainEvent, type PetState, type World } from "@wubbo/brain";
 import { digestFactsSchema, petStateSchema, worldSchema, type DigestEntry } from "@wubbo/shared";
 import { fromFlatSave } from "./world-upgrade.ts";
-import { and, asc, desc, eq, lt } from "drizzle-orm";
+import { and, asc, desc, eq, lt, sql } from "drizzle-orm";
 import type { Database } from "../db/database.ts";
-import { digests, events, pets } from "../db/schema.ts";
+import { digests, events, pets, wishes } from "../db/schema.ts";
 
 /**
  * One digest per day of the pet's life, newest first: where an older save has two for the same
@@ -55,6 +55,27 @@ export interface PetStore {
   recentEvents(petId: number, limit: number): BrainEvent[];
   /** The pet's latest Daily Digests, newest first. */
   recentDigests(petId: number, limit: number): DigestEntry[];
+  /** Counts one more asking of a wish (a sentence shape and its words). */
+  countWish(petId: number, wish: SavedWish, nowMs: number): void;
+  /** The most-asked wishes, most first (then most recent). */
+  topWishes(petId: number, limit: number): WishCount[];
+}
+
+/** A wish as visitors said it: a sentence shape and its words' ids. */
+export interface SavedWish {
+  readonly shape: string;
+  readonly words: readonly string[];
+}
+
+export interface WishCount extends SavedWish {
+  readonly count: number;
+  /** Real time (Unix ms). */
+  readonly lastAskedAt: number;
+}
+
+/** "should:build-a-snowman", the same for the same wish every time. */
+export function wishKey(wish: SavedWish): string {
+  return `${wish.shape}:${wish.words.join("+")}`;
 }
 
 /**
@@ -182,6 +203,41 @@ export function createPetStore(db: Database): PetStore {
       // Events are only written by this server, from the brain's own types, so they're
       // trusted here. They're only used to refill the log (memory lives in the pet's state).
       return rows.map((row) => row.data).reverse();
+    },
+
+    countWish(petId, wish, nowMs) {
+      // An upsert (≈ EF Core's ExecuteUpdate after a failed insert, in one statement): a new
+      // wish gets a row, a known one gets one more.
+      db.insert(wishes)
+        .values({
+          petId,
+          key: wishKey(wish),
+          shape: wish.shape,
+          words: [...wish.words],
+          count: 1,
+          lastAskedAt: new Date(nowMs),
+        })
+        .onConflictDoUpdate({
+          target: [wishes.petId, wishes.key],
+          set: { count: sql`${wishes.count} + 1`, lastAskedAt: new Date(nowMs) },
+        })
+        .run();
+    },
+
+    topWishes(petId, limit) {
+      return db
+        .select({
+          shape: wishes.shape,
+          words: wishes.words,
+          count: wishes.count,
+          lastAskedAt: wishes.lastAskedAt,
+        })
+        .from(wishes)
+        .where(eq(wishes.petId, petId))
+        .orderBy(desc(wishes.count), desc(wishes.lastAskedAt))
+        .limit(limit)
+        .all()
+        .map((row) => ({ ...row, lastAskedAt: row.lastAskedAt.getTime() }));
     },
 
     recentDigests(petId, limit) {

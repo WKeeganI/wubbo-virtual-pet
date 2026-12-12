@@ -1,5 +1,5 @@
 import type { BrainEvent, DigestFacts, PetState, World } from "@wubbo/brain";
-import { index, integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 /*
  * The database tables, as Drizzle definitions (≈ EF Core entity classes plus their
@@ -71,4 +71,28 @@ export const digests = sqliteTable(
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   },
   (table) => [index("digests_pet_id_id_idx").on(table.petId, table.id)],
+);
+
+/**
+ * What visitors wish for with the sentence builder: one row per distinct wish (a sentence
+ * shape and its words, e.g. "should" + "build-a-snowman"), with how many times it was asked.
+ * A visitor counts once per wish per day, and there are only so many sentences the word list
+ * can make (about 2,000), so this table stays small however much people ask.
+ */
+export const wishes = sqliteTable(
+  "wishes",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    petId: integer("pet_id")
+      .notNull()
+      .references(() => pets.id),
+    /** The shape and word ids: "should:build-a-snowman". */
+    key: text("key").notNull(),
+    shape: text("shape").notNull(),
+    words: text("words", { mode: "json" }).$type<string[]>().notNull(),
+    /** How many times it was asked: once per visitor per day. */
+    count: integer("count").notNull(),
+    lastAskedAt: integer("last_asked_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [uniqueIndex("wishes_pet_id_key_idx").on(table.petId, table.key)],
 );

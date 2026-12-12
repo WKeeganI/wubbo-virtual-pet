@@ -209,6 +209,54 @@ export function digestStory(facts: DigestFacts, petName: string): DigestStory {
   if (disliked.length > 0) {
     notable.push({ emoji: "🤔", text: `Turns out it doesn't love ${list(disliked)} much.` });
   }
+  // What visitors said today.
+  if (facts.mostWanted) {
+    const { about, count, opinion } = facts.mostWanted;
+    const feeling =
+      opinion === "loves"
+        ? `${petName} loves the idea!`
+        : opinion === "likes"
+          ? `${petName} likes the sound of it.`
+          : opinion === "notKeen"
+            ? `${petName} isn't keen.`
+            : opinion === "curious"
+              ? `${petName} is curious.`
+              : `${petName} isn't sure.`;
+    notable.push({
+      emoji: "🌟",
+      text: `Most wanted today: ${about} (${plural(count, "visitor", "visitors")} asked). ${feeling}`,
+    });
+  }
+  if (facts.leastWanted) {
+    const { about, count, opinion } = facts.leastWanted;
+    const feeling =
+      opinion === "loves"
+        ? ` ${petName} secretly loves it!`
+        : opinion === "notKeen"
+          ? ` ${petName} agrees.`
+          : opinion === "meh" || opinion === "likes"
+            ? ` ${petName} doesn't mind it.`
+            : "";
+    notable.push({
+      emoji: "🙅",
+      text: `Least wanted: ${about} (${plural(count, "visitor", "visitors")} would rather not).${feeling}`,
+    });
+  }
+  if (facts.kindWords > 0) {
+    notable.push({
+      emoji: "💚",
+      text:
+        facts.kindWords === 1
+          ? `A visitor said something kind. ${petName} hasn't stopped smiling.`
+          : `${facts.kindWords.toString()} visitors said kind things. ${petName} is walking a little taller.`,
+    });
+  }
+  if (facts.topQuestion) {
+    notable.push({
+      emoji: "❓",
+      text: `Asked most: “${facts.topQuestion.sentence}” ${facts.topQuestion.answer}`,
+    });
+  }
   const treat = facts.rare[0];
   if (treat) {
     notable.push({

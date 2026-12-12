@@ -16,6 +16,36 @@ function newStoredPet(overrides: Partial<StoredPet> = {}): StoredPet {
 }
 
 describe("live pet", () => {
+  it("turns visitors away while it's asleep for the night", () => {
+    const base = newStoredPet();
+    const camp = base.world.freeActions.find((a) => a.id === "sleep");
+    if (!camp) throw new Error("no camping out");
+    const action = {
+      id: camp.id,
+      label: camp.label,
+      durationSeconds: camp.durationSeconds,
+      effects: camp.effects,
+      tags: camp.tags,
+    };
+    const sleeping = newStoredPet({
+      state: {
+        ...base.state,
+        activity: {
+          kind: "performing",
+          commitment: { action, objectId: null, target: base.state.position, path: [] },
+          remainingSeconds: 6 * 3600,
+        },
+      },
+    });
+    const pet = createLivePet({ stored: sleeping, recentEvents: [] });
+    const result = pet.interact("feed");
+    expect(result).toEqual({
+      ok: false,
+      error: "Pebble is asleep for the night. Come back in the morning!",
+    });
+    expect(pet.state.activity.kind).toBe("performing");
+  });
+
   it("advances in whole steps up to the target time and keeps a log", () => {
     const pet = createLivePet({ stored: newStoredPet(), recentEvents: [] });
     const start = pet.simNowMs;

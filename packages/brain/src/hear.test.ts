@@ -1,0 +1,127 @@
+import { describe, expect, it } from "vitest";
+import { describeEvent } from "./describe.ts";
+import { hear, opinionOf, type HearResult } from "./hear.ts";
+import type { Like } from "./memory.ts";
+import { createPet, type PetState } from "./pet.ts";
+import type { Personality } from "./personality.ts";
+import { createStarterWorld } from "./starter-world.ts";
+import { wordById, type Said } from "./words.ts";
+
+const world = createStarterWorld();
+const NOW = 10 * 3_600_000;
+
+function pet(personality: Partial<Personality> = {}, likes: Like[] = []): PetState {
+  const base = createPet({ name: "Pebble", personality });
+  return { ...base, memory: { ...base.memory, likes } };
+}
+
+function word(id: string) {
+  const found = wordById(id);
+  if (!found) throw new Error(`no word ${id}`);
+  return found;
+}
+
+function heard(who: PetState, said: Said, variant = 0): Extract<HearResult, { ok: true }> {
+  const result = hear(who, said, world, NOW, variant);
+  if (!result.ok) throw new Error(result.error);
+  return result;
+}
+
+describe("what the pet thinks of a suggestion", () => {
+  it("a playful pet loves the idea of building a snowman; a lazy one isn't keen on a run", () => {
+    expect(opinionOf(pet({ playful: 1 }), word("build-a-snowman"), world)).toBe("loves");
+    expect(opinionOf(pet({ lazy: 1 }), word("go-for-a-run"), world)).toBe("notKeen");
+  });
+
+  it("an average pet likes the sound of something new, and is so-so about what it already does", () => {
+    expect(opinionOf(pet(), word("build-a-snowman"), world)).toBe("likes");
+    expect(opinionOf(pet(), word("go-fishing"), world)).toBe("meh");
+  });
+
+  it("warms to something it already does when it has come to like it", () => {
+    const swimmer = pet({}, [{ key: "swim", label: "swimming in the lake", like: 0.5 }]);
+    expect(opinionOf(swimmer, word("go-swimming"), world)).toBe("loves");
+  });
+
+  it("is just curious about words with no meaning to it", () => {
+    expect(opinionOf(pet({ playful: 1 }), word("place-the-sky"), world)).toBe("curious");
+  });
+
+  it("thinks the same of the same suggestion every time", () => {
+    const foodie = pet({ foodie: 0.6 });
+    const opinions = new Set([1, 2, 3].map(() => opinionOf(foodie, word("bake-a-cake"), world)));
+    expect(opinions.size).toBe(1);
+  });
+});
+
+describe("hearing what a visitor said", () => {
+  it("replies to a wish in its own words, by name", () => {
+    const { reply, event } = heard(pet({ playful: 1 }), {
+      shape: "should",
+      words: ["build-a-snowman"],
+    });
+    expect(reply).toContain("Pebble");
+    expect(reply.toLowerCase()).toContain("build a snowman");
+    expect(event).toMatchObject({
+      type: "heard",
+      shape: "should",
+      words: ["build-a-snowman"],
+      sentence: "Pebble, you should build a snowman.",
+      opinion: "loves",
+    });
+  });
+
+  it("knows when it can already do what's suggested", () => {
+    const swimmer = pet({}, [{ key: "swim", label: "swimming in the lake", like: 0.5 }]);
+    const { reply } = heard(swimmer, { shape: "should", words: ["go-swimming"] });
+    expect(reply).toContain("loves to go swimming");
+  });
+
+  it("wishes for something somewhere name both", () => {
+    const { reply } = heard(pet({ curious: 1 }), {
+      shape: "there-should-be",
+      words: ["a-castle", "place-the-deep-forest"],
+    });
+    expect(reply).toContain("a castle in the deep forest");
+  });
+
+  it("sticks up for what it likes when told it doesn't like it, and agrees about what it doesn't", () => {
+    const likes = (like: number) => pet({}, [{ key: "swim", label: "swimming", like }]);
+    const said = { shape: "doesnt-like", words: ["here-swimming"] };
+    expect(heard(likes(0.5), said).event).toMatchObject({ opinion: "loves" });
+    expect(heard(likes(0.5), said).reply).toMatch(/loves|great/);
+    expect(heard(likes(-0.3), said).event).toMatchObject({ opinion: "notKeen" });
+  });
+
+  it("is cheered a little by kind words, and remembers them", () => {
+    const before = pet();
+    const { state } = heard(before, { shape: "compliment", words: ["compliment-fluffy"] });
+    expect(state.needs.social).toBeGreaterThan(before.needs.social);
+    expect(state.memory.shortTerm.map((m) => m.label)).toContain("was told something nice");
+  });
+
+  it("answers questions about its favourites from what it really likes", () => {
+    const swimmer = pet({}, [{ key: "swim", label: "swimming in the lake", like: 0.4 }]);
+    const ask = (who: PetState) =>
+      heard(who, { shape: "favourite", words: ["topic-way-to-get-clean"] }).reply;
+    expect(ask(swimmer)).toBe("Pebble's favourite way to get clean is swimming in the lake!");
+    expect(ask(pet())).toBe("Pebble hasn't picked a favourite way to get clean yet.");
+  });
+
+  it("finds different words some of the time, but the same with the same variant", () => {
+    const said = { shape: "compliment", words: ["compliment-cute"] };
+    const replies = new Set([0, 1, 2, 3].map((v) => heard(pet(), said, v).reply));
+    expect(replies.size).toBeGreaterThan(1);
+    expect(heard(pet(), said, 5).reply).toBe(heard(pet(), said, 5).reply);
+  });
+
+  it("refuses a sentence that isn't from the list, and changes nothing", () => {
+    const result = hear(pet(), { shape: "should", words: ["eat-the-moon"] }, world, NOW, 0);
+    expect(result.ok).toBe(false);
+  });
+
+  it("puts what was said, and its reply, in its log", () => {
+    const { event } = heard(pet({ playful: 1 }), { shape: "should", words: ["fly-a-kite"] });
+    expect(describeEvent(event, "Pebble")).toMatch(/^💬 “Pebble, you should fly a kite\.” /);
+  });
+});

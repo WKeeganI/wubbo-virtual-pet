@@ -4,10 +4,12 @@ import { DEFAULT_TUNING, favourite } from "@wubbo/brain";
 import {
   API_PREFIX,
   interactionRequestSchema,
+  sayRequestSchema,
   type DigestsResponse,
   type ErrorResponse,
   type FeedResponse,
   type MemoriesResponse,
+  type SayResponse,
   type StreamMessage,
 } from "@wubbo/shared";
 import { Hono, type Context } from "hono";
@@ -18,6 +20,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PetLoop } from "../pets/pet-loop.ts";
 import { createRateLimiter } from "./rate-limit.ts";
+import { createSayGate, type SayGateOptions } from "./say-gate.ts";
 import { visitorKey } from "./visitor.ts";
 
 export interface AppOptions {
@@ -33,6 +36,8 @@ export interface AppOptions {
   readonly interactionsPerMinute?: number;
   /** The most live streams open at once, from everyone. */
   readonly maxStreams?: number;
+  /** The sentence builder's daily limits (see say-gate.ts). */
+  readonly say?: SayGateOptions;
   /** The most live streams open at once from one visitor (a household shares an address). */
   readonly maxStreamsPerVisitor?: number;
 }
@@ -227,6 +232,55 @@ export function createApp(options: AppOptions): Hono {
       }
     });
   });
+
+  const sayGate = createSayGate(options.say);
+  api.post(
+    "/say",
+    bodyLimit({
+      maxSize: INTERACTION_MAX_BYTES,
+      onError: (c) =>
+        c.json({ error: "That request is far too big." } satisfies ErrorResponse, 413),
+    }),
+    async (c) => {
+      const body: unknown = await c.req.json().catch(() => null);
+      const request = sayRequestSchema.safeParse(body);
+      if (!request.success) {
+        return c.json(
+          {
+            error: 'Send JSON like { "shape": "should", "words": ["build-a-snowman"] }',
+          } satisfies ErrorResponse,
+          400,
+        );
+      }
+      const visitor = clientKey(c);
+      const waitSeconds = limiter.take(visitor);
+      if (waitSeconds > 0) {
+        c.header("Retry-After", waitSeconds.toString());
+        return c.json(
+          { error: "That's a lot of chatter! Try again in a moment." } satisfies ErrorResponse,
+          429,
+        );
+      }
+      const said = request.data;
+      const verdict = sayGate.check(
+        visitor,
+        `${said.shape}:${said.words.join("+")}`,
+        options.now(),
+      );
+      if (!verdict.allowed) {
+        const name = loop.snapshot().pet.name;
+        return c.json(
+          {
+            error: `${name} has heard plenty from you today. Come back tomorrow!`,
+          } satisfies ErrorResponse,
+          429,
+        );
+      }
+      const result = loop.say(said, verdict);
+      if (!result.ok) return c.json({ error: result.error } satisfies ErrorResponse, 400);
+      return c.json({ reply: result.reply } satisfies SayResponse);
+    },
+  );
 
   api.post(
     "/interactions",

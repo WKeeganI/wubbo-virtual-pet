@@ -19,7 +19,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "tsc -p tsconfig.json && pnpm -r typecheck",
-    "brain:sim": "node packages/brain/scripts/sim.ts"
+    "brain:sim": "node packages/brain/scripts/sim.ts",
+    "wishes": "node apps/server/src/wishes.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

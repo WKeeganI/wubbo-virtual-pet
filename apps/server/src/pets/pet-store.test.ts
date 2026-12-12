@@ -32,6 +32,10 @@ const ended = (toMs: number, day = 1, fromMs = 0): BrainEvent => ({
     opinions: [],
     longing: null,
     milestones: [],
+    mostWanted: null,
+    leastWanted: null,
+    kindWords: 0,
+    topQuestion: null,
   },
 });
 
@@ -175,6 +179,10 @@ describe("Daily Digests", () => {
         opinions: [],
         longing: null,
         milestones: [],
+        mostWanted: null,
+        leastWanted: null,
+        kindWords: 0,
+        topQuestion: null,
       },
     };
     store.save(pet, [dayEnded], NOW);

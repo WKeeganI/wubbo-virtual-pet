@@ -1,15 +1,19 @@
 import {
   createRng,
   digestTitle,
+  asleep,
+  hear,
   interact,
   tick,
   type BrainEvent,
   type InteractionKind,
   type PetState,
+  type Said,
   type World,
   writeDigest,
 } from "@wubbo/brain";
 import { logLinesFor, type DigestEntry, type LogLine } from "@wubbo/shared";
+import type { SayOutcome } from "../pet-view.ts";
 
 export interface PetSimOptions {
   readonly pet: PetState;
@@ -43,6 +47,8 @@ export interface PetSim {
   setSpeed(speed: Speed): void;
   /** A visitor feeds, pats or throws the pet its ball. */
   interact(kind: InteractionKind): void;
+  /** A visitor says something (sentence builder): the pet's reply, or why not. */
+  say(said: Said): SayOutcome;
 }
 
 /**
@@ -113,7 +119,18 @@ export function createPetSim(options: PetSimOptions): PetSim {
       speed = newSpeed;
     },
 
+    say(said) {
+      // Any whole number picks its words: the browser may use real randomness.
+      const result = hear(state, said, world, nowMs, Math.floor(Math.random() * 1000));
+      if (!result.ok) return { error: result.error };
+      state = result.state;
+      record([result.event]);
+      return { reply: result.reply };
+    },
+
     interact(kind) {
+      // Asleep for the night, it's left be (the HUD greys out the buttons too).
+      if (asleep(state) === "night") return;
       const result = interact(state, kind, nowMs);
       state = result.state;
       record([result.event]);

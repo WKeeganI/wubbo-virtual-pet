@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildDigest, digestTitle, newDay, tally, type DigestFacts, type Today } from "./digest.ts";
 import { digestStory, writeDigest } from "./digest-story.ts";
+import { hear } from "./hear.ts";
 import type { Decision } from "./scoring.ts";
 import type { BrainEvent } from "./events.ts";
 import { createPet } from "./pet.ts";
@@ -218,6 +219,10 @@ describe("the Daily Digest", () => {
     opinions: [],
     longing: null,
     milestones: [],
+    mostWanted: null,
+    leastWanted: null,
+    kindWords: 0,
+    topQuestion: null,
   };
   const texts = (f: DigestFacts) => digestStory(f, "Pebble").lines.map((line) => line.text);
 
@@ -336,5 +341,56 @@ describe("the Daily Digest", () => {
       expect(story.lines.at(-1)?.text.startsWith("Mochi ")).toBe(true);
       expect(writeDigest(digest, "Mochi")).not.toContain("Wubbo");
     }
+  });
+});
+
+describe("what visitors said, in the Daily Digest", () => {
+  const playful = createPet({ name: "Pebble", personality: { playful: 1 } });
+  const world = createStarterWorld();
+  /** A day in which visitors said these things to the pet. */
+  const dayHearing = (said: { shape: string; words: string[] }[]) => {
+    let pet = { ...playful, today: newDay(7 * HOUR_MS) };
+    const events: BrainEvent[] = [];
+    for (const one of said) {
+      const result = hear(pet, one, world, 10 * HOUR_MS, 0);
+      if (!result.ok) throw new Error(result.error);
+      pet = result.state;
+      events.push(result.event);
+    }
+    return buildDigest(pet.today, 22 * HOUR_MS, noNight, DEFAULT_TUNING);
+  };
+
+  it("names the most and least wanted, how many asked, and what the pet thinks", () => {
+    const facts = dayHearing([
+      { shape: "should", words: ["build-a-snowman"] },
+      { shape: "should", words: ["build-a-snowman"] },
+      { shape: "there-should-be", words: ["a-castle", "place-the-deep-forest"] },
+      { shape: "doesnt-like", words: ["here-the-rain"] },
+    ]);
+    expect(facts.mostWanted).toEqual({ about: "build a snowman", count: 2, opinion: "loves" });
+    expect(facts.leastWanted).toMatchObject({ about: "the rain", count: 1 });
+    const lines = digestStory(facts, "Pebble").lines.map((l) => l.text);
+    expect(lines).toContain(
+      "Most wanted today: build a snowman (2 visitors asked). Pebble loves the idea!",
+    );
+  });
+
+  it("counts kind words, and tells the question asked most with its answer", () => {
+    const facts = dayHearing([
+      { shape: "compliment", words: ["compliment-cute"] },
+      { shape: "compliment", words: ["compliment-fluffy"] },
+      { shape: "favourite", words: ["topic-food"] },
+    ]);
+    expect(facts.kindWords).toBe(2);
+    expect(facts.topQuestion?.sentence).toBe("What's your favourite food?");
+    const lines = digestStory(facts, "Pebble").lines.map((l) => l.text);
+    expect(lines).toContain("2 visitors said kind things. Pebble is walking a little taller.");
+    expect(lines.some((l) => l.startsWith("Asked most: “What's your favourite food?”"))).toBe(true);
+  });
+
+  it("says nothing about visitors on a day nobody said anything", () => {
+    const facts = dayHearing([]);
+    expect([facts.mostWanted, facts.leastWanted, facts.topQuestion]).toEqual([null, null, null]);
+    expect(facts.kindWords).toBe(0);
   });
 });

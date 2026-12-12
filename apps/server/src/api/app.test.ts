@@ -3,6 +3,7 @@ import {
   errorResponseSchema,
   feedResponseSchema,
   memoriesResponseSchema,
+  sayResponseSchema,
   snapshotSchema,
   streamMessageSchemas,
 } from "@wubbo/shared";
@@ -27,6 +28,7 @@ function setUp(
     behindCloudflare?: boolean;
     maxStreams?: number;
     maxStreamsPerVisitor?: number;
+    say?: { perVisitorPerDay: number; logsPerDay: number; maxTracked: number };
   } = {},
 ) {
   let nowMs = BORN;
@@ -55,6 +57,7 @@ function setUp(
     ...(options.maxStreamsPerVisitor === undefined
       ? {}
       : { maxStreamsPerVisitor: options.maxStreamsPerVisitor }),
+    ...(options.say ? { say: options.say } : {}),
   });
   return {
     app,
@@ -117,6 +120,46 @@ describe("API", () => {
     expect(digests[0]?.title).toBe("Pebble's Daily Digest");
     expect(digests[0]?.text).toMatch(/Pebble (ate|didn.t eat)/);
     expect(store.recentDigests(1, 10).length).toBe(digests.length);
+  });
+
+  it("POST /say gets the pet's reply, puts it in its log and counts the wish", async () => {
+    const { app, loop, store } = setUp();
+    const said = { shape: "should", words: ["build-a-snowman"] };
+    const response = await app.request("/api/v1/say", post(said));
+    expect(response.status).toBe(200);
+    const { reply } = sayResponseSchema.parse(await response.json());
+    // Its words are picked at random from a few; every one is about the snowman.
+    expect(reply.toLowerCase()).toContain("build a snowman");
+    expect(loop.feed(1)[0]?.text).toContain("Pebble, you should build a snowman.");
+    expect(store.topWishes(1, 5)).toEqual([
+      expect.objectContaining({ shape: "should", words: ["build-a-snowman"], count: 1 }),
+    ]);
+  });
+
+  it("POST /say counts a visitor once per wish a day, and stops them after their allowance", async () => {
+    const { app, store } = setUp({
+      say: { perVisitorPerDay: 3, logsPerDay: 100, maxTracked: 100 },
+    });
+    const said = post({ shape: "should", words: ["build-a-snowman"] });
+    const statuses: number[] = [];
+    for (let i = 0; i < 4; i++) statuses.push((await app.request("/api/v1/say", said)).status);
+    expect(statuses).toEqual([200, 200, 200, 429]);
+    expect(store.topWishes(1, 5)[0]?.count).toBe(1);
+  });
+
+  it("POST /say refuses words that aren't from the list, or don't fit", async () => {
+    const { app } = setUp();
+    for (const body of [
+      { shape: "should", words: ["eat-the-moon"] },
+      { shape: "should", words: ["compliment-cute"] },
+      { shape: "shout", words: [] },
+      { shape: "should", words: ["a", "b", "c"] },
+      { text: "hello" },
+    ]) {
+      const response = await app.request("/api/v1/say", post(body));
+      expect(response.status).toBe(400);
+      errorResponseSchema.parse(await response.json());
+    }
   });
 
   it("POST /interactions feeds the pet", async () => {

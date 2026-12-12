@@ -41,7 +41,7 @@ import { createCamp } from "./camp.ts";
 import { createProps } from "./props.ts";
 import { createClouds } from "./clouds.ts";
 import { createPrecipitation } from "./precipitation.ts";
-import { fishingFacing, nearestWater, rowingBoat } from "./outings.ts";
+import { fishingFacing, nearestWater, rowingBoat, swimmingPose } from "./outings.ts";
 import { alongGround, placePet } from "./placement.ts";
 import { orient, standOn, toVector } from "./planet-frame.ts";
 import { buildingsOf } from "./buildings.ts";
@@ -313,6 +313,8 @@ export async function createGardenScene(
   planet.add(boatMesh);
   /** When the current boat trip started (seconds into the page), so the boat rows on smoothly. */
   let rowingSince: number | null = null;
+  /** When the current swim started, likewise. */
+  let swimmingSince: number | null = null;
   /** Which way the pet is drawn facing (eased towards where it's heading), along the ground. */
   let facing: Point = directionAt(focus, 0);
   let elapsed = 0;
@@ -654,16 +656,37 @@ export async function createGardenScene(
           ? activity.commitment.objectId
           : null;
       const building = insideKind ? buildings.find((b) => b.kind === insideKind) : undefined;
+      // Swimming: the brain has it at the water's edge; it's drawn out in the water, paddling,
+      // low enough to be half under, bobbing gently.
+      const swimFrom =
+        activity.kind === "performing" &&
+        activity.commitment.objectId === null &&
+        activity.commitment.action.id === "swim"
+          ? activity.commitment.target
+          : null;
+      const swimLake = swimFrom ? nearestWater(swimFrom, currentWorld.waters) : null;
+      if (swimFrom && swimLake) swimmingSince ??= elapsed;
+      else swimmingSince = null;
+      const swim =
+        swimFrom && swimLake && swimmingSince !== null
+          ? swimmingPose(swimLake, swimFrom, elapsed - swimmingSince)
+          : null;
       const placement = building
         ? building.inside
         : boat && rowing
           ? // Sat in the boat, out on the water.
             { position: boat.position, lift: 0.3, facing: directionAt(boat.position, boat.facing) }
-          : facingTheLake(
-              state,
-              currentWorld.waters,
-              placePet(state, facing, { objects: currentWorld.objects, lastDrawn: petSpot }),
-            );
+          : swim
+            ? {
+                position: swim.position,
+                lift: -0.38 + Math.sin(elapsed * 2.1) * 0.04,
+                facing: directionAt(swim.position, swim.facing),
+              }
+            : facingTheLake(
+                state,
+                currentWorld.waters,
+                placePet(state, facing, { objects: currentWorld.objects, lastDrawn: petSpot }),
+              );
       // Turn the short way round towards where it's heading, eased.
       const up = frameAt(placement.position).up;
       const current = alongGround(placement.position, facing);

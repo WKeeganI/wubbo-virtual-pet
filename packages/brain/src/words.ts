@@ -147,6 +147,14 @@ export function sentenceText(sentence: Sentence, petName: string): string {
   return /[!?.]$/.test(text) ? text : `${text}.`;
 }
 
+/**
+ * What a wish or a removal is about, in plain words: "build a snowman", "a castle in the deep
+ * forest", "the rain". (Its words' texts, joined as the sentence joins them.)
+ */
+export function wishText(sentence: Sentence): string {
+  return sentence.words.map((w) => w.text).join(" in ");
+}
+
 /** How many results a search returns. */
 const SEARCH_LIMIT = 30;
 

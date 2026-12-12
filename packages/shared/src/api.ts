@@ -97,6 +97,20 @@ export const INTERACTION_KINDS = [
 export const interactionRequestSchema = z.strictObject({ kind: z.enum(INTERACTION_KINDS) });
 export type InteractionRequest = z.infer<typeof interactionRequestSchema>;
 
+/**
+ * `POST /api/v1/say`: a sentence from the sentence builder, as a shape and word ids (never
+ * text). The brain checks they're real and fit (`checkSaid`); this only keeps them small.
+ */
+export const sayRequestSchema = z.strictObject({
+  shape: z.string().max(40),
+  words: z.array(z.string().max(60)).max(2),
+});
+export type SayRequest = z.infer<typeof sayRequestSchema>;
+
+/** What the pet said back. */
+export const sayResponseSchema = z.strictObject({ reply: z.string() });
+export type SayResponse = z.infer<typeof sayResponseSchema>;
+
 /** The body of every error response. */
 export const errorResponseSchema = z.strictObject({ error: z.string() });
 export type ErrorResponse = z.infer<typeof errorResponseSchema>;

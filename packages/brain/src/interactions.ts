@@ -21,7 +21,21 @@ export const INTERACTIONS = {
 
 export type InteractionKind = keyof typeof INTERACTIONS;
 
-/** Applies a visitor's interaction to the pet. */
+/** Whether the pet is asleep: for the night (camping, in a cottage...), or just a nap. */
+export function asleep(state: PetState, tuning: Tuning = DEFAULT_TUNING): "night" | "nap" | null {
+  const { activity } = state;
+  if (activity.kind !== "performing") return null;
+  const id = activity.commitment.action.id;
+  if (tuning.sleepActionIds.includes(id)) return "night";
+  if (tuning.napActionIds.includes(id)) return "nap";
+  return null;
+}
+
+/**
+ * Applies a visitor's interaction to the pet. A pat or a snack wakes it from a nap (it decides
+ * afresh); asleep for the night, visitors should leave it be (see `asleep`: the server and the
+ * page don't offer it).
+ */
 export function interact(
   state: PetState,
   kind: InteractionKind,
@@ -29,8 +43,14 @@ export function interact(
   tuning: Tuning = DEFAULT_TUNING,
 ): { readonly state: PetState; readonly event: BrainEvent } {
   const interaction = INTERACTIONS[kind];
-  const event: BrainEvent = { type: "interacted", atMs: nowMs, kind, label: interaction.label };
-  const fed = { ...state, needs: applyNeedChanges(state.needs, interaction.effects, 1) };
+  const woken = asleep(state, tuning) === "nap";
+  const label = woken ? `${interaction.label} and woke up from its nap` : interaction.label;
+  const event: BrainEvent = { type: "interacted", atMs: nowMs, kind, label };
+  const fed = {
+    ...state,
+    needs: applyNeedChanges(state.needs, interaction.effects, 1),
+    ...(woken ? { activity: { kind: "idle" as const } } : {}),
+  };
   // A visit is memorable. (It can't end the day: only sleep or the next tick can.)
   return { state: observe(fed, [event], nowMs, tuning).state, event };
 }

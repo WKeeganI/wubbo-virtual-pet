@@ -1,10 +1,43 @@
 import { describe, expect, it } from "vitest";
 import { describeEvent } from "./describe.ts";
-import { ballLanding, interact, moveObject } from "./interactions.ts";
-import { createPet } from "./pet.ts";
+import { asleep, ballLanding, interact, moveObject } from "./interactions.ts";
+import { createPet, type PetState } from "./pet.ts";
 import { isWalkable } from "./paths.ts";
 import { distance, offset } from "./planet.ts";
 import { createStarterWorld, HOME } from "./starter-world.ts";
+
+/** A pet doing `actionId` on the spot, for a while yet. */
+function doing(actionId: string): PetState {
+  const pet = createPet({ name: "Pebble" });
+  const action = { id: actionId, label: actionId, durationSeconds: 3600, effects: {}, tags: [] };
+  return {
+    ...pet,
+    activity: {
+      kind: "performing",
+      commitment: { action, objectId: null, target: pet.position, path: [] },
+      remainingSeconds: 1800,
+    },
+  };
+}
+
+describe("visitors and a sleeping pet", () => {
+  it("knows a nap from a night's sleep", () => {
+    expect(asleep(doing("nap"))).toBe("nap");
+    expect(asleep(doing("sleep"))).toBe("night");
+    expect(asleep(doing("umbrella-sleep"))).toBe("night");
+    expect(asleep(doing("play"))).toBeNull();
+  });
+
+  it("a pat or a snack wakes it from a nap, and it decides what to do next", () => {
+    const { state, event } = interact(doing("nap"), "pet", 0);
+    expect(state.activity).toEqual({ kind: "idle" });
+    expect(event).toMatchObject({ label: "got a pat and woke up from its nap" });
+  });
+
+  it("doesn't wake it from anything else", () => {
+    expect(interact(doing("play"), "feed", 0).state.activity.kind).toBe("performing");
+  });
+});
 
 describe("visitor interactions", () => {
   it("feeding a hungry pet fills it up a bit", () => {
@@ -26,7 +59,7 @@ describe("visitor interactions", () => {
       activity: {
         kind: "performing" as const,
         commitment: {
-          action: { id: "nap", label: "napping", durationSeconds: 60, effects: {}, tags: [] },
+          action: { id: "sit", label: "sitting", durationSeconds: 60, effects: {}, tags: [] },
           objectId: null,
           target: pet.position,
           path: [],

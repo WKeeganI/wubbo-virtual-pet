@@ -58,6 +58,33 @@ export function rowingBoat(lake: Water, shore: Point, seconds: number): Pose {
   return { position, facing: bearing(position, lake.at) - (Math.PI / 2) * turned };
 }
 
+/** How far out from the shore the pet swims, metres, round a little circle this big. */
+const SWIM_OUT = 3;
+const SWIM_CIRCLE = 1.2;
+/** How fast it paddles round, radians a second: a lap every half a minute or so. */
+const SWIM_SPEED = 0.22;
+/** How long it takes to wade out from the shore to its circle, seconds. */
+const WADE_SECONDS = 3;
+
+/**
+ * The pet swimming, `seconds` after it got in at `shore`: it wades out a few metres, then
+ * paddles slowly round a little circle there, facing the way it's going.
+ */
+export function swimmingPose(lake: Water, shore: Point, seconds: number): Pose {
+  const out = bearing(lake.at, shore);
+  const middle = travel(lake.at, out, Math.max(lake.radius * 0.3, lake.radius - SWIM_OUT));
+  const angle = out + Math.PI + seconds * SWIM_SPEED;
+  const onCircle = travel(middle, angle, SWIM_CIRCLE);
+  const tangent = bearing(onCircle, middle) - Math.PI / 2;
+  if (seconds >= WADE_SECONDS) return { position: onCircle, facing: tangent };
+  // Wading out: from the water's edge towards the circle, easing in.
+  const t = seconds / WADE_SECONDS;
+  const eased = t * t * (3 - 2 * t);
+  const edge = travel(lake.at, out, lake.radius - 0.3);
+  const position = travel(edge, bearing(edge, onCircle), distance(edge, onCircle) * eased);
+  return { position, facing: bearing(position, onCircle) };
+}
+
 /** Which way to look when fishing at `spot`: at the nearest lake, or null if there isn't one. */
 export function fishingFacing(spot: Point, waters: readonly Water[]): number | null {
   const nearest = nearestWater(spot, waters);

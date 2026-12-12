@@ -1,4 +1,5 @@
 import {
+  asleep,
   DEFAULT_TUNING,
   describeActivity,
   digestStory,
@@ -10,16 +11,20 @@ import {
   weatherAt,
   type NeedName,
   type Weather,
+  type Said,
 } from "@wubbo/brain";
 import type { DigestEntry } from "@wubbo/shared";
+import { createSayPanel } from "./say-panel.ts";
 import { loadHudPrefs, saveHudPrefs, type HudPrefs, type PrefsStorage } from "./hud-prefs.ts";
-import type { PetView } from "../pet-view.ts";
+import type { PetView, SayOutcome } from "../pet-view.ts";
 import { SPEEDS, type Speed } from "../sim/pet-sim.ts";
 
 export interface HudHandlers {
   readonly onFeed: () => void;
   readonly onPat: () => void;
   readonly onDigest: () => void;
+  /** A visitor says something to the pet: resolves to its reply, or why not. */
+  readonly onSay: (said: Said) => Promise<SayOutcome>;
   /** Take me to the pet: a few steps from it, facing it. */
   readonly onFindPet: () => void;
   /** Start or stop flying. */
@@ -132,6 +137,7 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
       <div class="actions">
         <button type="button" data-action="feed">🍎 Feed</button>
         <button type="button" data-action="pat">🤚 Pat</button>
+        <button type="button" data-action="say">💬 Say something</button>
         <button type="button" data-action="digest">📰 Daily Digest</button>
         <button type="button" data-action="find" title="Take me to the pet (F)">📍 Find</button>
         <button type="button" data-action="fly" title="Fly (G): Space to climb, Q or C to sink">🪽 Fly</button>
@@ -184,9 +190,16 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
   });
   const speedButtons = [...root.querySelectorAll<HTMLButtonElement>("[data-speed]")];
 
-  find(root, '[data-action="feed"]').addEventListener("click", handlers.onFeed);
-  find(root, '[data-action="pat"]').addEventListener("click", handlers.onPat);
+  const feedButton = findButton(root, '[data-action="feed"]');
+  const patButton = findButton(root, '[data-action="pat"]');
+  feedButton.addEventListener("click", handlers.onFeed);
+  patButton.addEventListener("click", handlers.onPat);
   find(root, '[data-action="digest"]').addEventListener("click", handlers.onDigest);
+  // Made after the digest panel is found above (it's the HUD's first <dialog>).
+  const sayPanel = createSayPanel(root, handlers.onSay);
+  find(root, '[data-action="say"]').addEventListener("click", () => {
+    sayPanel.open(name.textContent);
+  });
   const findButtonEl = findButton(root, '[data-action="find"]');
   findButtonEl.addEventListener("click", () => {
     // Don't leave the button focused: Space is jump, not "click this again".
@@ -292,7 +305,9 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
   // "H" hides or shows everything and "F" takes you to the pet, unless the digest is open or
   // a modifier key is held.
   window.addEventListener("keydown", (event) => {
-    if (event.ctrlKey || event.metaKey || event.altKey || event.repeat || digestPanel.open) return;
+    // Not while a panel's open: its keys are for typing (searching for a word, say).
+    const panelOpen = root.querySelector("dialog[open]") !== null;
+    if (event.ctrlKey || event.metaKey || event.altKey || event.repeat || panelOpen) return;
     const key = event.key.toLowerCase();
     if (key === "h") changePrefs({ hidden: !prefs.hidden });
     if (key === "f") handlers.onFindPet();
@@ -318,6 +333,13 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
       const sky = weatherIcon(weatherAt(view.world, state.position, view.nowMs));
       clock.textContent = `${timeOfDayIcon(view.nowMs)}${sky} ${formatSimTime(view.nowMs)}`;
       activity.textContent = describeActivity(state);
+      // Asleep for the night, visitors leave it be: no snacks or pats till morning.
+      const sleeping = asleep(state) === "night";
+      const sleepingTitle = sleeping ? `${state.name} is asleep for the night` : "";
+      for (const button of [feedButton, patButton]) {
+        button.disabled = sleeping;
+        button.title = sleepingTitle;
+      }
       const loves = favourite(state.memory, DEFAULT_TUNING);
       favouriteLine.hidden = loves === null;
       favouriteLine.textContent = loves ? `♥ Favourite thing: ${loves.label}` : "";

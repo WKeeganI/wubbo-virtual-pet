@@ -233,6 +233,26 @@ const weatherMomentSchema = z.strictObject({
   falling: z.enum(["rain", "snow"]),
   label: z.string(),
 });
+const opinionSchema = z.enum(["loves", "likes", "meh", "notKeen", "curious"]);
+const heardTodaySchema = z.strictObject({
+  wishes: z.array(
+    z.strictObject({
+      about: z.string(),
+      remove: z.boolean(),
+      count: z.number(),
+      opinion: opinionSchema.nullable(),
+    }),
+  ),
+  kindWords: z.number(),
+  questions: z.array(
+    z.strictObject({ sentence: z.string(), answer: z.string(), count: z.number() }),
+  ),
+});
+const wantedTodaySchema = z.strictObject({
+  about: z.string(),
+  count: z.number(),
+  opinion: opinionSchema.nullable(),
+});
 const visitorsSchema = z.strictObject({
   feed: z.number(),
   pet: z.number(),
@@ -261,6 +281,7 @@ const todaySchema: z.ZodType<Today> = z.strictObject({
   places: z.array(biomeSchema).default([]),
   firsts: z.array(biomeSchema).default([]),
   weather: z.array(weatherMomentSchema).default([]),
+  heard: heardTodaySchema.default({ wishes: [], kindWords: 0, questions: [] }), // 11 Dec 2026
 });
 
 /** The facts of one day, as the brain gathered them for the Daily Digest. */
@@ -299,6 +320,14 @@ export const digestFactsSchema: z.ZodType<DigestFacts> = z.strictObject({
       ]),
     )
     .default([]),
+  // Added 11 Dec 2026 with the sentence builder.
+  mostWanted: wantedTodaySchema.nullable().default(null),
+  leastWanted: wantedTodaySchema.nullable().default(null),
+  kindWords: z.number().default(0),
+  topQuestion: z
+    .strictObject({ sentence: z.string(), answer: z.string() })
+    .nullable()
+    .default(null),
 });
 
 export const petStateSchema: z.ZodType<PetState> = z.strictObject({
@@ -330,6 +359,7 @@ export const petStateSchema: z.ZodType<PetState> = z.strictObject({
     places: [],
     firsts: [],
     weather: [],
+    heard: { wishes: [], kindWords: 0, questions: [] },
   }), // added in M4
   travels: z
     .strictObject({

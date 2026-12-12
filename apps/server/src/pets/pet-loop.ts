@@ -1,7 +1,15 @@
-import type { BrainEvent, InteractionKind } from "@wubbo/brain";
+import { checkSaid, type BrainEvent, type InteractionKind, type Said } from "@wubbo/brain";
 import type { DigestEntry, LogLine, PetSnapshot, StreamMessage } from "@wubbo/shared";
-import type { InteractResult, LivePet } from "./live-pet.ts";
+import type { HearResult, InteractResult, LivePet } from "./live-pet.ts";
 import type { PetStore } from "./pet-store.ts";
+
+/** What the spam guard decided about a sentence (see say-gate.ts). */
+export interface SayCounts {
+  /** Count it towards its wish: the visitor's first time today. */
+  readonly counts: boolean;
+  /** Put it in the pet's log and day. */
+  readonly logs: boolean;
+}
 
 export interface PetLoopOptions {
   readonly live: LivePet;
@@ -30,6 +38,8 @@ export interface PetLoop {
   /** The latest Daily Digests, newest first. */
   digests(limit: number): DigestEntry[];
   interact(kind: InteractionKind): InteractResult;
+  /** A visitor says something; `counts` says what of it to keep. */
+  say(said: Said, counts: SayCounts): HearResult;
   /** Calls `listener` with every update until the returned function is called. */
   subscribe(listener: StreamListener): () => void;
   /** Brings the pet up to the current time. The timer calls this; so do the tests. */
@@ -116,6 +126,26 @@ export function createPetLoop(options: PetLoopOptions): PetLoop {
     snapshot: () => live.snapshot(),
     feed: (limit) => live.log(limit),
     digests: (limit) => store.recentDigests(live.id, limit),
+
+    say(said, counts) {
+      // Any whole number picks its words; the server may use real randomness (the brain can't).
+      const variant = Math.floor(Math.random() * 1000);
+      const result = live.hear(said, counts.logs, variant);
+      if (!result.ok) return result;
+      broadcastLines(result.lines);
+      if (counts.logs) broadcastTick();
+      // Wishes and removals are counted for the wish list; kind words and questions aren't.
+      const sentence = checkSaid(said);
+      const purpose = "error" in sentence ? null : sentence.shape.purpose;
+      if (counts.counts && (purpose === "wish" || purpose === "remove")) {
+        try {
+          store.countWish(live.id, said, now());
+        } catch (error) {
+          log(`Couldn't count a wish: ${String(error)}`);
+        }
+      }
+      return result;
+    },
 
     interact(kind) {
       const result = live.interact(kind);

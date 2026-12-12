@@ -1,6 +1,12 @@
 import { bearing, createStarterWorld, distance, travel } from "@wubbo/brain";
 import { describe, expect, it } from "vitest";
-import { campfireStrength, fishingFacing, nearestWater, rowingBoat } from "./outings.ts";
+import {
+  campfireStrength,
+  fishingFacing,
+  nearestWater,
+  rowingBoat,
+  swimmingPose,
+} from "./outings.ts";
 
 const world = createStarterWorld();
 const [lake, bigLake] = world.waters;
@@ -42,6 +48,22 @@ describe("the pet's boat", () => {
     expect(nearestWater(byTheBigLake, world.waters)).toBe(bigLake);
     expect(nearestWater(shore, world.waters)).toBe(lake);
     expect(nearestWater(shore, [])).toBeNull();
+  });
+});
+
+describe("swimming", () => {
+  it("wades out from where it got in, then paddles round a little circle a few metres out", () => {
+    const start = swimmingPose(lake, shore, 0).position;
+    expect(distance(start, shore)).toBeLessThan(2);
+    for (const seconds of [5, 20, 40, 60]) {
+      const { position } = swimmingPose(lake, shore, seconds);
+      // In the water, near where it got in.
+      expect(distance(position, lake.at)).toBeLessThan(lake.radius);
+      expect(distance(position, shore)).toBeLessThan(7);
+    }
+    expect(
+      distance(swimmingPose(lake, shore, 10).position, swimmingPose(lake, shore, 20).position),
+    ).toBeGreaterThan(0.5);
   });
 });
 

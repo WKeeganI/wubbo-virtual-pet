@@ -4,7 +4,9 @@ import type { BrainEvent } from "./events.ts";
 import type { InteractionKind } from "./interactions.ts";
 import { isSleepKey, type Like, type Moment } from "./memory.ts";
 import type { NeedName } from "./needs.ts";
+import type { Opinion } from "./hear.ts";
 import type { Lifetime, Travels } from "./pet.ts";
+import { checkSaid, wishText } from "./words.ts";
 import type { Tuning } from "./tuning.ts";
 import { activityOf, type ActionTag } from "./world.ts";
 import type { Falling } from "./weather.ts";
@@ -23,6 +25,29 @@ export interface WeatherMoment {
   readonly falling: Exclude<Falling, "none">;
   readonly label: string;
 }
+
+/** What visitors said today with the sentence builder, tallied. */
+export interface HeardToday {
+  /** Wishes and things to remove: what it's about, how many asked, what the pet thinks. */
+  readonly wishes: readonly {
+    readonly about: string;
+    readonly remove: boolean;
+    readonly count: number;
+    readonly opinion: Opinion | null;
+  }[];
+  /** How many times it was told something nice. */
+  readonly kindWords: number;
+  /** Questions it was asked, how often, and its answer. */
+  readonly questions: readonly {
+    readonly sentence: string;
+    readonly answer: string;
+    readonly count: number;
+  }[];
+}
+
+const NOTHING_HEARD: HeardToday = { wishes: [], kindWords: 0, questions: [] };
+/** Enough different wishes and questions for a digest. */
+const HEARD_LIMIT = 30;
 
 /** When a need ran low (or out). */
 export interface NeedMoment {
@@ -55,6 +80,8 @@ export interface Today {
   readonly firsts: readonly Biome[];
   /** What it did in the rain or snow, sheltered or not minding it (each once). */
   readonly weather: readonly WeatherMoment[];
+  /** What visitors said to it. */
+  readonly heard: HeardToday;
 }
 
 export function newDay(startedMs: number | null, previousDay = 0): Today {
@@ -69,7 +96,34 @@ export function newDay(startedMs: number | null, previousDay = 0): Today {
     places: [],
     firsts: [],
     weather: [],
+    heard: NOTHING_HEARD,
   };
+}
+
+/** Adds something a visitor said to the day's tally. */
+function tallyHeard(heard: HeardToday, event: Extract<BrainEvent, { type: "heard" }>): HeardToday {
+  const sentence = checkSaid(event);
+  if ("error" in sentence) return heard;
+  const { purpose } = sentence.shape;
+  if (purpose === "compliment") return { ...heard, kindWords: heard.kindWords + 1 };
+  if (purpose === "question") {
+    const known = heard.questions.find((q) => q.sentence === event.sentence);
+    const questions = known
+      ? heard.questions.map((q) =>
+          q === known ? { ...q, count: q.count + 1, answer: event.reply } : q,
+        )
+      : [...heard.questions, { sentence: event.sentence, answer: event.reply, count: 1 }];
+    return { ...heard, questions: questions.slice(0, HEARD_LIMIT) };
+  }
+  const about = wishText(sentence);
+  const remove = purpose === "remove";
+  const known = heard.wishes.find((w) => w.about === about && w.remove === remove);
+  const wishes = known
+    ? heard.wishes.map((w) =>
+        w === known ? { ...w, count: w.count + 1, opinion: event.opinion } : w,
+      )
+    : [...heard.wishes, { about, remove, count: 1, opinion: event.opinion }];
+  return { ...heard, wishes: wishes.slice(0, HEARD_LIMIT) };
 }
 
 /** Enough weather moments for a digest. */
@@ -145,8 +199,9 @@ export function tally(today: Today, event: BrainEvent): Today {
       if (today.weather.length >= WEATHER_MOMENT_LIMIT) return today;
       return { ...today, weather: [...today.weather, { falling, label }] };
     }
-    case "started":
     case "heard":
+      return { ...today, heard: tallyHeard(today.heard, event) };
+    case "started":
     case "dayEnded":
       return today;
   }
@@ -189,6 +244,20 @@ export interface DigestFacts {
   readonly longing: { readonly biome: Biome; readonly days: number | null } | null;
   /** Lifetime totals it passed today. */
   readonly milestones: readonly Milestone[];
+  /** The wish and the removal visitors asked for most today, if any. */
+  readonly mostWanted: WantedToday | null;
+  readonly leastWanted: WantedToday | null;
+  /** How many times it was told something nice today. */
+  readonly kindWords: number;
+  /** The question it was asked most today, and its answer. */
+  readonly topQuestion: { readonly sentence: string; readonly answer: string } | null;
+}
+
+/** A wish (or a removal) from today: what it's about, how many asked, what the pet thinks. */
+export interface WantedToday {
+  readonly about: string;
+  readonly count: number;
+  readonly opinion: Opinion | null;
 }
 
 /** A lifetime total worth celebrating. */
@@ -229,6 +298,12 @@ const LONGED_FOR_FIRST: readonly Biome[] = ["desert", "snow", "beach", "forest",
 const WALKED_KM = [1, 5, 10, 25, 50, 100];
 /** Activity milestones, times done (it explores dozens of times a day, so they start high). */
 const ACTIVITY_COUNTS = [50, 100, 250, 500, 1000, 2500];
+
+/** The most-asked of today's wishes (the first asked, if tied), or null. */
+function mostAsked(wishes: HeardToday["wishes"]): WantedToday | null {
+  const top = [...wishes].sort((a, b) => b.count - a.count)[0];
+  return top ? { about: top.about, count: top.count, opinion: top.opinion } : null;
+}
 
 /** The totals after a day: today's distance and activities added to the life before it. */
 export function addDay(lifetime: Lifetime, today: Today): Lifetime {
@@ -349,6 +424,13 @@ export function buildDigest(
     opinions,
     longing: longingFor(context.travels, toMs),
     // The walk, and the biggest activity milestone: one of each a day at most.
+    mostWanted: mostAsked(today.heard.wishes.filter((w) => !w.remove)),
+    leastWanted: mostAsked(today.heard.wishes.filter((w) => w.remove)),
+    kindWords: today.heard.kindWords,
+    topQuestion: (() => {
+      const top = [...today.heard.questions].sort((a, b) => b.count - a.count)[0];
+      return top ? { sentence: top.sentence, answer: top.answer } : null;
+    })(),
     milestones: [
       ...(walked ? [walked] : []),
       ...activityMilestones

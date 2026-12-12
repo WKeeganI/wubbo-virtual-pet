@@ -157,6 +157,11 @@ export function createPetMesh(): PetMesh {
       case "fish":
         // Settled on the bank, watching the float.
         return { hop: 0, squash: 0.9 + breathe, lean: 0.12, eyesOpen: 0.85 };
+      case "swim": {
+        // Paddling: a little bob and a lean into each stroke.
+        const stroke = Math.sin(t * 4.2);
+        return { hop: 0, squash: 0.94 + stroke * 0.03, lean: 0.12 + stroke * 0.06, eyesOpen: 1 };
+      }
       case "row":
         // Sitting in the boat, rocking with each stroke.
         return { hop: 0, squash: 0.88, lean: Math.sin(t * 2.2) * 0.14, eyesOpen: 1 };

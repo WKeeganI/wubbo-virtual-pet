@@ -4,21 +4,24 @@ import {
   type InteractionKind,
   type PetState,
   type Point,
+  type Said,
   type World,
 } from "@wubbo/brain";
 import {
   API_PREFIX,
   digestsResponseSchema,
   errorResponseSchema,
+  sayResponseSchema,
   STREAM_EVENT_NAMES,
   streamMessageSchemas,
   type DigestEntry,
   type InteractionRequest,
   type LogLine,
   type PetSnapshot,
+  type SayRequest,
 } from "@wubbo/shared";
 import type { ZodType } from "zod";
-import type { PetView } from "../pet-view.ts";
+import type { PetView, SayOutcome } from "../pet-view.ts";
 import { smoothPosition } from "./smoothing.ts";
 
 export type ConnectionStatus = "live" | "reconnecting";
@@ -30,6 +33,8 @@ export interface ServerPet extends PetView {
   advance(dtSeconds: number): void;
   /** Asks the server to do something for the pet. Resolves to an error message, or null. */
   interact(kind: InteractionKind): Promise<string | null>;
+  /** Says something to the pet (sentence builder). Resolves to its reply, or why not. */
+  say(said: Said): Promise<SayOutcome>;
   /** The latest Daily Digests from the server, newest first. */
   loadDigests(): Promise<DigestEntry[]>;
   onStatusChange(listener: (status: ConnectionStatus) => void): void;
@@ -217,6 +222,32 @@ export function connectToServer(timeoutMs = 8000): Promise<ServerPet> {
             : `The server said no (${response.status.toString()})`;
         } catch {
           return "Couldn't reach the server";
+        }
+      },
+
+      async say(said) {
+        try {
+          const response = await fetch(`${API_PREFIX}/say`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              shape: said.shape,
+              words: [...said.words],
+            } satisfies SayRequest),
+          });
+          const body: unknown = await response.json().catch(() => null);
+          if (response.ok) {
+            const reply = sayResponseSchema.safeParse(body);
+            return reply.success ? { reply: reply.data.reply } : { error: "Odd answer" };
+          }
+          const error = errorResponseSchema.safeParse(body);
+          return {
+            error: error.success
+              ? error.data.error
+              : `The server said no (${response.status.toString()})`,
+          };
+        } catch {
+          return { error: "Couldn't reach the server" };
         }
       },
 

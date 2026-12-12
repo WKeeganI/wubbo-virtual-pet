@@ -19,6 +19,7 @@ import { createMinimap } from "./hud/minimap.ts";
 import { createGardenScene, type GardenScene } from "./scene/garden-scene.ts";
 import { createPetSim } from "./sim/pet-sim.ts";
 import { isStartBiome, startIn } from "./sim/biome-start.ts";
+import { parsePersonalityParam } from "./sim/personality-param.ts";
 
 const DEFAULT_NAME = "Wubbo";
 const MAX_NAME_LENGTH = 24;
@@ -75,6 +76,7 @@ async function serverMode(
       viewHandlers.react("pat");
       void pet.interact("pet").then(report);
     },
+    onSay: (said) => pet.say(said),
     onDigest: () => {
       pet
         .loadDigests()
@@ -146,9 +148,13 @@ function localMode(
     ? startIn(world, STARTER_BIOMES, biome, createRng(seed ^ 0xb10e))
     : null;
 
+  // ?personality=playful=0.5,lazy=-0.2 (as in brain:sim): otherwise an average pet.
+  const personality = parsePersonalityParam(params.get("personality"));
   const sim = createPetSim({
     // (exactOptionalPropertyTypes: leave `position` out rather than pass undefined.)
-    pet: createPet(position ? { name, needs, position } : { name, needs }),
+    pet: createPet(
+      position ? { name, needs, position, personality } : { name, needs, personality },
+    ),
     world,
     seed,
     startMs,
@@ -163,6 +169,7 @@ function localMode(
       viewHandlers.react("pat");
       sim.interact("pet");
     },
+    onSay: (said) => Promise.resolve(sim.say(said)),
     onDigest: () => {
       hud.showDigests(sim.state.name, sim.digests);
     },

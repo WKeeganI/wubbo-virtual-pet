@@ -356,6 +356,127 @@ button:focus-visible {
   background: rgb(255 255 255 / 0.96);
 }
 
+.say-panel {
+  width: min(560px, calc(100vw - 32px));
+  max-height: min(80vh, 720px);
+  overflow: auto;
+  border: 0;
+  color: var(--ink);
+  background: rgb(255 255 255 / 0.97);
+}
+
+.say-panel::backdrop {
+  background: rgb(31 41 55 / 0.25);
+}
+
+.say-panel header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.say-panel h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+/* The sentence shapes: a row of choices that wraps. */
+.say-shapes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.say-shape {
+  font-size: 0.85rem;
+  padding: 5px 10px;
+}
+
+.say-shape[aria-pressed="true"] {
+  background: var(--accent);
+  color: white;
+}
+
+/* The sentence being built: its gaps are buttons. */
+.say-sentence {
+  margin: 0 0 10px;
+  font-size: 1.05rem;
+  line-height: 2.1;
+}
+
+.say-gap {
+  padding: 2px 10px;
+  border-radius: 10px;
+  border: 2px dashed var(--muted);
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+}
+
+.say-gap.filled {
+  border-style: solid;
+  border-color: var(--accent);
+  color: var(--ink);
+  background: rgb(47 158 143 / 0.1);
+}
+
+.say-gap.active {
+  outline: 3px solid rgb(47 158 143 / 0.35);
+}
+
+.say-search {
+  width: 100%;
+  font: inherit;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid rgb(31 41 55 / 0.2);
+}
+
+/* Search results: word chips that wrap, in a box that scrolls. */
+.say-results {
+  list-style: none;
+  margin: 8px 0 12px;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 180px;
+  overflow: auto;
+}
+
+.say-word {
+  font-size: 0.85rem;
+  padding: 5px 10px;
+}
+
+.say-none {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.say-send {
+  background: var(--accent);
+  color: white;
+  font-weight: 600;
+}
+
+.say-send:disabled {
+  background: rgb(31 41 55 / 0.15);
+  color: var(--muted);
+}
+
+.say-reply {
+  margin: 12px 0 0;
+  min-height: 1.4em;
+  font-weight: 600;
+}
+
+.say-reply.problem {
+  color: #b42318;
+}
+
 .digest-panel::backdrop {
   background: rgb(31 41 55 / 0.25);
 }

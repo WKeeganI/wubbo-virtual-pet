@@ -16,3 +16,6 @@ export interface PetView {
   /** The simulation speed, or null when time isn't ours to change (the server's pet). */
   readonly speed: Speed | null;
 }
+
+/** How saying something to the pet went: its reply, or why it couldn't hear it. */
+export type SayOutcome = { readonly reply: string } | { readonly error: string };
