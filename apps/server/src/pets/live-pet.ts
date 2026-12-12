@@ -1,6 +1,8 @@
 import {
   asleep,
   createRng,
+  DEFAULT_TUNING,
+  observe,
   hear,
   interact,
   tick,
@@ -65,6 +67,8 @@ export interface LivePet {
   hear(said: Said, remember: boolean, variant: number): HearResult;
   /** What visitors said lately, and its replies, newest first. */
   mailbag(limit: number): Letter[];
+  /** Tells the pet of something from outside its world (a wish granted): its day and log. */
+  announce(events: readonly BrainEvent[]): void;
   /** Applies name and personality from the config. */
   applySettings(name: string, personality: Personality): void;
   /** The pet as it should be saved, plus the events since the last call. */
@@ -189,6 +193,11 @@ export function createLivePet(options: LivePetOptions): LivePet {
 
     mailbag(limit) {
       return letters.slice(0, limit);
+    },
+
+    announce(events) {
+      state = observe(state, events, simNowMs, DEFAULT_TUNING).state;
+      record(events);
     },
 
     applySettings(name, personality) {

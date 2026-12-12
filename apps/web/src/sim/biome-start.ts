@@ -39,3 +39,17 @@ export function startIn(world: World, biomes: BiomeMap, biome: Biome, rng: Rng):
   };
   return search(deep) ?? search(() => true);
 }
+
+/**
+ * A spot a few metres from a thing in the world (by its id: "castle"), where the pet can
+ * stand, or null if there's no such thing.
+ */
+export function nearThing(world: World, id: string | null): Point | null {
+  const thing = id ? world.objects.find((o) => o.id === id) : undefined;
+  if (!thing) return null;
+  for (let turn = 0; turn < 12; turn++) {
+    const spot = travel(thing.position, (turn / 12) * Math.PI * 2, 5);
+    if (isWalkable(world, spot)) return spot;
+  }
+  return thing.position;
+}

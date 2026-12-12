@@ -1,7 +1,16 @@
-import { digestTitle, writeDigest, type BrainEvent, type PetState, type World } from "@wubbo/brain";
+import {
+  canDo,
+  checkSaid,
+  digestTitle,
+  wishText,
+  writeDigest,
+  type BrainEvent,
+  type PetState,
+  type World,
+} from "@wubbo/brain";
 import { digestFactsSchema, petStateSchema, worldSchema, type DigestEntry } from "@wubbo/shared";
 import { fromFlatSave } from "./world-upgrade.ts";
-import { and, asc, desc, eq, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, lt, sql } from "drizzle-orm";
 import type { Database } from "../db/database.ts";
 import { digests, events, pets, wishes } from "../db/schema.ts";
 
@@ -59,6 +68,17 @@ export interface PetStore {
   countWish(petId: number, wish: SavedWish, nowMs: number): void;
   /** The most-asked wishes, most first (then most recent). */
   topWishes(petId: number, limit: number): WishCount[];
+  /**
+   * Marks as granted the wishes `world` now offers (an update added what they ask for), and
+   * returns them: what each is about, and how many asked.
+   */
+  grantWishes(petId: number, world: World, nowMs: number): GrantedWish[];
+}
+
+export interface GrantedWish {
+  /** "a castle in the deep forest" */
+  readonly about: string;
+  readonly count: number;
 }
 
 /** A wish as visitors said it: a sentence shape and its words' ids. */
@@ -71,6 +91,8 @@ export interface WishCount extends SavedWish {
   readonly count: number;
   /** Real time (Unix ms). */
   readonly lastAskedAt: number;
+  /** When it came true (real time), or null if it hasn't yet. */
+  readonly grantedAt: number | null;
 }
 
 /** "should:build-a-snowman", the same for the same wish every time. */
@@ -231,13 +253,40 @@ export function createPetStore(db: Database): PetStore {
           words: wishes.words,
           count: wishes.count,
           lastAskedAt: wishes.lastAskedAt,
+          grantedAt: wishes.grantedAt,
         })
         .from(wishes)
         .where(eq(wishes.petId, petId))
         .orderBy(desc(wishes.count), desc(wishes.lastAskedAt))
         .limit(limit)
         .all()
-        .map((row) => ({ ...row, lastAskedAt: row.lastAskedAt.getTime() }));
+        .map((row) => ({
+          ...row,
+          lastAskedAt: row.lastAskedAt.getTime(),
+          grantedAt: row.grantedAt?.getTime() ?? null,
+        }));
+    },
+
+    grantWishes(petId, world, nowMs) {
+      const open = db
+        .select({ id: wishes.id, shape: wishes.shape, words: wishes.words, count: wishes.count })
+        .from(wishes)
+        .where(and(eq(wishes.petId, petId), isNull(wishes.grantedAt)))
+        .all();
+      const granted: GrantedWish[] = [];
+      for (const row of open) {
+        const sentence = checkSaid(row);
+        // Only wishes for something new: not removals, and not a word since dropped.
+        if ("error" in sentence || sentence.shape.purpose !== "wish") continue;
+        const [first] = sentence.words;
+        if (!first || !canDo(first, world)) continue;
+        db.update(wishes)
+          .set({ grantedAt: new Date(nowMs) })
+          .where(eq(wishes.id, row.id))
+          .run();
+        granted.push({ about: wishText(sentence), count: row.count });
+      }
+      return granted;
     },
 
     recentDigests(petId, limit) {

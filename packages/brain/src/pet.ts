@@ -1,5 +1,6 @@
 import type { Biome } from "./biomes.ts";
 import type { RecentAction } from "./boredom.ts";
+import { NEWBORN_DISCOVERIES, type Discoveries } from "./discovery.ts";
 import { newDay, type Today } from "./digest.ts";
 import { EMPTY_MEMORY, type Memory } from "./memory.ts";
 import { needsFrom, type Needs } from "./needs.ts";
@@ -59,6 +60,8 @@ export interface PetState {
    * pull towards that activity until it wears off (see hear.ts and `nudgeFor` in scoring.ts).
    */
   readonly nudges: readonly Nudge[];
+  /** The last world it knew, and the new things it's curious about (discovery.ts). */
+  readonly discoveries: Discoveries;
 }
 
 /** A liked suggestion: a small, short-lived pull towards an activity it can do. */
@@ -128,5 +131,6 @@ export function createPet(options: CreatePetOptions): PetState {
     travels: NO_TRAVELS,
     lifetime: NO_LIFETIME,
     nudges: [],
+    discoveries: NEWBORN_DISCOVERIES,
   };
 }

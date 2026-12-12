@@ -23,7 +23,7 @@ const HOUR = 60 * MINUTE;
  * Bump this whenever the layout changes: saved pets in an older layout move to the new one.
  * (7 and 8 were a city planet, tried and reverted.)
  */
-export const STARTER_WORLD_VERSION = 14;
+export const STARTER_WORLD_VERSION = 15;
 
 /** The planet's radius: about 628 m round, room for its biomes. */
 export const PLANET_RADIUS = 100;
@@ -472,7 +472,60 @@ function layOutPlanet(): { obstacles: Obstacle[]; objects: WorldObject[] } {
     const radius = randomBetween(rng, 0.3, 0.75);
     return circle("rock", p, radius, radius * 0.9);
   });
-  return { obstacles: placed.all, objects: [...doors, ...wild] };
+  const castle = addCastle(placed.all, [...doors, ...wild]);
+  return { obstacles: castle.obstacles, objects: castle.objects };
+}
+
+/** Where the castle's door is: deep in the forest, south-east of town, far from everything. */
+const CASTLE_DOOR = travel(HOME, (2 * Math.PI) / 3, 112);
+/** Which way its front faces: back towards town, down its trail. */
+const CASTLE_FACING = bearing(CASTLE_DOOR, HOME);
+const CASTLE_SIZE = { halfWidth: 6, halfDepth: 5, height: 7.5 };
+/** Room round the castle kept clear of trees and rocks, metres. */
+const CASTLE_GROUNDS = 4;
+
+/**
+ * The castle in the deep forest (world 15), the first thing visitors wished for. It's added
+ * after the rest of the planet is laid out, so not a tree elsewhere moves; whatever grew
+ * where it stands, and on its grounds, is cleared. Exploring it is a treat, and on a wet night
+ * it's somewhere dry to sleep (when it's close).
+ */
+function addCastle(
+  obstacles: readonly Obstacle[],
+  objects: readonly WorldObject[],
+): { obstacles: Obstacle[]; objects: WorldObject[] } {
+  const keep: Obstacle = {
+    shape: "box",
+    kind: "castle",
+    at: travel(CASTLE_DOOR, CASTLE_FACING + Math.PI, CASTLE_SIZE.halfDepth + 1.2),
+    facing: CASTLE_FACING,
+    ...CASTLE_SIZE,
+  };
+  const grounds = Math.hypot(CASTLE_SIZE.halfWidth, CASTLE_SIZE.halfDepth) + CASTLE_GROUNDS;
+  const onGrounds = (p: Point) =>
+    distance(p, keep.at) < grounds || distance(p, CASTLE_DOOR) < CASTLE_GROUNDS + 2;
+  const door: WorldObject = {
+    id: "castle",
+    name: "castle",
+    position: CASTLE_DOOR,
+    actions: [
+      {
+        id: "castle",
+        label: "exploring the castle",
+        durationSeconds: 30 * MINUTE,
+        // Bigger than a cottage, with towers to climb: more fun, and a little tiring.
+        effects: { fun: 24, energy: -2 },
+        tags: ["explore", "play"],
+      },
+      { ...SLEEP_INDOORS, label: "sleeping in the castle" },
+    ],
+    sheltered: true,
+    addedIn: 15,
+  };
+  return {
+    obstacles: [...obstacles.filter((o) => !onGrounds(o.at)), keep],
+    objects: [...objects.filter((o) => !onGrounds(o.position)), door],
+  };
 }
 
 /** The long grass has its own seed, so adding it didn't move a single tree. */

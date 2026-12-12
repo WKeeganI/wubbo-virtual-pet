@@ -93,6 +93,8 @@ export const wishes = sqliteTable(
     /** How many times it was asked: once per visitor per day. */
     count: integer("count").notNull(),
     lastAskedAt: integer("last_asked_at", { mode: "timestamp_ms" }).notNull(),
+    /** When an update made it come true (the world now offers it), or null if not yet. */
+    grantedAt: integer("granted_at", { mode: "timestamp_ms" }),
   },
   (table) => [uniqueIndex("wishes_pet_id_key_idx").on(table.petId, table.key)],
 );

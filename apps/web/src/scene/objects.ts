@@ -233,7 +233,7 @@ function unknownObject(): THREE.Group {
   return group;
 }
 
-/** Art for each one-of-a-kind object, by its id (none yet: the first cottage has a doormat). */
+/** Art for each one-of-a-kind object, by its id (none yet: buildings have a doormat, by name). */
 const BUILDERS: Readonly<Record<string, () => THREE.Group>> = {};
 /**
  * Art for objects there are many of, by name: a mat at every cottage's door, and the wild
@@ -241,6 +241,7 @@ const BUILDERS: Readonly<Record<string, () => THREE.Group>> = {};
  */
 const BY_NAME: Readonly<Record<string, () => THREE.Group>> = {
   cottage: doormat,
+  castle: doormat,
   "berry bush": berryBush,
   "cactus fruit": cactusFruit,
   spring,

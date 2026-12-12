@@ -283,6 +283,118 @@ function houseShell(
 }
 
 /**
+ * The castle: stone walls (the same pieces as a cottage's, so walking in works the same), a
+ * walkway of battlements round the top, a round tower at each corner with a pointed slate
+ * roof, arrow-slit windows that glow at night, a big open door, and a flag on the tallest
+ * tower.
+ */
+function castleShell(layout: BuildingLayout, height: number): Shell {
+  const stone = new THREE.MeshStandardMaterial({ color: "#a3a7ad", roughness: 0.95 });
+  const darkStone = new THREE.MeshStandardMaterial({ color: "#8a8f96", roughness: 0.95 });
+  const slate = new THREE.MeshStandardMaterial({ color: "#3d4f7a", roughness: 0.8 });
+  const { width, depth, doorway } = layout;
+  const halfW = width / 2;
+  const halfD = depth / 2;
+  const t = WALL / 2;
+  // The castle is all wall: no pitched roof, so the walls stand nearly its full height (the
+  // same as its layout's, so what's drawn is what's solid).
+  const { wallHeight } = layout;
+  const frontPiece = (halfW - doorway / 2) / 2;
+  const doorHeight = 2.4;
+  const y = wallHeight / 2;
+  const walls = new THREE.Mesh(
+    mergeGeometries([
+      new THREE.BoxGeometry(width, wallHeight, WALL).translate(0, y, -halfD + t),
+      new THREE.BoxGeometry(WALL, wallHeight, depth).translate(-halfW + t, y, 0),
+      new THREE.BoxGeometry(WALL, wallHeight, depth).translate(halfW - t, y, 0),
+      new THREE.BoxGeometry(frontPiece * 2, wallHeight, WALL).translate(
+        -halfW + frontPiece,
+        y,
+        halfD - t,
+      ),
+      new THREE.BoxGeometry(frontPiece * 2, wallHeight, WALL).translate(
+        halfW - frontPiece,
+        y,
+        halfD - t,
+      ),
+      new THREE.BoxGeometry(doorway, wallHeight - doorHeight, WALL).translate(
+        0,
+        (wallHeight + doorHeight) / 2,
+        halfD - t,
+      ),
+    ]),
+    stone,
+  );
+  // A flat stone roof just under the battlements, so it reads as solid from above.
+  const roof = new THREE.Mesh(
+    new THREE.BoxGeometry(width - WALL, 0.2, depth - WALL).translate(0, wallHeight - 0.4, 0),
+    darkStone,
+  );
+
+  // Battlements: a merlon every metre or so along each wall's top.
+  const merlons: THREE.BufferGeometry[] = [];
+  const along = (length: number, place: (offset: number) => [number, number]) => {
+    const count = Math.max(2, Math.floor(length / 1.1));
+    for (let i = 0; i < count; i++) {
+      const [x, z] = place(-length / 2 + (i + 0.5) * (length / count));
+      merlons.push(new THREE.BoxGeometry(0.5, 0.6, 0.5).translate(x, wallHeight + 0.3, z));
+    }
+  };
+  along(width, (o) => [o, -halfD + t]);
+  along(width, (o) => [o, halfD - t]);
+  along(depth, (o) => [-halfW + t, o]);
+  along(depth, (o) => [halfW - t, o]);
+  const battlements = new THREE.Mesh(mergeGeometries(merlons), stone);
+
+  // Towers at the corners, a little taller than the walls, each with a pointed slate roof.
+  const towerHeight = height * 1.05;
+  const towers: THREE.Object3D[] = [];
+  for (const [x, z] of [
+    [-halfW, -halfD],
+    [halfW, -halfD],
+    [-halfW, halfD],
+    [halfW, halfD],
+  ] as const) {
+    const tower = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.15, 1.25, towerHeight, 12).translate(x, towerHeight / 2, z),
+      stone,
+    );
+    const cap = new THREE.Mesh(
+      new THREE.ConeGeometry(1.45, 2.2, 12).translate(x, towerHeight + 1.1, z),
+      slate,
+    );
+    towers.push(tower, cap);
+  }
+  // A flag on the back left tower.
+  const pole = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.04, 0.04, 1.6, 6).translate(-halfW, towerHeight + 2.9, -halfD),
+    wood,
+  );
+  const flag = new THREE.Mesh(
+    new THREE.BoxGeometry(0.9, 0.55, 0.04).translate(-halfW + 0.47, towerHeight + 3.4, -halfD),
+    new THREE.MeshStandardMaterial({ color: "#e5484d", roughness: 0.7 }),
+  );
+
+  // The big door, standing open, and narrow windows high up on the front and sides.
+  const door = new THREE.Mesh(new THREE.BoxGeometry(0.1, doorHeight, doorway * 0.95), wood);
+  door.position.set(-doorway / 2 - 0.07, doorHeight / 2, halfD + doorway * 0.47);
+  const slit = new THREE.BoxGeometry(0.22, 0.9, 0.06);
+  const windows: THREE.Object3D[] = [];
+  for (const x of [-halfW + frontPiece, halfW - frontPiece]) {
+    const pane = new THREE.Mesh(slit, windowMaterial);
+    pane.position.set(x, wallHeight * 0.62, halfD + 0.01);
+    windows.push(pane);
+  }
+  for (const side of [-1, 1]) {
+    const pane = new THREE.Mesh(slit, windowMaterial);
+    pane.position.set(side * (halfW + 0.01), wallHeight * 0.62, 0);
+    pane.rotation.y = Math.PI / 2;
+    windows.push(pane);
+  }
+  return { parts: [walls, roof, battlements, ...towers, pole, flag, door, ...windows] };
+}
+
+/**
  * Bakes a building's parts into two meshes: everything solid as one mesh coloured per vertex
  * (from each part's own material), and the windows as another (they glow at night). Two draw
  * calls a building, however many parts it has.
@@ -341,7 +453,8 @@ function building(
   standOn(layout.at, layout.facing, group.quaternion);
   const { width, depth } = layout;
   const halfD = depth / 2;
-  const shell = houseShell(layout, height, colours);
+  const shell =
+    layout.kind === "castle" ? castleShell(layout, height) : houseShell(layout, height, colours);
 
   const floor = new THREE.Mesh(
     new THREE.BoxGeometry(width - WALL, 0.04, depth - WALL).translate(0, 0.02, 0),

@@ -62,6 +62,12 @@ function main() {
   // The config is where personal settings live, so a changed name or personality applies.
   live.applySettings(config.pet.name, createPersonality(config.pet.personality));
 
+  // Anything visitors wished for that this world now has (an update added it) comes true.
+  for (const wish of store.grantWishes(stored.id, stored.world, Date.now())) {
+    live.announce([{ type: "wishGranted", atMs: live.simNowMs, ...wish }]);
+    log(`A wish came true: ${wish.about} (${wish.count.toString()} asked).`);
+  }
+
   const loop = createPetLoop({
     live,
     store,

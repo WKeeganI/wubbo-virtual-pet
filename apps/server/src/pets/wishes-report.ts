@@ -63,7 +63,12 @@ export function formatWishes(
     const { opinion } = replyTo(state, sentence, world, 0);
     const text = sentenceText(sentence, state.name).replace(/\.$/, "");
     const remove = sentence.shape.purpose === "remove";
-    const view = opinion ? (remove ? REMOVAL_VIEWS : WISH_VIEWS)[opinion] : "";
+    const view =
+      row.grantedAt !== null
+        ? "granted ✓"
+        : opinion
+          ? (remove ? REMOVAL_VIEWS : WISH_VIEWS)[opinion]
+          : "";
     (remove ? removals : wishes).push([
       text,
       row.count.toString(),

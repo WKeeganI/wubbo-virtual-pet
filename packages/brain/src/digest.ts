@@ -82,6 +82,10 @@ export interface Today {
   readonly weather: readonly WeatherMoment[];
   /** What visitors said to it. */
   readonly heard: HeardToday;
+  /** New things it spotted in an updated world. */
+  readonly spotted: readonly string[];
+  /** Wishes that came true today, and how many asked for each. */
+  readonly granted: readonly { readonly about: string; readonly count: number }[];
 }
 
 export function newDay(startedMs: number | null, previousDay = 0): Today {
@@ -97,6 +101,8 @@ export function newDay(startedMs: number | null, previousDay = 0): Today {
     firsts: [],
     weather: [],
     heard: NOTHING_HEARD,
+    spotted: [],
+    granted: [],
   };
 }
 
@@ -201,6 +207,16 @@ export function tally(today: Today, event: BrainEvent): Today {
     }
     case "heard":
       return { ...today, heard: tallyHeard(today.heard, event) };
+    case "wishGranted":
+      return {
+        ...today,
+        granted: [...today.granted, { about: event.about, count: event.count }],
+      };
+    case "noticed":
+      return {
+        ...today,
+        spotted: [...today.spotted, ...event.things.filter((t) => !today.spotted.includes(t))],
+      };
     case "started":
     case "dayEnded":
       return today;
@@ -251,6 +267,10 @@ export interface DigestFacts {
   readonly kindWords: number;
   /** The question it was asked most today, and its answer. */
   readonly topQuestion: { readonly sentence: string; readonly answer: string } | null;
+  /** New things it spotted today, after an update: "the castle". */
+  readonly spotted: readonly string[];
+  /** Wishes that came true today, and how many asked for each. */
+  readonly granted: readonly { readonly about: string; readonly count: number }[];
 }
 
 /** A wish (or a removal) from today: what it's about, how many asked, what the pet thinks. */
@@ -424,6 +444,8 @@ export function buildDigest(
     opinions,
     longing: longingFor(context.travels, toMs),
     // The walk, and the biggest activity milestone: one of each a day at most.
+    spotted: today.spotted,
+    granted: today.granted,
     mostWanted: mostAsked(today.heard.wishes.filter((w) => !w.remove)),
     leastWanted: mostAsked(today.heard.wishes.filter((w) => w.remove)),
     kindWords: today.heard.kindWords,

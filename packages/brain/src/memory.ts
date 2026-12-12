@@ -126,6 +126,8 @@ export function momentFor(event: BrainEvent, tuning: Tuning): Moment | null {
     case "decided":
     case "started":
     case "arrived":
+    case "noticed":
+    case "wishGranted":
     case "dayEnded":
       return null;
   }

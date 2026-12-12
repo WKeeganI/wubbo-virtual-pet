@@ -11,18 +11,26 @@ describe("the wish list", () => {
     const playful = createPet({ name: "Pebble", personality: { playful: 1 } });
     const text = formatWishes(
       [
-        { shape: "should", words: ["build-a-snowman"], count: 41, lastAskedAt: NOW - 2 * HOUR_MS },
+        {
+          shape: "should",
+          words: ["build-a-snowman"],
+          count: 41,
+          lastAskedAt: NOW - 2 * HOUR_MS,
+          grantedAt: null,
+        },
         {
           shape: "there-should-be",
           words: ["a-castle", "place-the-deep-forest"],
           count: 23,
           lastAskedAt: NOW,
+          grantedAt: null,
         },
         {
           shape: "doesnt-like",
           words: ["here-the-rain"],
           count: 9,
           lastAskedAt: NOW - 30 * HOUR_MS,
+          grantedAt: null,
         },
       ],
       playful,
@@ -35,6 +43,16 @@ describe("the wish list", () => {
     expect(text).toMatch(/2\.\s+There should be a castle in the deep forest\s+23/);
     expect(text).toContain("Things to remove");
     expect(text).toMatch(/Pebble doesn't like the rain\s+9\s+30 h ago/);
+  });
+
+  it("marks wishes that have come true", () => {
+    const text = formatWishes(
+      [{ shape: "should", words: ["fly-a-kite"], count: 3, lastAskedAt: NOW, grantedAt: NOW }],
+      createPet({ name: "Pebble" }),
+      world,
+      NOW,
+    );
+    expect(text).toMatch(/Pebble, you should fly a kite\s+3\s+0 min ago\s+granted ✓/);
   });
 
   it("says so when nobody has wished for anything", () => {

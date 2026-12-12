@@ -21,6 +21,8 @@ export const WALL = 0.2;
 export const DOORWAY = 1.4;
 /** Walls are this share of the building's height; the roof is the rest. */
 export const WALL_SHARE = 0.62;
+/** A castle is nearly all wall: battlements and a flat roof, no pitched one. */
+export const CASTLE_WALL_SHARE = 0.82;
 
 export interface BuildingLayout {
   readonly kind: string;
@@ -62,7 +64,7 @@ export function fromBuildingFrame(
 export function layOutBuilding(box: Box): BuildingLayout {
   const width = box.halfWidth * 2;
   const depth = box.halfDepth * 2;
-  const wallHeight = box.height * WALL_SHARE;
+  const wallHeight = box.height * (box.kind === "castle" ? CASTLE_WALL_SHARE : WALL_SHARE);
 
   /** A wall from its middle and half-sizes in the building's own frame. */
   const wall = (x: number, z: number, halfAcross: number, halfAlong: number): Box => ({

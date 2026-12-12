@@ -91,6 +91,7 @@ const freeActionDefSchema: z.ZodType<FreeActionDef> = z.strictObject({
   ...actionShape,
   where: z.enum(["here", "anywhere", "long grass", "lakeside", "afar"]),
   openSkyOnly: z.boolean().optional(),
+  addedIn: z.number().optional(),
 });
 
 const worldObjectSchema: z.ZodType<WorldObject> = z.strictObject({
@@ -99,6 +100,7 @@ const worldObjectSchema: z.ZodType<WorldObject> = z.strictObject({
   position: pointSchema,
   actions: z.array(actionDefSchema),
   sheltered: z.boolean().optional(),
+  addedIn: z.number().optional(),
 });
 
 const obstacleSchema: z.ZodType<Obstacle> = z.discriminatedUnion("shape", [
@@ -192,6 +194,7 @@ const decisionSchema: z.ZodType<Decision> = z.strictObject({
     weather: z.number().default(0), // added with the weather
     wanderlust: z.number().default(0), // added 10 Dec 2026
     nudge: z.number().default(0), // added 12 Dec 2026
+    curiosity: z.number().default(0), // added 12 Dec 2026
     jitter: z.number(),
     travelSeconds: z.number(),
   }),
@@ -283,6 +286,8 @@ const todaySchema: z.ZodType<Today> = z.strictObject({
   firsts: z.array(biomeSchema).default([]),
   weather: z.array(weatherMomentSchema).default([]),
   heard: heardTodaySchema.default({ wishes: [], kindWords: 0, questions: [] }), // 11 Dec 2026
+  spotted: z.array(z.string()).default([]), // 12 Dec 2026
+  granted: z.array(z.strictObject({ about: z.string(), count: z.number() })).default([]),
 });
 
 /** The facts of one day, as the brain gathered them for the Daily Digest. */
@@ -329,6 +334,8 @@ export const digestFactsSchema: z.ZodType<DigestFacts> = z.strictObject({
     .strictObject({ sentence: z.string(), answer: z.string() })
     .nullable()
     .default(null),
+  spotted: z.array(z.string()).default([]), // 12 Dec 2026
+  granted: z.array(z.strictObject({ about: z.string(), count: z.number() })).default([]),
 });
 
 export const petStateSchema: z.ZodType<PetState> = z.strictObject({
@@ -361,6 +368,8 @@ export const petStateSchema: z.ZodType<PetState> = z.strictObject({
     firsts: [],
     weather: [],
     heard: { wishes: [], kindWords: 0, questions: [] },
+    spotted: [],
+    granted: [],
   }), // added in M4
   travels: z
     .strictObject({
@@ -380,4 +389,11 @@ export const petStateSchema: z.ZodType<PetState> = z.strictObject({
   nudges: z
     .array(z.strictObject({ activity: z.string(), strength: z.number(), untilMs: z.number() }))
     .default([]), // added 12 Dec 2026
+  // Pets saved before this was added had last known world 14, so they notice what's new in 15.
+  discoveries: z
+    .strictObject({
+      seenWorld: z.number(),
+      curious: z.array(z.strictObject({ id: z.string(), label: z.string(), untilMs: z.number() })),
+    })
+    .default({ seenWorld: 14, curious: [] }), // added 12 Dec 2026
 });

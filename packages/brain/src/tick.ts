@@ -1,6 +1,7 @@
 import { rememberChoice } from "./boredom.ts";
 import { decayWhileDoing } from "./clock.ts";
 import { observe } from "./day.ts";
+import { noticeNew, satisfied } from "./discovery.ts";
 import type { BrainEvent } from "./events.ts";
 import { feelingAbout } from "./memory.ts";
 import { applyNeedChanges, decayNeeds, NEED_NAMES, type Needs } from "./needs.ts";
@@ -48,6 +49,10 @@ export function tick(state: PetState, input: TickInput): TickResult {
 
     switch (activity.kind) {
       case "idle": {
+        // A newer world than the last it knew (an update)? It notices what's new first.
+        const noticed = noticeNew(pet, input.world, atMs, tuning);
+        pet = noticed.state;
+        events.push(...noticed.events);
         // Deciding takes no time; the loop carries on with the new activity.
         const { decision, commitment } = decide(pet, input.world, tuning, input.rng, atMs);
         // Somewhere new since it last decided? (Not where it was born: that's just home.)
@@ -141,7 +146,8 @@ export function tick(state: PetState, input: TickInput): TickResult {
         events.push(...needEvents(pet.needs, needs, endMs, tuning));
 
         if (remainingSeconds <= EPSILON) {
-          pet = { ...pet, needs, activity: { kind: "idle" } };
+          // Done it: if it was something new it was curious about, it's seen it now.
+          pet = satisfied({ ...pet, needs, activity: { kind: "idle" } }, commitment);
           // The last decision is the one that started this action: nothing decides mid-action.
           const decision = pet.lastDecision;
           const sameAction =

@@ -1,6 +1,13 @@
-import { createRng, createStarterWorld, isWalkable, STARTER_BIOMES, travel } from "@wubbo/brain";
+import {
+  createRng,
+  createStarterWorld,
+  distance,
+  isWalkable,
+  STARTER_BIOMES,
+  travel,
+} from "@wubbo/brain";
 import { describe, expect, it } from "vitest";
-import { isStartBiome, START_BIOMES, startIn } from "./biome-start.ts";
+import { isStartBiome, nearThing, START_BIOMES, startIn } from "./biome-start.ts";
 
 describe("starting a local pet in a biome", () => {
   const world = createStarterWorld();
@@ -25,5 +32,18 @@ describe("starting a local pet in a biome", () => {
     expect(isStartBiome("lake")).toBe(false);
     expect(isStartBiome("moon")).toBe(false);
     expect(isStartBiome(null)).toBe(false);
+  });
+});
+
+describe("starting beside a thing", () => {
+  it("finds a spot a few metres from it where the pet can stand", () => {
+    const world = createStarterWorld();
+    const castle = world.objects.find((o) => o.id === "castle");
+    const spot = nearThing(world, "castle");
+    if (!castle || !spot) throw new Error("no castle");
+    expect(distance(spot, castle.position)).toBeLessThan(6);
+    expect(isWalkable(world, spot)).toBe(true);
+    expect(nearThing(world, "a-unicorn-stable")).toBeNull();
+    expect(nearThing(world, null)).toBeNull();
   });
 });

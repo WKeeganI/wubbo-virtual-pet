@@ -36,6 +36,8 @@ const ended = (toMs: number, day = 1, fromMs = 0): BrainEvent => ({
     leastWanted: null,
     kindWords: 0,
     topQuestion: null,
+    spotted: [],
+    granted: [],
   },
 });
 
@@ -183,6 +185,8 @@ describe("Daily Digests", () => {
         leastWanted: null,
         kindWords: 0,
         topQuestion: null,
+        spotted: [],
+        granted: [],
       },
     };
     store.save(pet, [dayEnded], NOW);
@@ -236,6 +240,35 @@ describe("keeping the database small", () => {
     const kept = store.recentEvents(pet.id, 10).map((e) => e.atMs);
     expect(kept).toEqual([5 * DAY_MS, 10 * DAY_MS]);
     expect(10 * DAY_MS - 5 * DAY_MS).toBeLessThan(KEEP_EVENTS_MS);
+  });
+});
+
+describe("granting wishes", () => {
+  it("marks the wishes an update makes come true, once, and leaves the rest", () => {
+    const store = freshStore();
+    const pet = store.create(
+      createNewPet({ name: "Pebble", personality: {}, seed: 1, nowMs: NOW }),
+      NOW,
+    );
+    store.countWish(
+      pet.id,
+      { shape: "there-should-be", words: ["a-castle", "place-the-deep-forest"] },
+      NOW,
+    );
+    store.countWish(
+      pet.id,
+      { shape: "there-should-be", words: ["a-castle", "place-the-deep-forest"] },
+      NOW,
+    );
+    store.countWish(pet.id, { shape: "should", words: ["build-a-snowman"] }, NOW);
+    store.countWish(pet.id, { shape: "doesnt-like", words: ["here-the-rain"] }, NOW);
+    expect(store.grantWishes(pet.id, pet.world, NOW)).toEqual([
+      { about: "a castle in the deep forest", count: 2 },
+    ]);
+    // Already granted: not again.
+    expect(store.grantWishes(pet.id, pet.world, NOW)).toEqual([]);
+    const granted = store.topWishes(pet.id, 5).filter((w) => w.grantedAt !== null);
+    expect(granted.map((w) => w.words)).toEqual([["a-castle", "place-the-deep-forest"]]);
   });
 });
 

@@ -217,7 +217,7 @@ const ACTIVITIES: readonly Word[] = [
 
 const THINGS: readonly Word[] = [
   // Buildings.
-  thing("a castle", ["explore"], { emoji: "🏰" }),
+  thing("a castle", ["explore"], { emoji: "🏰", activity: "castle" }),
   thing("a treehouse", ["play", "rest"], { emoji: "🛖" }),
   thing("a lighthouse", ["explore"], { emoji: "🗼" }),
   thing("a windmill", ["explore"], { emoji: "🌬️" }),

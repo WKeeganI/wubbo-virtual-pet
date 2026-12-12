@@ -47,6 +47,12 @@ export function explainDecision(decision: Decision): string {
   return `${why}${runnerUp}`;
 }
 
+/** "a, b and c" */
+function listOf(items: readonly string[]): string {
+  if (items.length <= 1) return items.join("");
+  return `${items.slice(0, -1).join(", ")} and ${items.at(-1) ?? ""}`;
+}
+
 /** How a low need feels, for log lines: hunger → "hungry". */
 export const NEED_FEELINGS: Readonly<Record<NeedName, string>> = {
   hunger: "hungry",
@@ -70,6 +76,10 @@ export function describeEvent(event: BrainEvent, petName: string): string | null
       return `${petName} is desperately ${NEED_FEELINGS[event.need]}!`;
     case "interacted":
       return `${petName} ${event.label}`;
+    case "wishGranted":
+      return `🎉 A wish came true: ${event.about}! (${event.count.toString()} ${event.count === 1 ? "visitor" : "visitors"} asked)`;
+    case "noticed":
+      return `${petName} spotted something new: ${listOf(event.things)}!`;
     case "heard":
       return `💬 “${event.sentence}” ${event.reply}`;
     case "arrived":

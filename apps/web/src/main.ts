@@ -18,7 +18,7 @@ import { isTouchDevice } from "./player/touch-controls.ts";
 import { createMinimap } from "./hud/minimap.ts";
 import { createGardenScene, type GardenScene } from "./scene/garden-scene.ts";
 import { createPetSim } from "./sim/pet-sim.ts";
-import { isStartBiome, startIn } from "./sim/biome-start.ts";
+import { isStartBiome, nearThing, startIn } from "./sim/biome-start.ts";
 import { parsePersonalityParam } from "./sim/personality-param.ts";
 
 const DEFAULT_NAME = "Wubbo";
@@ -145,9 +145,10 @@ function localMode(
   // without walking half way round the planet.
   const world = createStarterWorld();
   const biome = params.get("biome");
-  const position = isStartBiome(biome)
-    ? startIn(world, STARTER_BIOMES, biome, createRng(seed ^ 0xb10e))
-    : null;
+  // ?near=castle starts it beside a thing, by its id: handy for seeing something new.
+  const position =
+    nearThing(world, params.get("near")) ??
+    (isStartBiome(biome) ? startIn(world, STARTER_BIOMES, biome, createRng(seed ^ 0xb10e)) : null);
 
   // ?personality=playful=0.5,lazy=-0.2 (as in brain:sim): otherwise an average pet.
   const personality = parsePersonalityParam(params.get("personality"));

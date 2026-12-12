@@ -42,6 +42,11 @@ export interface WorldObject {
   readonly actions: readonly ActionDef[];
   /** Out of the rain or snow: a building's door, or a big tree to shelter under. */
   readonly sheltered?: boolean | undefined;
+  /**
+   * The world version that added it, if it came after the first: the pet notices what's new
+   * when it finds itself in a newer world (see `noticeNew`).
+   */
+  readonly addedIn?: number | undefined;
 }
 
 /**
@@ -57,6 +62,8 @@ export interface FreeActionDef extends ActionDef {
    * already, so it doesn't need its umbrella (which would poke into the tree).
    */
   readonly openSkyOnly?: boolean | undefined;
+  /** The world version that added it, if it came after the first (see `noticeNew`). */
+  readonly addedIn?: number | undefined;
 }
 
 /**

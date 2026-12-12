@@ -2,6 +2,7 @@ import { boredomFor } from "./boredom.ts";
 import { decayWhileDoing, nightness, perceivedNeeds } from "./clock.ts";
 import { likeOf } from "./memory.ts";
 import { biomeMapOf, biomeOf, weatherAt, type Falling } from "./weather.ts";
+import { curiosityFor, curiousIds } from "./discovery.ts";
 import { distanceToBiome, EXPLORABLE_BIOMES, type Biome } from "./biomes.ts";
 import { NEED_MAX, NEED_NAMES, urgency, type NeedName } from "./needs.ts";
 import type { Commitment, PetState } from "./pet.ts";
@@ -56,6 +57,8 @@ export interface ScoreBreakdown {
   readonly wanderlust: number;
   /** A visitor's suggestion it liked, pulling it towards this activity (`nudgeFor`). */
   readonly nudge: number;
+  /** Curiosity about something new in an updated world (discovery.ts). */
+  readonly curiosity: number;
   /** The small random bonus. */
   readonly jitter: number;
   readonly travelSeconds: number;
@@ -114,7 +117,7 @@ export function listOptions(
 ): Commitment[] {
   const options: Commitment[] = [];
   const falling = weatherAt(world, state.position, nowMs).falling;
-  for (const object of nearestOfEachKind(state.position, world)) {
+  for (const object of nearestOfEachKind(state.position, world, curiousIds(state, nowMs))) {
     if (!Number.isFinite(travelDistance(world, state.position, object.position))) continue;
     for (const action of object.actions) {
       // Some things are only on offer in some weather (a bed indoors when it's raining).
@@ -179,7 +182,11 @@ function needsMetAnywhere(world: World): Set<string> {
  * the spot (company: there are birds in every biome) is kept, so it can't be stranded without
  * one. A bed in town isn't worth a trek across the planet when it can camp where it is.
  */
-function nearestOfEachKind(here: Point, world: World): WorldObject[] {
+function nearestOfEachKind(
+  here: Point,
+  world: World,
+  curious: ReadonlySet<string> = new Set(),
+): WorldObject[] {
   const { objects } = world;
   const metAnywhere = needsMetAnywhere(world);
   const byDistance = objects
@@ -199,7 +206,12 @@ function nearestOfEachKind(here: Point, world: World): WorldObject[] {
     const firstFor = forNeeds.some((action) => !offered.has(action.id));
     for (const action of forNeeds) offered.add(action.id);
     const ofItsName = perName.get(object.name) ?? 0;
-    if (firstFor || (metres <= IN_REACH && ofItsName < SAME_KIND_CHOICES)) {
+    // Something new it's curious about is worth a trip, however far.
+    if (
+      firstFor ||
+      curious.has(object.id) ||
+      (metres <= IN_REACH && ofItsName < SAME_KIND_CHOICES)
+    ) {
       kept.add(object);
       perName.set(object.name, ofItsName + 1);
     }
@@ -519,6 +531,7 @@ export function scoreOption(
     ? wanderlustFor(state, world, nowMs, tuning)
     : 0;
   const nudge = nudgeFor(state, actionKey(commitment.objectId, action.id), nowMs);
+  const curiosity = curiosityFor(state, commitment, nowMs, tuning);
   const jitter = rng.next() * tuning.jitter;
   const score =
     benefit * personality -
@@ -531,6 +544,7 @@ export function scoreOption(
     weather +
     wanderlust +
     nudge +
+    curiosity +
     jitter;
 
   return {
@@ -549,6 +563,7 @@ export function scoreOption(
       weather,
       wanderlust,
       nudge,
+      curiosity,
       jitter,
       travelSeconds,
     },

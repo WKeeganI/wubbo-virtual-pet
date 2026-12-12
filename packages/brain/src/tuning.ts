@@ -84,6 +84,11 @@ export interface Tuning {
    * suggesting the same thing don't add up: the strongest counts.
    */
   readonly nudge: { readonly loves: number; readonly likes: number; readonly hours: number };
+  /**
+   * Curiosity about something new in an updated world: how much it pulls towards going to see
+   * it (enough to make the trip, never more than a real need), and for how long, hours.
+   */
+  readonly curiosity: { readonly pull: number; readonly hours: number };
   /** A pet that hasn't slept for this long gets its day ended anyway. */
   readonly longestDaySeconds: number;
 
@@ -140,6 +145,7 @@ export const DEFAULT_TUNING: Tuning = {
   wanderlust: 0.08,
   wanderlustHours: 24,
   nudge: { loves: 0.05, likes: 0.03, hours: 2 },
+  curiosity: { pull: 0.12, hours: 72 },
   longestDaySeconds: 36 * 3600,
   night: { startHour: 22, endHour: 5, rampHours: 2 },
   nightTiredness: 30,

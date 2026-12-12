@@ -174,6 +174,15 @@ export function digestStory(facts: DigestFacts, petName: string): DigestStory {
     });
   }
   notable.push(...facts.milestones.map(milestoneLine));
+  for (const wish of facts.granted) {
+    notable.push({
+      emoji: "🎉",
+      text: `A wish came true: ${wish.about}! Thanks to the ${plural(wish.count, "visitor", "visitors")} who asked.`,
+    });
+  }
+  if (facts.spotted.length > 0) {
+    notable.push({ emoji: "🆕", text: `Spotted something new: ${list(facts.spotted)}!` });
+  }
   if (facts.firsts.length > 0) {
     const places = list(names(facts.firsts));
     const footsteps = list(facts.firsts.map((b) => IN_BIOME[b]));

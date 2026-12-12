@@ -48,6 +48,22 @@ export type BrainEvent =
       readonly first: boolean;
     }
   | {
+      /** An update brought something visitors wished for (the server marks it granted). */
+      readonly type: "wishGranted";
+      readonly atMs: number;
+      /** "a castle in the deep forest" */
+      readonly about: string;
+      /** How many times it was asked for. */
+      readonly count: number;
+    }
+  | {
+      /** It found itself in a newer world (an update) and spotted what's new in it. */
+      readonly type: "noticed";
+      readonly atMs: number;
+      /** "the castle" */
+      readonly things: readonly string[];
+    }
+  | {
       /** A visitor said something with the sentence builder (words.ts), and it replied. */
       readonly type: "heard";
       readonly atMs: number;

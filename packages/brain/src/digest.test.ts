@@ -223,6 +223,8 @@ describe("the Daily Digest", () => {
     leastWanted: null,
     kindWords: 0,
     topQuestion: null,
+    spotted: [],
+    granted: [],
   };
   const texts = (f: DigestFacts) => digestStory(f, "Pebble").lines.map((line) => line.text);
 

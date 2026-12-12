@@ -20,9 +20,11 @@ const boxOf = (kind: string) =>
   );
 
 describe("buildings you can walk into", () => {
-  it("finds every building: each cottage, the first one (once Wubbo's house) included", () => {
+  it("finds every building: each cottage, the first one (once Wubbo's house) included, and the castle", () => {
     const cottages = world.obstacles.filter((o) => o.kind.startsWith("cottage-"));
-    expect(all.map((b) => b.kind).sort()).toEqual(cottages.map((c) => c.kind).sort());
+    expect(all.map((b) => b.kind).sort()).toEqual(
+      [...cottages.map((c) => c.kind), "castle"].sort(),
+    );
   });
 
   it("each building's door faces its mat", () => {

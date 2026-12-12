@@ -1,0 +1,1 @@
+ALTER TABLE `wishes` ADD `granted_at` integer;
