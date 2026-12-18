@@ -128,10 +128,14 @@ export function listOptions(
   const underCover = world.objects.some(
     (o) => o.sheltered === true && distance(o.position, state.position) < UNDER_COVER,
   );
+  const curious = curiousIds(state, nowMs);
   for (const freeAction of world.freeActions) {
-    // Destructure to drop `where` and `openSkyOnly`, which only matter here: the commitment
-    // stores a plain ActionDef.
-    const { where, openSkyOnly, ...action } = freeAction;
+    // Destructure to drop what only matters here (`where`, `openSkyOnly`) or to noticing it's
+    // new (`addedIn`, `name`): the commitment stores a plain ActionDef, which is all a save
+    // accepts. (Rest syntax: `action` is a copy of everything not named, a bit like a C#
+    // record's `with`, but leaving fields out.)
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- named only to leave them out
+    const { where, openSkyOnly, addedIn, name, ...action } = freeAction;
     if (openSkyOnly && underCover) continue;
     // Puddles only when it's raining, snow games only when it's snowing.
     if (action.weather && action.weather !== falling) continue;
@@ -149,6 +153,9 @@ export function listOptions(
               world,
               rng,
               where === "long grass" ? hidingSpots(world) : shoreSpots(world),
+              // Something new it's curious about (sandcastles, after an update): it'll go and
+              // try it however far, as it would to see a new object.
+              curious.has(action.id) ? Infinity : IN_REACH,
             );
     if (spot) options.push({ action, objectId: null, target: spot, path: [] });
   }
@@ -336,18 +343,20 @@ function wanderSpot(state: PetState, world: World, rng: Rng): Point | null {
  * One of the nearer of some fixed `spots` (in long grass, at a lake's edge) that the pet can
  * get to, around things if need be, or null if there's none. Only the nearest few within
  * reach are considered: these are pastimes (a swim, a row, a game of hide and seek), and like
- * fun things to go to (`nearestOfEachKind`), they aren't worth a trek across the planet. Only
- * the one picked is checked for a way there.
+ * fun things to go to (`nearestOfEachKind`), they aren't worth a trek across the planet,
+ * unless it's something new it's curious about (`reach`). Only the one picked is checked for a
+ * way there.
  */
 function nearbySpot(
   state: PetState,
   world: World,
   rng: Rng,
   spots: readonly Point[],
+  reach = IN_REACH,
 ): Point | null {
   const nearest = spots
     .map((spot) => ({ spot, metres: distance(state.position, spot) }))
-    .filter((s) => s.metres <= IN_REACH)
+    .filter((s) => s.metres <= reach)
     .sort((a, b) => a.metres - b.metres)
     .slice(0, NEAREST_SPOTS);
   // Try them in a random order until one can be reached.

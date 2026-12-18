@@ -41,7 +41,13 @@ import { createCamp } from "./camp.ts";
 import { createProps } from "./props.ts";
 import { createClouds } from "./clouds.ts";
 import { createPrecipitation } from "./precipitation.ts";
-import { fishingFacing, nearestWater, rowingBoat, swimmingPose } from "./outings.ts";
+import {
+  fishingFacing,
+  nearestWater,
+  rowingBoat,
+  sandcastleFacing,
+  swimmingPose,
+} from "./outings.ts";
 import { alongGround, placePet } from "./placement.ts";
 import { orient, standOn, toVector } from "./planet-frame.ts";
 import { buildingsOf } from "./buildings.ts";
@@ -273,17 +279,24 @@ export async function createGardenScene(
 
   /** Which way each object faces: a building's doormat faces out of its door, the rest south. */
   const objectFacing = (id: string) => buildings.find((b) => b.kind === id)?.facing ?? Math.PI;
-  /** Fishing, the pet looks out across the water rather than the way it came. */
+  /**
+   * Fishing, the pet looks out across the water rather than the way it came; building a
+   * sandcastle, it has its back to the water, building up the beach.
+   */
   function facingTheLake(
     state: PetState,
     waters: World["waters"],
     placement: ReturnType<typeof placePet>,
   ): ReturnType<typeof placePet> {
     const { activity } = state;
-    if (activity.kind !== "performing" || activity.commitment.action.id !== "fish") {
-      return placement;
-    }
-    const look = fishingFacing(placement.position, waters);
+    if (activity.kind !== "performing") return placement;
+    const { id } = activity.commitment.action;
+    const look =
+      id === "fish"
+        ? fishingFacing(placement.position, waters)
+        : id === "sandcastle"
+          ? sandcastleFacing(placement.position, waters)
+          : null;
     return look === null
       ? placement
       : { ...placement, facing: directionAt(placement.position, look) };

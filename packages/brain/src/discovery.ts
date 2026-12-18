@@ -62,7 +62,9 @@ export function noticeNew(
     fresh.push({ id: object.id, label: `the ${object.name}`, untilMs });
   }
   for (const action of world.freeActions) {
-    if (isNew(action.addedIn)) fresh.push({ id: action.id, label: action.label, untilMs });
+    if (isNew(action.addedIn)) {
+      fresh.push({ id: action.id, label: action.name ?? action.label, untilMs });
+    }
   }
   const still = curious.filter((c) => c.untilMs > atMs && !fresh.some((f) => f.id === c.id));
   return {

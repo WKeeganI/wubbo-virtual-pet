@@ -64,6 +64,11 @@ export interface FreeActionDef extends ActionDef {
   readonly openSkyOnly?: boolean | undefined;
   /** The world version that added it, if it came after the first (see `noticeNew`). */
   readonly addedIn?: number | undefined;
+  /**
+   * What the pet calls it when it spots it's new: "sand just right for sandcastles". Without
+   * one it says the label ("building a sandcastle"), which reads oddly as a thing spotted.
+   */
+  readonly name?: string | undefined;
 }
 
 /**

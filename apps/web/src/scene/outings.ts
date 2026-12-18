@@ -2,7 +2,7 @@ import { bearing, distance, travel, type Point, type Water } from "@wubbo/brain"
 
 /*
  * Where things are drawn when the pet is out and about: its boat out on a lake, which way it
- * looks when it fishes, and how brightly its campfire burns. Plain maths, no Three.js, so it
+ * looks when it fishes, how far its sandcastle has got, and how brightly its campfire burns. Plain maths, no Three.js, so it
  * can be tested. The brain only knows the pet is "rowing from this bit of shore" or "camping
  * here": these are how that looks.
  */
@@ -89,6 +89,26 @@ export function swimmingPose(lake: Water, shore: Point, seconds: number): Pose {
 export function fishingFacing(spot: Point, waters: readonly Water[]): number | null {
   const nearest = nearestWater(spot, waters);
   return nearest ? bearing(spot, nearest.at) : null;
+}
+
+/**
+ * Building a sandcastle, the pet sits at the water's edge with its back to the lake, scooping
+ * damp sand and patting the castle up on the beach in front of it: the bearing it faces.
+ */
+export function sandcastleFacing(spot: Point, waters: readonly Water[]): number | null {
+  const towardsWater = fishingFacing(spot, waters);
+  return towardsWater === null ? null : towardsWater + Math.PI;
+}
+
+/**
+ * How far along the sandcastle is, 0 (a heap of sand) to 1 (towers, a flag and a moat), with
+ * `remaining` seconds of building it for `total` left. It's finished a little before the pet
+ * is, so there's a moment to admire it.
+ */
+export function sandcastleBuilt(remaining: number, total: number): number {
+  if (total <= 0) return 1;
+  const done = 1 - remaining / total;
+  return Math.min(1, Math.max(0, done / 0.9));
 }
 
 /**

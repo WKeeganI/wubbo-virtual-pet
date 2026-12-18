@@ -92,6 +92,7 @@ const freeActionDefSchema: z.ZodType<FreeActionDef> = z.strictObject({
   where: z.enum(["here", "anywhere", "long grass", "lakeside", "afar"]),
   openSkyOnly: z.boolean().optional(),
   addedIn: z.number().optional(),
+  name: z.string().optional(),
 });
 
 const worldObjectSchema: z.ZodType<WorldObject> = z.strictObject({

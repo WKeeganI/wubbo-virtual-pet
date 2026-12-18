@@ -5,6 +5,8 @@ import {
   fishingFacing,
   nearestWater,
   rowingBoat,
+  sandcastleBuilt,
+  sandcastleFacing,
   swimmingPose,
 } from "./outings.ts";
 
@@ -77,6 +79,27 @@ describe("fishing", () => {
 
   it("has nowhere to look with no water", () => {
     expect(fishingFacing(shore, [])).toBeNull();
+  });
+});
+
+describe("building a sandcastle", () => {
+  it("sits with its back to the lake, building up the beach", () => {
+    const facing = sandcastleFacing(shore, world.waters);
+    if (facing === null) throw new Error("no facing");
+    const ahead = travel(shore, facing, 1);
+    expect(distance(ahead, lake.at)).toBeGreaterThan(distance(shore, lake.at));
+  });
+
+  it("starts as a heap of sand and is finished a little before the pet is done", () => {
+    const total = 25 * 60;
+    expect(sandcastleBuilt(total, total)).toBe(0);
+    expect(sandcastleBuilt(total / 2, total)).toBeGreaterThan(0.5);
+    expect(sandcastleBuilt(total * 0.1, total)).toBe(1);
+    expect(sandcastleBuilt(0, total)).toBe(1);
+  });
+
+  it("has nowhere to face with no water", () => {
+    expect(sandcastleFacing(shore, [])).toBeNull();
   });
 });
 

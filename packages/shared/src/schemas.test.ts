@@ -3,6 +3,7 @@ import {
   createStarterWorld,
   createRng,
   INTERACTIONS,
+  listOptions,
   newDay,
   tick,
   type PetState,
@@ -47,6 +48,19 @@ describe("brain schemas", () => {
     for (const state of states) {
       expect(petStateSchema.parse(viaJson(state))).toEqual(state);
     }
+  });
+
+  it("accept a pet building a sandcastle, a free action added by an update", () => {
+    const world = createStarterWorld();
+    const pet = createPet({ name: "Pebble" });
+    const option = listOptions(pet, world, createRng(1)).find((o) => o.action.id === "sandcastle");
+    if (!option) throw new Error("no sandcastle option");
+    const building: PetState = {
+      ...pet,
+      position: option.target,
+      activity: { kind: "performing", commitment: option, remainingSeconds: 600 },
+    };
+    expect(petStateSchema.parse(viaJson(building))).toEqual(building);
   });
 
   it("accept the starter world", () => {

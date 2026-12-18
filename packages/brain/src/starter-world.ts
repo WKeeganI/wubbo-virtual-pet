@@ -23,7 +23,7 @@ const HOUR = 60 * MINUTE;
  * Bump this whenever the layout changes: saved pets in an older layout move to the new one.
  * (7 and 8 were a city planet, tried and reverted.)
  */
-export const STARTER_WORLD_VERSION = 15;
+export const STARTER_WORLD_VERSION = 16;
 
 /** The planet's radius: about 628 m round, room for its biomes. */
 export const PLANET_RADIUS = 100;
@@ -661,7 +661,7 @@ export function createStarterWorld(): World {
       },
       {
         id: "nap",
-        label: "curled up for a nap",
+        label: "having a nap",
         where: "here",
         // A daytime pick-me-up, on the spot. A proper sleep is still what a tired pet wants
         // at night (see bedtimePull in tuning.ts).
@@ -752,6 +752,20 @@ export function createStarterWorld(): World {
         durationSeconds: 25 * MINUTE,
         effects: { fun: 30, energy: -3 },
         tags: ["play", "explore"],
+      },
+      {
+        id: "sandcastle",
+        label: "building a sandcastle",
+        name: "sand just right for sandcastles",
+        where: "lakeside",
+        // Down on the beach by the water, where the sand's damp enough to hold its shape: a
+        // castle with towers, built bucketful by bucketful (the 3D scene draws it rising). The
+        // second wish come true (world 16). Lots of fun, and sandy fur. A pastime, like rowing:
+        // no effort to set off.
+        durationSeconds: 25 * MINUTE,
+        effects: { fun: 30, energy: -3, hygiene: -4 },
+        tags: ["play"],
+        addedIn: 16,
       },
       {
         id: "journey",

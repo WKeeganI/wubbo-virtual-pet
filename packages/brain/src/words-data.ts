@@ -71,7 +71,7 @@ const ACTIVITIES: readonly Word[] = [
   act("look for penguins", ["explore", "social"], { biome: "snow", emoji: "🐧" }),
 
   // At the beach and the lakes.
-  act("build a sandcastle", ["play"], { biome: "beach", emoji: "🏰" }),
+  act("build a sandcastle", ["play"], { biome: "beach", emoji: "🏰", activity: "sandcastle" }),
   act("collect seashells", ["explore"], { biome: "beach", emoji: "🐚" }),
   act("skip stones", ["play"], { biome: "beach", emoji: "🪨" }),
   act("go surfing", ["play"], { biome: "beach", emoji: "🏄" }),
@@ -345,7 +345,7 @@ const THINGS: readonly Word[] = [
   thing("a picnic table", ["food", "social"], { emoji: "🧺" }),
   thing("a tent", ["rest"], { emoji: "⛺" }),
   thing("a snowman", ["play"], { emoji: "⛄" }),
-  thing("a sandcastle", ["play"], { emoji: "🏰" }),
+  thing("a sandcastle", ["play"], { emoji: "🏰", activity: "sandcastle" }),
   thing("a scarecrow", ["play"], { emoji: "🌾" }),
   thing("a totem pole", ["explore"], { emoji: "🪵" }),
   thing("a signpost", ["explore"], { emoji: "🪧" }),

@@ -271,6 +271,27 @@ describe("granting wishes", () => {
     expect(granted.map((w) => w.words)).toEqual([["a-castle", "place-the-deep-forest"]]);
   });
 
+  it("grants the wish for sandcastles once the world has them (world 16)", () => {
+    const store = freshStore();
+    const pet = store.create(
+      createNewPet({ name: "Pebble", personality: {}, seed: 1, nowMs: NOW }),
+      NOW,
+    );
+    store.countWish(pet.id, { shape: "should", words: ["build-a-sandcastle"] }, NOW);
+    store.countWish(pet.id, { shape: "should", words: ["build-a-sandcastle"] }, NOW);
+    store.countWish(pet.id, { shape: "should", words: ["build-a-treehouse"] }, NOW);
+    const before = {
+      ...pet.world,
+      freeActions: pet.world.freeActions.filter((a) => a.id !== "sandcastle"),
+    };
+    expect(store.grantWishes(pet.id, before, NOW)).toEqual([]);
+    expect(store.grantWishes(pet.id, pet.world, NOW)).toEqual([
+      { about: "build a sandcastle", count: 2 },
+    ]);
+    // A real wish, not one for something it could always do: it stays, granted.
+    expect(store.dropStandingWishes(pet.id, pet.world)).toBe(0);
+  });
+
   it("drops saved suggestions for things it could always do, keeping real wishes", () => {
     const store = freshStore();
     const pet = store.create(
