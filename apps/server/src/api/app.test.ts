@@ -148,6 +148,16 @@ describe("API", () => {
     expect(store.topWishes(1, 5)[0]?.count).toBe(1);
   });
 
+  it("POST /say doesn't list a suggestion for something the pet can already do as a wish", async () => {
+    const { app, store } = setUp();
+    const response = await app.request(
+      "/api/v1/say",
+      post({ shape: "should", words: ["go-swimming"] }),
+    );
+    expect(response.status).toBe(200);
+    expect(store.topWishes(1, 5)).toEqual([]);
+  });
+
   it("POST /say refuses words that aren't from the list, or don't fit", async () => {
     const { app } = setUp();
     for (const body of [

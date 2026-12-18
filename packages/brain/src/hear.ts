@@ -45,6 +45,28 @@ export function canDo(word: Word, world: World): boolean {
   return word.activity !== undefined && activitiesOf(world).has(activityOf(word.activity));
 }
 
+/**
+ * Whether a sentence is an open wish: a wish for something its world can't give it yet. A
+ * suggestion for something it can already do ("go swimming") isn't a wish, just a nudge.
+ */
+export function isOpenWish(sentence: Sentence, world: World): boolean {
+  const [first] = sentence.words;
+  return sentence.shape.purpose === "wish" && first !== undefined && !canDo(first, world);
+}
+
+/**
+ * Whether its world has always offered what a word means: something there from the start, not
+ * added by an update (`addedIn`). A "wish" for one of those was never really a wish.
+ */
+export function alwaysOffered(word: Word, world: World): boolean {
+  if (!word.activity) return false;
+  const id = activityOf(word.activity);
+  const free = world.freeActions.find((action) => action.id === id);
+  if (free) return free.addedIn === undefined;
+  const offering = world.objects.filter((o) => o.actions.some((action) => action.id === id));
+  return offering.some((object) => object.addedIn === undefined);
+}
+
 /** What the pet thinks of a word: from its personality, what it likes, and novelty. */
 export function opinionOf(state: PetState, word: Word, world: World): Opinion {
   if (word.tags.length === 0) return "curious";

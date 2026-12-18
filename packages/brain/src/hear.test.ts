@@ -4,12 +4,12 @@ import { travel } from "./planet.ts";
 import { createRng } from "./rng.ts";
 import { decide, nudgeFor, rankOptions } from "./scoring.ts";
 import { DEFAULT_TUNING } from "./tuning.ts";
-import { hear, opinionOf, type HearResult } from "./hear.ts";
+import { alwaysOffered, hear, isOpenWish, opinionOf, type HearResult } from "./hear.ts";
 import type { Like } from "./memory.ts";
 import { createPet, type PetState } from "./pet.ts";
 import type { Personality } from "./personality.ts";
 import { createStarterWorld } from "./starter-world.ts";
-import { wordById, type Said } from "./words.ts";
+import { checkSaid, wordById, type Said } from "./words.ts";
 
 const world = createStarterWorld();
 const NOW = 10 * 3_600_000;
@@ -179,5 +179,27 @@ describe("nudges: suggestions it likes, for things it can do", () => {
     expect(decide(starving, world, DEFAULT_TUNING, createRng(1), NOW).decision.actionId).toBe(
       "eat",
     );
+  });
+});
+
+describe("wishes and suggestions", () => {
+  const sentence = (shape: string, words: string[]) => {
+    const checked = checkSaid({ shape, words });
+    if ("error" in checked) throw new Error(checked.error);
+    return checked;
+  };
+
+  it("a wish for something new is open; a suggestion for something it can already do isn't", () => {
+    expect(isOpenWish(sentence("should", ["build-a-snowman"]), world)).toBe(true);
+    expect(isOpenWish(sentence("should", ["go-swimming"]), world)).toBe(false);
+    expect(isOpenWish(sentence("doesnt-like", ["here-the-rain"]), world)).toBe(false);
+  });
+
+  it("knows what has always been in the world from what an update added", () => {
+    expect(alwaysOffered(word("go-swimming"), world)).toBe(true);
+    expect(alwaysOffered(word("splash-in-puddles"), world)).toBe(true);
+    // The castle came with world 15: a wish for it was a real wish, now granted.
+    expect(alwaysOffered(word("a-castle"), world)).toBe(false);
+    expect(alwaysOffered(word("build-a-snowman"), world)).toBe(false);
   });
 });

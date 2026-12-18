@@ -1,4 +1,5 @@
 import {
+  alwaysOffered,
   canDo,
   checkSaid,
   digestTitle,
@@ -73,6 +74,11 @@ export interface PetStore {
    * returns them: what each is about, and how many asked.
    */
   grantWishes(petId: number, world: World, nowMs: number): GrantedWish[];
+  /**
+   * Drops saved "wishes" for things its world has always offered (suggestions it could
+   * already do, saved before those stopped counting as wishes). Returns how many.
+   */
+  dropStandingWishes(petId: number, world: World): number;
 }
 
 export interface GrantedWish {
@@ -267,6 +273,24 @@ export function createPetStore(db: Database): PetStore {
         }));
     },
 
+    dropStandingWishes(petId, world) {
+      const rows = db
+        .select({ id: wishes.id, shape: wishes.shape, words: wishes.words })
+        .from(wishes)
+        .where(eq(wishes.petId, petId))
+        .all();
+      let dropped = 0;
+      for (const row of rows) {
+        const sentence = checkSaid(row);
+        if ("error" in sentence || sentence.shape.purpose !== "wish") continue;
+        const [first] = sentence.words;
+        if (!first || !alwaysOffered(first, world)) continue;
+        db.delete(wishes).where(eq(wishes.id, row.id)).run();
+        dropped++;
+      }
+      return dropped;
+    },
+
     grantWishes(petId, world, nowMs) {
       const open = db
         .select({ id: wishes.id, shape: wishes.shape, words: wishes.words, count: wishes.count })
@@ -279,7 +303,8 @@ export function createPetStore(db: Database): PetStore {
         // Only wishes for something new: not removals, and not a word since dropped.
         if ("error" in sentence || sentence.shape.purpose !== "wish") continue;
         const [first] = sentence.words;
-        if (!first || !canDo(first, world)) continue;
+        // Something it could always do was never a wish (see dropStandingWishes).
+        if (!first || !canDo(first, world) || alwaysOffered(first, world)) continue;
         db.update(wishes)
           .set({ grantedAt: new Date(nowMs) })
           .where(eq(wishes.id, row.id))

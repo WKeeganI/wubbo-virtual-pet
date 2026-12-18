@@ -62,6 +62,10 @@ function main() {
   // The config is where personal settings live, so a changed name or personality applies.
   live.applySettings(config.pet.name, createPersonality(config.pet.personality));
 
+  // Suggestions for things it could always do aren't wishes: off the list, if any were saved.
+  const dropped = store.dropStandingWishes(stored.id, stored.world);
+  if (dropped > 0)
+    log(`Dropped ${dropped.toString()} suggestion(s) for things it could always do.`);
   // Anything visitors wished for that this world now has (an update added it) comes true.
   for (const wish of store.grantWishes(stored.id, stored.world, Date.now())) {
     live.announce([{ type: "wishGranted", atMs: live.simNowMs, ...wish }]);

@@ -1,4 +1,10 @@
-import { checkSaid, type BrainEvent, type InteractionKind, type Said } from "@wubbo/brain";
+import {
+  checkSaid,
+  isOpenWish,
+  type BrainEvent,
+  type InteractionKind,
+  type Said,
+} from "@wubbo/brain";
 import type { DigestEntry, Letter, LogLine, PetSnapshot, StreamMessage } from "@wubbo/shared";
 import type { HearResult, InteractResult, LivePet } from "./live-pet.ts";
 import type { PetStore } from "./pet-store.ts";
@@ -137,10 +143,14 @@ export function createPetLoop(options: PetLoopOptions): PetLoop {
       if (!result.ok) return result;
       broadcastLines(result.lines);
       if (counts.logs) broadcastTick();
-      // Wishes and removals are counted for the wish list; kind words and questions aren't.
+      // Open wishes and removals are counted for the wish list. Not kind words or questions,
+      // and not suggestions for things it can already do: those only nudge it.
       const sentence = checkSaid(said);
-      const purpose = "error" in sentence ? null : sentence.shape.purpose;
-      if (counts.counts && (purpose === "wish" || purpose === "remove")) {
+      const world = live.snapshot().world;
+      const listed =
+        !("error" in sentence) &&
+        (sentence.shape.purpose === "remove" || isOpenWish(sentence, world));
+      if (counts.counts && listed) {
         try {
           store.countWish(live.id, said, now());
         } catch (error) {

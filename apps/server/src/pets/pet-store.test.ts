@@ -270,6 +270,33 @@ describe("granting wishes", () => {
     const granted = store.topWishes(pet.id, 5).filter((w) => w.grantedAt !== null);
     expect(granted.map((w) => w.words)).toEqual([["a-castle", "place-the-deep-forest"]]);
   });
+
+  it("drops saved suggestions for things it could always do, keeping real wishes", () => {
+    const store = freshStore();
+    const pet = store.create(
+      createNewPet({ name: "Pebble", personality: {}, seed: 1, nowMs: NOW }),
+      NOW,
+    );
+    store.countWish(pet.id, { shape: "should", words: ["splash-in-puddles"] }, NOW);
+    store.countWish(
+      pet.id,
+      { shape: "there-should-be", words: ["a-castle", "place-the-deep-forest"] },
+      NOW,
+    );
+    store.countWish(pet.id, { shape: "should", words: ["build-a-snowman"] }, NOW);
+    // Never granted, and gone at the next start.
+    expect(store.grantWishes(pet.id, pet.world, NOW).map((w) => w.about)).toEqual([
+      "a castle in the deep forest",
+    ]);
+    expect(store.dropStandingWishes(pet.id, pet.world)).toBe(1);
+    // (Same count, same time: in no particular order.)
+    expect(
+      store
+        .topWishes(pet.id, 5)
+        .map((w) => w.words[0])
+        .sort(),
+    ).toEqual(["a-castle", "build-a-snowman"]);
+  });
 });
 
 describe("one digest per day", () => {
