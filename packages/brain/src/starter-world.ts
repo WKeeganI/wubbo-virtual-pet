@@ -18,12 +18,19 @@ import type { ActionDef, Meadow, Obstacle, World, WorldObject } from "./world.ts
 
 const MINUTE = 60;
 const HOUR = 60 * MINUTE;
+/**
+ * A usual night's sleep, midnight to six, and the energy it brings back on top of what drains
+ * meanwhile. A night that starts earlier or later lasts until morning all the same, with
+ * energy to match (`asBedtime` in clock.ts).
+ */
+const NIGHT_SECONDS = 6 * HOUR;
+const NIGHT_ENERGY = 102;
 
 /**
  * Bump this whenever the layout changes: saved pets in an older layout move to the new one.
  * (7 and 8 were a city planet, tried and reverted.)
  */
-export const STARTER_WORLD_VERSION = 16;
+export const STARTER_WORLD_VERSION = 17;
 
 /** The planet's radius: about 628 m round, room for its biomes. */
 export const PLANET_RADIUS = 100;
@@ -73,8 +80,9 @@ function exploreAction(label: string): ActionDef {
 const SLEEP_INDOORS: ActionDef = {
   id: "sleep",
   label: "sleeping in a cottage",
-  durationSeconds: 8 * HOUR,
-  effects: { energy: 120 },
+  // A usual night, midnight to six: it lasts until morning whenever it starts (asBedtime).
+  durationSeconds: NIGHT_SECONDS,
+  effects: { energy: NIGHT_ENERGY },
   tags: ["rest"],
   weather: "rain",
 };
@@ -514,7 +522,7 @@ function addCastle(
         label: "exploring the castle",
         durationSeconds: 30 * MINUTE,
         // Bigger than a cottage, with towers to climb: more fun, and a little tiring.
-        effects: { fun: 24, energy: -2 },
+        effects: { fun: 24, energy: -1 },
         tags: ["explore", "play"],
       },
       { ...SLEEP_INDOORS, label: "sleeping in the castle" },
@@ -623,10 +631,10 @@ export function createStarterWorld(): World {
         label: "camping out for the night",
         where: "here",
         // A night's sleep, wherever the pet happens to be: it rolls out a sleeping bag and
-        // lights a little fire. 8 hours, about +80 energy net of what drains while asleep.
-        // Pulled towards night and pushed away by day (bedtimePull in tuning.ts).
-        durationSeconds: 8 * HOUR,
-        effects: { energy: 120 },
+        // lights a little fire. Only at bedtime, and until morning (`asBedtime`), pulled
+        // towards bed as the evening draws on (bedtimePull in tuning.ts).
+        durationSeconds: NIGHT_SECONDS,
+        effects: { energy: NIGHT_ENERGY },
         tags: ["rest"],
         // Setting up camp takes a little doing. Without it, a pet that wakes before dawn with
         // nothing much to do would camp again just because nothing scored better.
@@ -654,8 +662,8 @@ export function createStarterWorld(): World {
         weather: "rain",
         openSkyOnly: true,
         // A wet night's camp, its umbrella over the sleeping bag (a sleep: see sleepActionIds).
-        durationSeconds: 8 * HOUR,
-        effects: { energy: 120 },
+        durationSeconds: NIGHT_SECONDS,
+        effects: { energy: NIGHT_ENERGY },
         tags: ["rest"],
         costsEffort: true,
       },
@@ -678,7 +686,7 @@ export function createStarterWorld(): World {
         where: "lakeside",
         // A calm afternoon at the water's edge: fun, and a nibble of what it catches.
         durationSeconds: 30 * MINUTE,
-        effects: { fun: 14, hunger: 4, energy: -2 },
+        effects: { fun: 14, hunger: 4, energy: -1 },
         tags: ["play", "food"],
         costsEffort: true,
       },
@@ -699,7 +707,7 @@ export function createStarterWorld(): World {
         label: "playing with its ball",
         where: "here",
         durationSeconds: 15 * MINUTE,
-        effects: { fun: 26, energy: -6, hygiene: -4 },
+        effects: { fun: 26, energy: -3, hygiene: -4 },
         tags: ["play"],
       },
       {
@@ -727,7 +735,7 @@ export function createStarterWorld(): World {
         where: "here",
         weather: "snow",
         durationSeconds: 15 * MINUTE,
-        effects: { fun: 24, energy: -4 },
+        effects: { fun: 24, energy: -2 },
         tags: ["play"],
       },
       {
@@ -736,7 +744,7 @@ export function createStarterWorld(): World {
         where: "lakeside",
         // A wash and a bit of fun at once, for a pet down by the lake.
         durationSeconds: 15 * MINUTE,
-        effects: { hygiene: 45, fun: 10, energy: -3 },
+        effects: { hygiene: 45, fun: 10, energy: -1.5 },
         tags: ["clean", "play"],
         costsEffort: true,
       },
@@ -750,7 +758,7 @@ export function createStarterWorld(): World {
         // everywhere), or he'd never bother. And a pastime, like hiding: no effort to set
         // off, or with his fun nearly always full (exploring tops it up) he never would.
         durationSeconds: 25 * MINUTE,
-        effects: { fun: 30, energy: -3 },
+        effects: { fun: 30, energy: -1.5 },
         tags: ["play", "explore"],
       },
       {
@@ -763,7 +771,7 @@ export function createStarterWorld(): World {
         // second wish come true (world 16). Lots of fun, and sandy fur. A pastime, like rowing:
         // no effort to set off.
         durationSeconds: 25 * MINUTE,
-        effects: { fun: 30, energy: -3, hygiene: -4 },
+        effects: { fun: 30, energy: -1.5, hygiene: -4 },
         tags: ["play"],
         addedIn: 16,
       },
@@ -775,7 +783,7 @@ export function createStarterWorld(): World {
         // what keeps Wubbo roaming the planet rather than staying round one spot. Curious
         // pets most, but all pets like seeing somewhere new.
         durationSeconds: 15 * MINUTE,
-        effects: { fun: 4, energy: -2 },
+        effects: { fun: 4, energy: -1 },
         tags: ["explore"],
       },
     ],

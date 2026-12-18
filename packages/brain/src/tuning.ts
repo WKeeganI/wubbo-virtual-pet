@@ -93,21 +93,36 @@ export interface Tuning {
   readonly longestDaySeconds: number;
 
   // Day and night
-  /** When night starts and ends (hours, on the pet's clock), and how long dusk and dawn take. */
+  /**
+   * When it's dark (hours, on the pet's clock), and how long dusk and dawn take: the sky, the
+   * lit windows, and when a day ends (at dawn). How sleepy the pet is goes by `bedtime`.
+   */
   readonly night: {
     readonly startHour: number;
     readonly endHour: number;
     readonly rampHours: number;
   };
-  /** At night, energy feels this much lower than it is, so the pet heads to bed. */
+  /**
+   * The pet's own hours: it gets sleepy over `rampHours` before `bedHour`, is sleepy until
+   * `wakeHour`, and a night's sleep lasts until then. Late to bed and up at dawn, so it's
+   * asleep when hardly anyone visits. From `napsWaneHour` a nap gets less and less tempting
+   * until bedtime: in the evening, when most people come to see it, it stays up and about.
+   */
+  readonly bedtime: {
+    readonly bedHour: number;
+    readonly wakeHour: number;
+    readonly rampHours: number;
+    readonly napsWaneHour: number;
+  };
+  /** At bedtime, energy feels this much lower than it is, so the pet heads to bed. */
   readonly nightTiredness: number;
-  /** At night, every other need feels this much less pressing: nothing seems worth staying up for. */
+  /** At bedtime, every other need feels this much less pressing: nothing seems worth staying up for. */
   readonly nightCalm: number;
   /** In the day, energy feels this much higher than it is, so it only naps when it's tired. */
   readonly dayAlertness: number;
   /**
-   * How strongly a proper sleep (`sleepActionIds`) is tied to night: this much is taken off
-   * its score in full daylight, and up to this much added at night for a tired pet.
+   * How strongly a proper sleep (`sleepActionIds`) is tied to bedtime: up to this much added
+   * for a tired pet when it's sleepy. Out of its hours a night's sleep isn't offered at all.
    */
   readonly bedtimePull: number;
   /** While asleep, needs other than energy drain at this fraction of their usual rate. */
@@ -115,7 +130,7 @@ export interface Tuning {
 }
 
 export const DEFAULT_TUNING: Tuning = {
-  decayPerHour: { hunger: 7, energy: 4, fun: 8, social: 4, hygiene: 3 },
+  decayPerHour: { hunger: 7, energy: 2, fun: 8, social: 4, hygiene: 3 },
   walkSpeed: 1,
   biomeStayHours: 3,
   effort: 0.02,
@@ -148,9 +163,10 @@ export const DEFAULT_TUNING: Tuning = {
   curiosity: { pull: 0.12, hours: 72 },
   longestDaySeconds: 36 * 3600,
   night: { startHour: 22, endHour: 5, rampHours: 2 },
+  bedtime: { bedHour: 0.5, wakeHour: 6, rampHours: 1, napsWaneHour: 19 },
   nightTiredness: 30,
   nightCalm: 20,
-  dayAlertness: 10,
-  bedtimePull: 0.25,
+  dayAlertness: 20,
+  bedtimePull: 0.35,
   asleepDecay: 0.25,
 };

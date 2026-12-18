@@ -1,5 +1,5 @@
 import { boredomFor } from "./boredom.ts";
-import { decayWhileDoing, nightness, perceivedNeeds } from "./clock.ts";
+import { asBedtime, decayWhileDoing, napReluctance, perceivedNeeds, sleepiness } from "./clock.ts";
 import { likeOf } from "./memory.ts";
 import { biomeMapOf, biomeOf, weatherAt, type Falling } from "./weather.ts";
 import { curiosityFor, curiousIds } from "./discovery.ts";
@@ -119,9 +119,11 @@ export function listOptions(
   const falling = weatherAt(world, state.position, nowMs).falling;
   for (const object of nearestOfEachKind(state.position, world, curiousIds(state, nowMs))) {
     if (!Number.isFinite(travelDistance(world, state.position, object.position))) continue;
-    for (const action of object.actions) {
-      // Some things are only on offer in some weather (a bed indoors when it's raining).
-      if (action.weather && action.weather !== falling) continue;
+    for (const offered of object.actions) {
+      // Some things are only on offer in some weather (a bed indoors when it's raining), and
+      // a bed for the night only at bedtime, until morning.
+      const action = asBedtime(offered, nowMs, tuning);
+      if (!action || (action.weather && action.weather !== falling)) continue;
       options.push({ action, objectId: object.id, target: object.position, path: [] });
     }
   }
@@ -135,8 +137,10 @@ export function listOptions(
     // accepts. (Rest syntax: `action` is a copy of everything not named, a bit like a C#
     // record's `with`, but leaving fields out.)
     // eslint-disable-next-line @typescript-eslint/no-unused-vars -- named only to leave them out
-    const { where, openSkyOnly, addedIn, name, ...action } = freeAction;
-    if (openSkyOnly && underCover) continue;
+    const { where, openSkyOnly, addedIn, name, ...offered } = freeAction;
+    // Camping out for the night only at bedtime, until morning.
+    const action = asBedtime(offered, nowMs, tuning);
+    if (!action || (openSkyOnly && underCover)) continue;
     // Puddles only when it's raining, snow games only when it's snowing.
     if (action.weather && action.weather !== falling) continue;
     if (where === "here") {
@@ -501,18 +505,20 @@ export function scoreOption(
   const interest = action.tags.includes("rest") ? 1 : 1 - urgency(felt.energy);
   const enjoyment = tuning.enjoyment * Math.min(1, Math.max(-1, fondness)) * interest;
   const boredom = boredomFor(state.recent, key, nowMs, tuning);
-  // A night's sleep belongs at night. By day it's pushed away by a flat amount, so only real
-  // exhaustion beats it (otherwise the pet naps). After dark it's pulled towards it, as much
-  // as the pet is really tired (squared, like urgency: a pet that woke at 4am nearly full of
-  // energy isn't drawn back to bed).
-  const night = nightness(nowMs, tuning);
+  // A night's sleep belongs at bedtime: it's only offered once the pet's getting sleepy
+  // (`asBedtime`), pushed away while it's still early, and pulled towards it as bedtime
+  // comes, as much as the pet is really tired (squared, like urgency: a pet that's had a long
+  // nap in the evening isn't drawn to bed yet).
+  const night = sleepiness(nowMs, tuning);
   let rhythm = 0;
   if (tuning.sleepActionIds.includes(action.id)) {
     rhythm = tuning.bedtimePull * (night * urgency(state.needs.energy) - (1 - night));
   } else if (tuning.napActionIds.includes(action.id)) {
-    // Naps are for the daytime; at night a tired pet should go to bed properly. (Written to
-    // avoid -0 in full daylight: JSON can't keep the sign, so a saved pet wouldn't round-trip.)
-    rhythm = night > 0 ? -tuning.bedtimePull * night : 0;
+    // Naps are for the daytime: in the evening it stays up for its visitors, and at night a
+    // tired pet should go to bed properly. (Written to avoid -0 in full daylight: JSON can't
+    // keep the sign, so a saved pet wouldn't round-trip.)
+    const reluctance = napReluctance(nowMs, tuning);
+    rhythm = reluctance > 0 ? -tuning.bedtimePull * reluctance : 0;
   }
   // Rain or snow puts the pet off doing things out in the open, and draws it to shelter:
   // indoors, or under a big tree. Negative means the weather counts for it (shelter while

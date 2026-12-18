@@ -1,5 +1,5 @@
 import { BIOME_NAMES } from "./biomes.ts";
-import { hourOfDay, nightness } from "./clock.ts";
+import { hourOfDay, sleepiness } from "./clock.ts";
 import type { BrainEvent } from "./events.ts";
 import type { NeedName } from "./needs.ts";
 import type { PetState } from "./pet.ts";
@@ -34,8 +34,10 @@ export function explainDecision(decision: Decision): string {
   const restsEnergy = decision.breakdown.helps.some(
     (help) => help.need === "energy" && help.utility > 0.005,
   );
-  if (restsEnergy && nightness(decision.decidedAtMs, DEFAULT_TUNING) >= 0.5) {
-    reasons.push(hourOfDay(decision.decidedAtMs) >= 12 ? "it's getting late" : "it's still night");
+  if (restsEnergy && sleepiness(decision.decidedAtMs, DEFAULT_TUNING) >= 0.5) {
+    // Bedtime's round midnight: a little after is still late, not the small hours.
+    const hour = hourOfDay(decision.decidedAtMs);
+    reasons.push(hour >= 12 || hour < 3 ? "it's getting late" : "it's still night");
   }
   if (decision.falling !== "none") {
     reasons.push(decision.falling === "rain" ? "it's raining" : "it's snowing");

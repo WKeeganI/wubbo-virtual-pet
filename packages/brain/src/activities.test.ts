@@ -22,13 +22,16 @@ const world = createStarterWorld();
 const NOON = 12 * 3_600_000;
 const noJitter = { ...DEFAULT_TUNING, jitter: 0 };
 
+/** Its bedtime: after midnight, when a night's sleep is on offer. */
+const ONE_AM = 1 * 3_600_000;
+
 /** Every option a pet at `at` has, by action id (the first of each). */
-function optionsAt(at = HOME) {
+function optionsAt(at = HOME, nowMs = NOON) {
   const pet = createPet({ name: "Testy", position: at });
-  return rankOptions(pet, world, noJitter, createRng(1), NOON);
+  return rankOptions(pet, world, noJitter, createRng(1), nowMs);
 }
-const option = (id: string, at = HOME) => {
-  const found = optionsAt(at).find((o) => o.commitment.action.id === id);
+const option = (id: string, at = HOME, nowMs = NOON) => {
+  const found = optionsAt(at, nowMs).find((o) => o.commitment.action.id === id);
   if (!found) throw new Error(`no ${id} option`);
   return found;
 };
@@ -36,7 +39,7 @@ const option = (id: string, at = HOME) => {
 describe("sleeping and napping wherever the pet is", () => {
   it("camps out for the night right where it is: no walk to a bed", () => {
     const somewhere = offset(HOME, 6, -3);
-    const camp = option("sleep", somewhere);
+    const camp = option("sleep", somewhere, ONE_AM);
     expect(camp.commitment.objectId).toBeNull();
     expect(camp.commitment.target).toEqual(somewhere);
     expect(camp.commitment.action.label).toBe("camping out for the night");

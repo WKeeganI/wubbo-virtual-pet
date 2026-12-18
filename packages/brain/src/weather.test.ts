@@ -113,7 +113,8 @@ describe("what the weather makes the pet do", () => {
   function firstHour(raining: boolean, night = false, from = 30): number {
     for (let h = from; h < 24 * 60; h++) {
       const hour = h % 24;
-      if (night && !(hour >= 21 && hour <= 23)) continue;
+      // Night: its bedtime, after midnight.
+      if (night && !(hour >= 1 && hour <= 3)) continue;
       const falls = weatherAt(world, HOME, h * HOUR_MS).falling === "rain";
       if (falls === raining) return h * HOUR_MS;
     }
@@ -174,10 +175,11 @@ describe("what the weather makes the pet do", () => {
       needs: { ...content, energy: 25 },
       position: deepForest,
     });
-    // A night hour when it's raining out in the forest, a long way from town.
-    const wetNight = Array.from({ length: 24 * 60 }, (_, h) => h * HOUR_MS).find(
-      (ms) => (ms / HOUR_MS) % 24 >= 21 && weatherAt(world, deepForest, ms).falling === "rain",
-    );
+    // An hour of its bedtime when it's raining out in the forest, a long way from town.
+    const wetNight = Array.from({ length: 24 * 60 }, (_, h) => h * HOUR_MS).find((ms) => {
+      const hour = (ms / HOUR_MS) % 24;
+      return hour >= 1 && hour <= 3 && weatherAt(world, deepForest, ms).falling === "rain";
+    });
     if (wetNight === undefined) throw new Error("no wet night in the forest in two months");
     const { decision, commitment } = decide(tired, world, noJitter, createRng(1), wetNight);
     expect(decision.label).toBe("camping out under its umbrella");

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hourOfDay } from "./clock.ts";
+import { DAY_MS, hourOfDay } from "./clock.ts";
 import { summarizeActivities } from "./describe.ts";
 import { EMPTY_MEMORY, favourite } from "./memory.ts";
 import type { PetState } from "./pet.ts";
@@ -181,25 +181,56 @@ describe("a simulated week", () => {
     },
   );
 
-  it.each(SEEDS)("the pet sleeps once a night, in the evening (seed %i)", (seed) => {
+  it.each(SEEDS)(
+    "the pet sleeps once a night, from around midnight until six (seed %i)",
+    (seed) => {
+      const { events } = simulate({
+        pet: createPet({ name: "Testy" }),
+        world,
+        seed,
+        durationSeconds: WEEK,
+        startMs: 7 * 3600 * 1000,
+      });
+      const started = events.flatMap((e) => (e.type === "started" ? [e] : []));
+      const isSleep = (id: string) => DEFAULT_TUNING.sleepActionIds.includes(id);
+      // Camping out, in a cottage or under its umbrella on a wet night.
+      const bedtimes = started.filter((e) => isSleep(e.actionId)).map((e) => hourOfDay(e.atMs));
+      expect(bedtimes).toHaveLength(7);
+      for (const hour of bedtimes)
+        expect(hour >= 23 || hour < 1, `to bed at ${hour.toFixed(2)}`).toBe(true);
+      // Up at six: the first thing it does after each night.
+      const wakings = started.flatMap((e, i) => {
+        const before = started[i - 1];
+        return before && isSleep(before.actionId) && !isSleep(e.actionId)
+          ? [hourOfDay(e.atMs)]
+          : [];
+      });
+      expect(wakings).toHaveLength(7);
+      for (const hour of wakings) {
+        expect(hour).toBeGreaterThanOrEqual(6);
+        expect(hour).toBeLessThan(6.25);
+      }
+    },
+  );
+
+  it.each(SEEDS)("it naps no more than twice a day, and is up and about (seed %i)", (seed) => {
     const { events } = simulate({
-      pet: createPet({ name: "Testy" }),
+      pet: createPet({ name: "Testy", personality: MILD }),
       world,
       seed,
       durationSeconds: WEEK,
       startMs: 7 * 3600 * 1000,
     });
-    const bedtimes = events.flatMap((e) =>
-      // Camping out, in a cottage or under its umbrella on a wet night.
-      e.type === "started" && DEFAULT_TUNING.sleepActionIds.includes(e.actionId)
-        ? [hourOfDay(e.atMs)]
-        : [],
+    const naps = events.filter(
+      (e) => e.type === "started" && DEFAULT_TUNING.napActionIds.includes(e.actionId),
     );
-    expect(bedtimes).toHaveLength(7);
-    for (const hour of bedtimes) {
-      expect(hour).toBeGreaterThanOrEqual(19);
-      expect(hour).toBeLessThan(24);
+    const perDay = new Map<number, number>();
+    for (const nap of naps) {
+      const day = Math.floor(nap.atMs / DAY_MS);
+      perDay.set(day, (perDay.get(day) ?? 0) + 1);
     }
+    for (const [day, count] of perDay)
+      expect(count, `day ${day.toString()}`).toBeLessThanOrEqual(2);
   });
 
   it("a pet's personality decides what becomes its favourite", { timeout: 60_000 }, () => {
@@ -215,7 +246,7 @@ describe("a simulated week", () => {
       )?.key;
     // Favourites are activities, wherever they're done.
     // Playing with its own ball (wherever it is), or a game by the lakes.
-    expect(["play", "fish", "swim", "row"]).toContain(favouriteOf({ playful: 1 }));
+    expect(["play", "fish", "swim", "row", "sandcastle"]).toContain(favouriteOf({ playful: 1 }));
     expect(favouriteOf({ sociable: 1 })).toBe("chat");
     // Curiosity is about exploring: setting off somewhere new, looking round, wandering.
     expect(["journey", "explore", "wander"]).toContain(favouriteOf({ curious: 1 }));

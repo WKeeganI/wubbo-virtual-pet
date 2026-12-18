@@ -5,7 +5,7 @@ import type { Needs } from "./needs.ts";
 import { createPet, type PetState } from "./pet.ts";
 import type { Personality } from "./personality.ts";
 import { createRng } from "./rng.ts";
-import { decide, rankOptions } from "./scoring.ts";
+import { decide, listOptions, rankOptions } from "./scoring.ts";
 import { distance, offset } from "./planet.ts";
 import { createStarterWorld, HOME } from "./starter-world.ts";
 import { DEFAULT_TUNING } from "./tuning.ts";
@@ -223,24 +223,40 @@ describe("day and night", () => {
       at(hour),
     ).decision;
 
-  it("a tired pet goes to bed for the night in the late evening", () => {
-    expect(choose({ energy: 35 }, 22).actionId).toBe("sleep");
+  it("a tired pet goes to bed for the night around midnight", () => {
+    expect(choose({ energy: 35 }, 0.25).actionId).toBe("sleep");
   });
 
-  it("the same tired pet at noon has a nap instead", () => {
-    expect(choose({ energy: 35 }, 12).actionId).toBe("nap");
+  it("stays up in the evening, however tired: a night's sleep isn't on offer yet", () => {
+    const tired = createPet({ name: "Testy", needs: { ...content, energy: 15 } });
+    const options = listOptions(tired, world, createRng(1), at(21), noJitter);
+    expect(options.some((o) => o.action.id === "sleep")).toBe(false);
+    expect(choose({ energy: 15 }, 21).actionId).not.toBe("sleep");
+  });
+
+  it("would nap at four in the afternoon, but stays up and about at nine in the evening", () => {
+    expect(choose({ energy: 20 }, 16).actionId).toBe("nap");
+    expect(choose({ energy: 20 }, 21).actionId).not.toBe("nap");
+  });
+
+  it("a pet that's only a bit tired at noon carries on rather than napping", () => {
+    expect(choose({ energy: 35 }, 12).actionId).not.toBe("nap");
+  });
+
+  it("a really tired pet at noon has a nap", () => {
+    expect(choose({ energy: 20 }, 12).actionId).toBe("nap");
   });
 
   it("a wide-awake pet at dawn isn't drawn back to bed", () => {
     expect(choose({ energy: 100 }, 5.5).actionId).not.toBe("sleep");
   });
 
-  it("an exhausted pet still sleeps, even in the middle of the day", () => {
-    expect(choose({ energy: 5 }, 13).actionId).toBe("sleep");
+  it("an exhausted pet in the middle of the day naps: no camping out for the night at lunch", () => {
+    expect(choose({ energy: 5 }, 13).actionId).toBe("nap");
   });
 
-  it("the why says it's getting late when the pet heads to bed at night", () => {
-    expect(explainDecision(choose({ energy: 35 }, 22))).toContain("it's getting late");
+  it("the why says it's getting late when the pet heads to bed at midnight", () => {
+    expect(explainDecision(choose({ energy: 35 }, 0.25))).toContain("it's getting late");
   });
 
   it("at night a tired pet goes to bed properly rather than napping", () => {
@@ -249,6 +265,6 @@ describe("day and night", () => {
       needs: { ...content, energy: 50 },
       personality: { lazy: 1 },
     });
-    expect(decide(lazy, world, noJitter, createRng(1), at(23)).decision.actionId).toBe("sleep");
+    expect(decide(lazy, world, noJitter, createRng(1), at(0.5)).decision.actionId).toBe("sleep");
   });
 });
