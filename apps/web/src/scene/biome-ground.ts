@@ -11,6 +11,7 @@ import {
   type World,
 } from "@wubbo/brain";
 import * as THREE from "three/webgpu";
+import { FLOWER_HEIGHT, flowerPetalsGeometry, flowerStemGeometry } from "./flowers.ts";
 import { createNearbyBatch, type BatchItem } from "./nearby-batch.ts";
 import { groundMatrix } from "./planet-frame.ts";
 
@@ -160,11 +161,15 @@ export function createPlanetGround(world: World, biomes: BiomeMap): PlanetGround
       pebbles.push({ at, matrix, colour: null, height: 0.1, reach: size });
     } else {
       const colour = new THREE.Color(flowerColours[i % flowerColours.length] ?? "#ffffff");
+      // Each turned its own way and a little taller or shorter, from its number rather than
+      // the random numbers, so every flower and pebble keeps its spot.
+      const size = 0.85 + ((i * 7919) % 100) / 330;
+      local.makeScale(size, size, size);
       flowers.push({
         at,
-        matrix: groundMatrix(at, Math.PI, 0.12),
+        matrix: groundMatrix(at, i * 2.399, 0).multiply(local),
         colour,
-        height: 0.2,
+        height: FLOWER_HEIGHT,
         reach: 0.1,
       });
     }
@@ -172,8 +177,18 @@ export function createPlanetGround(world: World, biomes: BiomeMap): PlanetGround
   const material = (color: string) => new THREE.MeshStandardMaterial({ color, roughness: 0.8 });
   // Too small to cast a visible shadow: skipping the shadow pass saves work for nothing lost.
   const small = { maxDistance: SMALL_THINGS_DISTANCE, castShadow: false };
+  // Two batches for the flowers, sharing their spots: stems, leaves and centres (coloured by
+  // their vertices), and the petals, each flower tinted its own colour. Seen from both sides:
+  // the leaves and petals are flat.
+  const greenery = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.8,
+    side: THREE.DoubleSide,
+  });
+  const petals = new THREE.MeshStandardMaterial({ roughness: 0.7, side: THREE.DoubleSide });
   const batches = [
-    createNearbyBatch(new THREE.SphereGeometry(0.09, 6, 4), material("#ffffff"), flowers, small),
+    createNearbyBatch(flowerStemGeometry(), greenery, flowers, { ...small, tinted: false }),
+    createNearbyBatch(flowerPetalsGeometry(), petals, flowers, small),
     createNearbyBatch(new THREE.DodecahedronGeometry(1, 0), material("#9ca3af"), pebbles, small),
   ];
   for (const batch of batches) group.add(batch.mesh);

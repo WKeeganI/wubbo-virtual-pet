@@ -2,7 +2,7 @@ import type { WorldObject } from "@wubbo/brain";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import * as THREE from "three/webgpu";
 
-// Placeholder art: every object is a few simple shapes. Real models come in M6.
+// Simple art: every object is a few simple shapes, merged where it can be.
 
 const material = (color: string, roughness = 0.8) =>
   new THREE.MeshStandardMaterial({ color, roughness });
@@ -170,6 +170,65 @@ function cactusFruit(): THREE.Group {
   return group;
 }
 
+/** A shade of `colour` mixed towards `towards` by `amount` (0 to 1). */
+function shade(colour: string, towards: string, amount: number): string {
+  return `#${new THREE.Color(colour).lerp(new THREE.Color(towards), amount).getHexString()}`;
+}
+
+/**
+ * A little bird, its front (+z) the way it flies: a round body with a paler belly, a head
+ * with a beak and two eyes, and a tail, all one mesh, and its wings (named "wings"), a second
+ * mesh the scene flaps by flipping it up and down (scale.y from 1 to -1). Two draws a bird.
+ */
+export function createBird(colour: string): THREE.Group {
+  const group = new THREE.Group();
+  const body = merged([
+    { geometry: new THREE.SphereGeometry(0.13, 10, 8).scale(0.9, 0.85, 1.25), colour },
+    {
+      geometry: new THREE.SphereGeometry(0.1, 8, 6)
+        .scale(0.85, 0.75, 1.1)
+        .translate(0, -0.04, 0.03),
+      colour: shade(colour, "#fff8e7", 0.65),
+    },
+    { geometry: new THREE.SphereGeometry(0.085, 10, 8).translate(0, 0.08, 0.13), colour },
+    {
+      geometry: new THREE.ConeGeometry(0.028, 0.07, 6)
+        .rotateX(Math.PI / 2)
+        .translate(0, 0.07, 0.235),
+      colour: "#f4a259",
+    },
+    ...[-1, 1].map((side) => ({
+      geometry: new THREE.SphereGeometry(0.016, 6, 4).translate(side * 0.052, 0.1, 0.19),
+      colour: "#1f2933",
+    })),
+    {
+      geometry: new THREE.ConeGeometry(0.06, 0.16, 4)
+        .rotateX(-Math.PI / 2)
+        .scale(1, 0.35, 1)
+        .translate(0, 0.03, -0.2),
+      colour: shade(colour, "#000000", 0.25),
+    },
+  ]);
+  body.name = "body";
+  // Each wing a flat oval out from the shoulder, its tip tipped up: flipping the pair through
+  // scale.y swings the tips from up to down and back, a flap.
+  const wings = merged(
+    [-1, 1].map((side) => ({
+      geometry: new THREE.SphereGeometry(0.1, 8, 4)
+        .scale(1.1, 0.15, 0.6)
+        .translate(side * 0.13, 0.02, -0.01)
+        .rotateZ(side * 0.35),
+      colour: shade(colour, "#000000", 0.12),
+    })),
+  );
+  // Flipped, its faces turn round: draw both sides.
+  if (wings.material instanceof THREE.MeshStandardMaterial) wings.material.side = THREE.DoubleSide;
+  wings.name = "wings";
+  group.add(body, wings);
+  group.scale.setScalar(1.25);
+  return group;
+}
+
 /** A bird tree: a leafy tree with two little birds that circle it (the pet's company). */
 function tree(): THREE.Group {
   const group = new THREE.Group();
@@ -187,8 +246,8 @@ function tree(): THREE.Group {
     blob.position.set(x, y, z);
     group.add(blob);
   }
-  for (const color of ["#4f8ef7", "#f7c948"]) {
-    const bird = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 8), material(color, 0.6));
+  for (const colour of ["#4f8ef7", "#f7c948"]) {
+    const bird = createBird(colour);
     bird.name = "bird";
     group.add(bird);
   }

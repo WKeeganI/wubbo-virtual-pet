@@ -23,13 +23,19 @@ export interface NearbyBatch {
 
 /**
  * A batch of `items` drawn with one geometry and material. `maxDistance` drops small things
- * from far off (flowers needn't be drawn from high above).
+ * from far off (flowers needn't be drawn from high above). `tinted: false` ignores the items'
+ * colours, for a part that's the same on every copy (a flower's stem, its petals tinted in
+ * another batch over the same items).
  */
 export function createNearbyBatch(
   geometry: THREE.BufferGeometry,
   material: THREE.Material,
   items: readonly BatchItem[],
-  options: { readonly maxDistance?: number; readonly castShadow?: boolean } = {},
+  options: {
+    readonly maxDistance?: number;
+    readonly castShadow?: boolean;
+    readonly tinted?: boolean;
+  } = {},
 ): NearbyBatch {
   const mesh = new THREE.InstancedMesh(geometry, material, Math.max(1, items.length));
   mesh.count = 0;
@@ -40,7 +46,7 @@ export function createNearbyBatch(
   mesh.receiveShadow = true;
   // Set a colour once, so the colour buffer exists before the first refresh.
   const white = new THREE.Color("#ffffff");
-  if (items.some((item) => item.colour)) mesh.setColorAt(0, white);
+  if (options.tinted !== false && items.some((item) => item.colour)) mesh.setColorAt(0, white);
 
   return {
     mesh,

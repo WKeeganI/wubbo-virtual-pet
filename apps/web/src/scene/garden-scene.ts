@@ -746,7 +746,17 @@ export async function createGardenScene(
           .forEach((bird, i) => {
             const angle = elapsed * (chatting ? 1.6 : 0.6) + i * Math.PI;
             const hop = chatting ? Math.abs(Math.sin(elapsed * 8 + i)) * 0.3 : 0;
-            bird.position.set(Math.cos(angle) * 1.7, 3.1 + hop + i * 0.4, Math.sin(angle) * 1.7);
+            // Flapping, rising a touch on each downstroke; faster when they're excited.
+            const flap = Math.sin(elapsed * (chatting ? 22 : 14) + i * 1.3);
+            bird.position.set(
+              Math.cos(angle) * 1.7,
+              3.1 + hop + i * 0.4 + flap * 0.03,
+              Math.sin(angle) * 1.7,
+            );
+            // Facing the way it's flying round: along the circle (its front is +z).
+            bird.rotation.y = -angle;
+            const wings = bird.getObjectByName("wings");
+            if (wings) wings.scale.y = flap;
           });
       }
 
