@@ -32,7 +32,7 @@ const NIGHT_ENERGY = 102;
  * Bump this whenever the layout changes: saved pets in an older layout move to the new one.
  * (7 and 8 were a city planet, tried and reverted.)
  */
-export const STARTER_WORLD_VERSION = 20;
+export const STARTER_WORLD_VERSION = 21;
 
 /** The planet's radius: about 628 m round, room for its biomes. */
 export const PLANET_RADIUS = 100;

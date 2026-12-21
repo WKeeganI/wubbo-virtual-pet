@@ -9,7 +9,7 @@ import {
   sub,
 } from "@wubbo/brain";
 import { describe, expect, it } from "vitest";
-import { CARRIAGES, STATION_NAMES, stationFacing, vehicleAt } from "./railway.ts";
+import { CARRIAGES, jumpOffSpot, STATION_NAMES, stationFacing, vehicleAt } from "./railway.ts";
 
 const world = createStarterWorld();
 const railway = world.railway;
@@ -42,6 +42,19 @@ describe("the railway in 3D", () => {
       const toTrack = directionAt(station.position, bearing(station.position, stop));
       expect(dot(left, toTrack)).toBeLessThan(0);
     });
+  });
+
+  it("lands you beside the track, on the side you're looking, when you jump off", () => {
+    // All the way round the loop, the pole included.
+    for (let s = 0; s < 380; s += 7) {
+      const seat = vehicleAt(railway, s * 1000, CARRIAGES[1]);
+      const left = jumpOffSpot(seat, 0.8);
+      const right = jumpOffSpot(seat, -0.8);
+      // To the left is north when you're heading east: a quarter turn back.
+      const leftwards = directionAt(seat.position, seat.heading - Math.PI / 2);
+      expect(dot(sub(left, seat.position), leftwards)).toBeGreaterThan(1.5);
+      expect(dot(sub(right, seat.position), leftwards)).toBeLessThan(-1.5);
+    }
   });
 
   it("draws the carriages behind the engine, on the track, at the same moment for everyone", () => {

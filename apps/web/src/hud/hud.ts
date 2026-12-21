@@ -51,10 +51,10 @@ export interface Hud {
   /** Whether you're flying, for the Fly button (and the climb and sink buttons on a phone). */
   setFlying(flying: boolean): void;
   /**
-   * What you can do about the train, for its button: get on, get off, or nothing just now
-   * (riding between stations, or nowhere near it: the button's hidden).
+   * What you can do about the train, for its button: get on, get off at a station, jump off
+   * between them, or nothing (nowhere near it: the button's hidden).
    */
-  setTrain(can: "board" | "alight" | "riding" | null): void;
+  setTrain(can: "board" | "alight" | "jump" | null): void;
   /** Where the corner map goes: beside its own fold button, so it can be tucked away. */
   readonly mapBox: HTMLElement;
 }
@@ -228,7 +228,7 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
     trainButton.blur();
     handlers.onTrain();
   });
-  let shownTrain: "board" | "alight" | "riding" | null | undefined;
+  let shownTrain: "board" | "alight" | "jump" | null | undefined;
   const flyPad = find(root, ".fly-pad");
   const touchScreen = window.matchMedia("(pointer: coarse)").matches;
   // Climb and sink while held down (a press can end by lifting, sliding off, or the system
@@ -406,13 +406,8 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
       if (can === shownTrain) return;
       shownTrain = can;
       trainButton.hidden = can === null;
-      trainButton.disabled = can === "riding";
       trainButton.textContent =
-        can === "alight"
-          ? "🚉 Get off here"
-          : can === "riding"
-            ? "🚂 Riding…"
-            : "🚂 Ride the train";
+        can === "alight" ? "🚉 Get off here" : can === "jump" ? "🦘 Jump off" : "🚂 Ride the train";
     },
 
     showDigests(petName, digests) {

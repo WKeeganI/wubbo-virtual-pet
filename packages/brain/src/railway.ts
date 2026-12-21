@@ -1,5 +1,5 @@
 import { BIOME_NAMES, type Biome, type BiomeMap } from "./biomes.ts";
-import { bearing, distance, travel, type Point } from "./planet.ts";
+import { bearing, bearingAlong, distance, travel, type Point } from "./planet.ts";
 import { isWalkable } from "./paths.ts";
 import { secondsBetween, untilLeaving, whereAt, type Whereabouts } from "./roaming.ts";
 import type { ActionDef, Obstacle, Railway, Roaming, World, WorldObject } from "./world.ts";
@@ -20,8 +20,11 @@ const TRAIN_SPEED = 4;
 const STANDS = 40;
 /** How far the platform is from the middle of the track, metres. */
 const PLATFORM_SIDE = 2.4;
-/** Trees, rocks and bushes closer to the track than this are cleared, metres. */
-const CLEARANCE = 1.6;
+/** Room kept clear either side of the middle of the track, metres: the train, and a bit. */
+const TRACK_ROOM = 1.1;
+/** Half a platform's length, and the room kept clear round its middle line, metres. */
+const PLATFORM_HALF = 3.5;
+const PLATFORM_ROOM = 1.5;
 /** About how far apart the track's points are, metres. */
 const TRACK_STEP = 2;
 
@@ -59,6 +62,61 @@ function stationSpots(spots: RailwaySpots, biomes: BiomeMap): readonly (readonly
     // On the big lake's beach.
     ["beach", travel(lake.at, bearing(lake.at, home) + 0.9, lake.radius + 4)],
   ];
+}
+
+/** Where the railway is on the ground: the middle of its track, and of each platform. */
+interface Footprint {
+  readonly track: readonly Point[];
+  readonly platforms: readonly Point[];
+}
+
+/** The middle line of the platform at `platform`, by the track from `stop` to `ahead`. */
+function platformLine(platform: Point, stop: Point, ahead: Point): Point[] {
+  const along = bearingAlong(platform, stop, ahead);
+  return [-1, -0.5, 0, 0.5, 1].map((f) => travel(platform, along, f * PLATFORM_HALF));
+}
+
+/** Whether something at `p`, reaching `spread` metres out, is on the track or a platform. */
+function inTheWay({ track, platforms }: Footprint, p: Point, spread: number): boolean {
+  // Straight-line distances, compared squared: this is asked of every tuft of grass.
+  const nearer = (points: readonly Point[], room: number) =>
+    points.some((q) => (q.x - p.x) ** 2 + (q.y - p.y) ** 2 + (q.z - p.z) ** 2 < room ** 2);
+  return nearer(track, TRACK_ROOM + spread) || nearer(platforms, PLATFORM_ROOM + spread);
+}
+
+/**
+ * How far something growing or lying about reaches out from its middle, low enough to brush
+ * the train, metres: a tree's branches go well beyond its trunk (as scenery.ts draws them); a
+ * palm's leaves are high over the line.
+ */
+function spreadOf(o: Extract<Obstacle, { shape: "circle" }>): number {
+  switch (o.kind) {
+    case "tree":
+    case "snowpine":
+    case "cactus":
+      return o.height * 0.34;
+    default:
+      return o.radius * 1.2;
+  }
+}
+
+/**
+ * Tells what's on `world`'s railway (within `spread` metres of its track or a platform):
+ * nothing should grow there. Always false for a world without one.
+ */
+export function railwayCovers(
+  world: Partial<Pick<World, "railway" | "objects">>,
+): (p: Point, spread?: number) => boolean {
+  const { railway, objects = [] } = world;
+  if (!railway) return () => false;
+  const { legs } = railway.train;
+  const platforms = railway.stations.flatMap((id, i) => {
+    const [stop, ahead] = legs[i] ?? [];
+    const station = objects.find((o) => o.id === id);
+    return station && stop && ahead ? platformLine(station.position, stop, ahead) : [];
+  });
+  const footprint = { track: legs.flat(), platforms };
+  return (p, spread = 0) => inTheWay(footprint, p, spread);
 }
 
 /** A point scaled out to the planet's surface. */
@@ -117,11 +175,13 @@ export function layOutRailway(
     spots.radius,
   );
   const track = legs.flat();
-  const onTheLine = (p: Point, room: number) => track.some((t) => distance(t, p) < room);
-  const obstacles = world.obstacles.filter(
-    (o) => o.shape !== "circle" || !onTheLine(o.at, o.radius + CLEARANCE),
-  );
-  const cleared: World = { ...world, obstacles };
+  const clearOf = (footprint: Footprint) =>
+    world.obstacles.filter(
+      (o) => o.shape !== "circle" || o.kind === "lake" || !inTheWay(footprint, o.at, spreadOf(o)),
+    );
+  // The line first, so the platforms can go where there's room; then the platforms too.
+  const cleared: World = { ...world, obstacles: clearOf({ track, platforms: [] }) };
+  const platforms: Point[] = [];
   const stations: WorldObject[] = where.map(([biome], i) => {
     const stop = legs[i]?.[0] ?? where[i]?.[1] ?? spots.home;
     const ahead = legs[i]?.[1] ?? stop;
@@ -130,6 +190,7 @@ export function layOutRailway(
       travel(stop, b, PLATFORM_SIDE),
     );
     const platform = sides.find((p) => isWalkable(cleared, p)) ?? sides[0] ?? stop;
+    platforms.push(...platformLine(platform, stop, ahead));
     return {
       id: `station-${biome}`,
       name: "railway station",
@@ -143,10 +204,12 @@ export function layOutRailway(
     railway: { train, stations: stations.map((s) => s.id) },
     // Nothing the pet uses stands on the line (an animal's loop just crosses it).
     objects: [
-      ...world.objects.filter((o) => o.roams !== undefined || !onTheLine(o.position, 2.5)),
+      ...world.objects.filter(
+        (o) => o.roams !== undefined || !inTheWay({ track, platforms }, o.position, 1.4),
+      ),
       ...stations,
     ],
-    obstacles,
+    obstacles: clearOf({ track, platforms }),
   };
 }
 

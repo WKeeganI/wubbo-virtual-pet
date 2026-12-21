@@ -30,7 +30,7 @@ import {
   travel,
 } from "@wubbo/brain";
 import { followTrail, herdPose, poseHerd, TRAIL_SIDE, type HerdMode } from "./animals.ts";
-import { createRailwayScene, SEAT_HEIGHT, stationFacing } from "./railway.ts";
+import { createRailwayScene, jumpOffSpot, SEAT_HEIGHT, stationFacing } from "./railway.ts";
 import * as THREE from "three/webgpu";
 import { createDesktopControls } from "../player/desktop-controls.ts";
 import { cameraLift, STILL, stepFeel, viewWidening, type Feel } from "../player/feel.ts";
@@ -117,11 +117,11 @@ export interface GardenScene {
   update(state: PetState, world: World, dtSeconds: number, nowMs: number): void;
   /**
    * The train, for the HUD's button: whether you can get on (standing by it at a station),
-   * get off (riding, and it's standing at a station), or are riding between stations; and
-   * getting on or off.
+   * get off (riding, and it's standing at a station) or jump off (riding between stations);
+   * and getting on or off.
    */
   readonly train: {
-    readonly can: "board" | "alight" | "riding" | null;
+    readonly can: "board" | "alight" | "jump" | null;
     toggle(): void;
   };
   /** Where the pet's drawn (on the train, in a building...), for the corner map. */
@@ -593,10 +593,10 @@ export async function createGardenScene(
   /** ...or from the middle of the platform (it's 7 m long): standing on it or by it. */
   const PLATFORM_REACH = 10;
   /** What you can do about the train just now, for the HUD's button. */
-  function trainChoice(): "board" | "alight" | "riding" | null {
+  function trainChoice(): "board" | "alight" | "jump" | null {
     if (!railwayScene) return null;
     const standing = railwayScene.standingAt(trainClock);
-    if (riding) return standing ? "alight" : "riding";
+    if (riding) return standing ? "alight" : "jump";
     if (!standing || player.flying) return null;
     // On or by the platform, or beside a carriage.
     const near =
@@ -605,6 +605,30 @@ export async function createGardenScene(
         (i) => distance(focus, railwayScene.seat(i as 0 | 1, trainClock).position) < BOARDING_REACH,
       );
     return near ? "board" : null;
+  }
+
+  /**
+   * Gets you off the train: onto the platform if it's standing at a station, otherwise with a
+   * jump, down beside the track on the side you're looking towards.
+   */
+  function leaveTrain() {
+    if (!riding || !railwayScene) return;
+    riding = false;
+    const station = railwayScene.standingAt(trainClock);
+    if (station) {
+      setFocus(station.position);
+      player = { ...player, x: 0, y: 0, z: 0, velocityY: 0, grounded: true };
+      return;
+    }
+    setFocus(jumpOffSpot(railwayScene.seat(1, trainClock), player.yaw - (rideYaw ?? player.yaw)));
+    player = {
+      ...player,
+      x: 0,
+      z: 0,
+      y: SEAT_HEIGHT,
+      velocityY: PLAYER.jumpSpeed * 0.7,
+      grounded: false,
+    };
   }
 
   /**
@@ -757,14 +781,8 @@ export async function createGardenScene(
         if (choice === "board") {
           riding = true;
           rideYaw = null;
-        } else if (choice === "alight" && railwayScene) {
-          // Off onto the platform, facing the train.
-          const station = railwayScene.standingAt(trainClock);
-          riding = false;
-          if (station) {
-            setFocus(station.position);
-            player = { ...player, x: 0, y: 0, z: 0, velocityY: 0, grounded: true };
-          }
+        } else if (choice !== null) {
+          leaveTrain();
         }
       },
     },
@@ -1049,7 +1067,7 @@ export async function createGardenScene(
       if (!Number.isFinite(player.y + player.yaw + player.pitch)) goToPet();
 
       // Riding the train: sat in the second carriage, looking about as you like, carried
-      // round the planet with it; no walking, jumping or flying till you get off.
+      // round the planet with it. Jump (or take off flying) and you're off, any time.
       if (riding && railwayScene) {
         const seat = railwayScene.seat(1, nowMs);
         setFocus(seat.position);
@@ -1067,6 +1085,10 @@ export async function createGardenScene(
         );
         player = { ...looked, x: 0, z: 0, y: SEAT_HEIGHT, velocityY: 0, grounded: true };
         feel = STILL;
+        if (input.jump || input.fly) {
+          leaveTrain();
+          if (input.fly) player = { ...player, flying: true };
+        }
         cullBehindPlanet();
         return;
       }

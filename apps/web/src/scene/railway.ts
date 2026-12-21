@@ -202,6 +202,23 @@ export function vehicleAt(
   return trailAt(railway.train, engine.along - behind);
 }
 
+/** How far to the side of the track you land, jumping off between stations, metres. */
+const JUMP_ASIDE = 1.9;
+
+/**
+ * Where you land jumping off a moving train: beside the track, on the side you're looking
+ * towards. `turnedLeft` is how far your view is turned left of the way the carriage faces,
+ * radians (negative: right).
+ */
+export function jumpOffSpot(
+  seat: { readonly position: Point; readonly heading: number },
+  turnedLeft: number,
+): Point {
+  // Bearings go clockwise, so the left is a quarter turn back.
+  const side = Math.sin(turnedLeft) > 0 ? -Math.PI / 2 : Math.PI / 2;
+  return travel(seat.position, seat.heading + side, JUMP_ASIDE);
+}
+
 export interface RailwayScene {
   readonly group: THREE.Group;
   /** Draws only the track near `eye`. */

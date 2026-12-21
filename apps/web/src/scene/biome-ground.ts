@@ -2,6 +2,7 @@ import {
   createRng,
   distance,
   overlapsObstacle,
+  railwayCovers,
   randomPoint,
   travel,
   type Biome,
@@ -149,6 +150,8 @@ export function createPlanetGround(world: World, biomes: BiomeMap): PlanetGround
     // (Not the roaming animals: they came later, and the flowers stayed where they were.)
     world.objects.some((o) => !o.roams && distance(o.position, p) < 2.8) ||
     overlapsObstacle(world.obstacles, p, 0.3);
+  // (Asked last, once a spot's random numbers are drawn, so the rest keep theirs.)
+  const onRailway = railwayCovers(world);
   const local = new THREE.Matrix4();
   for (let i = 0; i < wanted * 3 && flowers.length + pebbles.length < wanted; i++) {
     const at = randomPoint(rng, world.radius);
@@ -159,12 +162,14 @@ export function createPlanetGround(world: World, biomes: BiomeMap): PlanetGround
       const size = 0.15 + rng.next() * 0.2;
       local.makeScale(size, size * 0.6, size);
       const matrix = groundMatrix(at, Math.PI, 0.06).multiply(local);
+      if (onRailway(at, size)) continue;
       pebbles.push({ at, matrix, colour: null, height: 0.1, reach: size });
     } else {
       const colour = new THREE.Color(flowerColours[i % flowerColours.length] ?? "#ffffff");
       // Each turned its own way and a little taller or shorter, from its number rather than
       // the random numbers, so every flower and pebble keeps its spot.
       const size = 0.85 + ((i * 7919) % 100) / 330;
+      if (onRailway(at, 0.15)) continue;
       local.makeScale(size, size, size);
       flowers.push({
         at,

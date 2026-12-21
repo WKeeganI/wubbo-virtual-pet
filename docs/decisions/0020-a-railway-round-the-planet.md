@@ -9,7 +9,7 @@ A visitor wished for "a train station in the town". One station with nowhere to 
 
 ## Decision
 
-**One loop, five stations:** Town, North Pole, Desert, Castle (deep forest) and Big Lake (beach), about 720 m of track. The track is a smooth curve through the stations, laid out last: the 90 trees, bushes and rocks on the line are cleared, and nothing else moves. In this order no leg crosses a lake, and the town's station is where the line can leave between the cottages.
+**One loop, five stations:** Town, North Pole, Desert, Castle (deep forest) and Big Lake (beach), about 720 m of track. The track is a smooth curve through the stations, laid out last: whatever grows on the line or a platform, or has branches reaching over it, is cleared, the long grass is kept cut there, and nothing else moves. One rule says what is on the railway (`railwayCovers`), for the layout and the 3D scene alike. In this order no leg crosses a lake, and the town's station is where the line can leave between the cottages.
 
 **One train, on a timetable.** It's a `Roaming`, like an animal's loop (ADR 19): legs from station to station, a stop at each. Where it is comes from the clock alone, so everyone sees it in the same place and nothing is saved or ticked. At 4 m/s with 40 s at each station, a loop takes 6.3 minutes. It only goes one way round.
 
@@ -17,7 +17,7 @@ The other choice was a train that appears when Wubbo rides, like his boat. That'
 
 **Wubbo rides to where he's longing to be.** Each station offers one action, riding the train, and the brain fills in where to: the station in the biome he's exploring towards. It's timed from the timetable when he reaches the platform (the wait, then the ride), and he's at the other station when it's done. Wanderlust pulls rides as it does walks. It's one activity wherever it goes, so he can come to love trains.
 
-**Visitors ride in their own browser.** By a train standing at a station, a button gets you on; you sit in the second carriage, looking round as you like, and can get off at any station. The server knows nothing about it.
+**Visitors ride in their own browser.** By a train standing at a station, a button gets you on; you sit in the second carriage, looking round as you like, and can get off at any station, or jump off (Space, or the button) anywhere between. The server knows nothing about it.
 
 **Directions are carried, not reused.** A compass bearing only holds where it's measured: near a pole, north swings right round within a few metres, and the first rails there were laid crooked. `bearingAlong` takes a direction from one spot to another.
 
@@ -27,4 +27,4 @@ The other choice was a train that appears when Wubbo rides, like his boat. That'
 - **Bedtime needed a floor.** A lazy pet that rides instead of walking is still full of energy at midnight, and stayed up. Once it's properly bedtime, any pet is drawn to bed. And a nap only appeals when there's energy to get back.
 - **Some rides are long.** Town to Big Lake goes nearly all the way round (about four and a half minutes); the other way would need a second train.
 - **The train doesn't stop for anyone:** Wubbo, the animals and visitors can walk across the line, and it goes straight through them.
-- **Saved pets** move into world version 20, and the train station wish is granted.
+- **Saved pets** move into world version 21 (20 left branches and long grass in the way), and the train station wish is granted.

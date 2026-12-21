@@ -3,10 +3,10 @@ import { canDo } from "./hear.ts";
 import { distanceToObstacle, isWalkable } from "./paths.ts";
 import { createPet, NO_TRAVELS, noteBiome, type PetState } from "./pet.ts";
 import { directionAt, distance, dot, normalise, sub } from "./planet.ts";
-import { RAILWAY_ADDED_IN, RIDE, rideFrom, ridingYet, trainAt } from "./railway.ts";
+import { RAILWAY_ADDED_IN, railwayCovers, RIDE, rideFrom, ridingYet, trainAt } from "./railway.ts";
 import { createRng } from "./rng.ts";
 import { loopSeconds, trailAt, trailLength } from "./roaming.ts";
-import { listOptions } from "./scoring.ts";
+import { hidingSpots, listOptions } from "./scoring.ts";
 import { createStarterWorld, STARTER_BIOMES, STARTER_WORLD_VERSION } from "./starter-world.ts";
 import { tick } from "./tick.ts";
 import { WORDS } from "./words.ts";
@@ -50,8 +50,33 @@ describe("the railway round the planet", () => {
     expect(nearTheTrack("box", 2)).toEqual([]);
   });
 
-  it("has nothing standing on the line: what grew there was cleared", () => {
+  it("has nothing standing on the line or a platform, nor a tree's branches over it", () => {
     expect(nearTheTrack("circle", 1)).toEqual([]);
+    const onRailway = railwayCovers(world);
+    const inTheWay = world.obstacles.filter(
+      (o) =>
+        o.shape === "circle" && onRailway(o.at, o.kind === "tree" ? o.height * 0.32 : o.radius),
+    );
+    expect(inTheWay.map((o) => o.kind)).toEqual([]);
+  });
+
+  it("leaves the lakes be, though a station's on a beach: still no walking on water", () => {
+    expect(world.obstacles.filter((o) => o.kind === "lake")).toHaveLength(2);
+    for (const { at } of world.waters) expect(isWalkable(world, at)).toBe(false);
+  });
+
+  it("isn't somewhere to hide in the long grass", () => {
+    const onRailway = railwayCovers(world);
+    expect(hidingSpots(world).length).toBeGreaterThan(100);
+    expect(hidingSpots(world).filter((p) => onRailway(p, 0.6))).toEqual([]);
+  });
+
+  it("covers its track and platforms, and nothing in a world without one", () => {
+    const onRailway = railwayCovers(world);
+    expect(track.every((p) => onRailway(p))).toBe(true);
+    expect(stations.every((s) => onRailway(s.position))).toBe(true);
+    const without = railwayCovers({ objects: world.objects });
+    expect(track.some((p) => without(p))).toBe(false);
   });
 
   it("has its platforms beside the track, where the pet can stand", () => {

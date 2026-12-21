@@ -1,4 +1,4 @@
-import { createStarterWorld, distance, HOME, type Obstacle } from "@wubbo/brain";
+import { createStarterWorld, distance, HOME, railwayCovers, type Obstacle } from "@wubbo/brain";
 import { describe, expect, it } from "vitest";
 import { GRASS_HEIGHT, grassTufts } from "./grass-layout.ts";
 
@@ -24,6 +24,14 @@ describe("long grass", () => {
     const grown = grassTufts(patch);
     expect(grown.length).toBeGreaterThan(0);
     for (const t of grown) expect(distance(t.at, HOME)).toBeGreaterThan(1);
+  });
+
+  it("is kept cut along the railway, blades and all", () => {
+    const onRailway = railwayCovers(world);
+    expect(tufts.filter((t) => onRailway(t.at, 0.45))).toEqual([]);
+    // Some patches do cross the line: this isn't true by luck.
+    const uncut = grassTufts({ meadows: world.meadows, obstacles: world.obstacles });
+    expect(uncut.length).toBeGreaterThan(tufts.length);
   });
 
   it("is tall in the thick of a patch and shorter at the edge, so it fades into the lawn", () => {
