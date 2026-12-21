@@ -120,7 +120,8 @@ export function listOptions(
 ): Commitment[] {
   const options: Commitment[] = [];
   const falling = weatherAt(world, state.position, nowMs).falling;
-  for (const object of nearestOfEachKind(state.position, world, curiousIds(state, nowMs), nowMs)) {
+  const curious = curiousIds(state, nowMs);
+  for (const object of nearestOfEachKind(state.position, world, curious, nowMs, tuning)) {
     // An animal it meets at a stop near where the animal is now; anything else where it stands.
     const target = meetingPoint(object, nowMs);
     if (!Number.isFinite(travelDistance(world, state.position, target))) continue;
@@ -135,7 +136,6 @@ export function listOptions(
   const underCover = world.objects.some(
     (o) => o.sheltered === true && distance(o.position, state.position) < UNDER_COVER,
   );
-  const curious = curiousIds(state, nowMs);
   for (const freeAction of world.freeActions) {
     // Destructure to drop what only matters here (`where`, `openSkyOnly`) or to noticing it's
     // new (`addedIn`, `name`): the commitment stores a plain ActionDef, which is all a save
@@ -203,6 +203,7 @@ function nearestOfEachKind(
   world: World,
   curious: ReadonlySet<string> = new Set(),
   nowMs = 0,
+  tuning: Tuning = DEFAULT_TUNING,
 ): WorldObject[] {
   const { objects } = world;
   const metAnywhere = needsMetAnywhere(world);
@@ -227,11 +228,10 @@ function nearestOfEachKind(
     for (const action of forNeeds) offered.add(action.id);
     const ofItsName = perName.get(object.name) ?? 0;
     // Something new it's curious about is worth a trip, however far.
-    if (
-      firstFor ||
-      curious.has(object.id) ||
-      (metres <= IN_REACH && ofItsName < SAME_KIND_CHOICES)
-    ) {
+    // Animals are met when they're about: within sight, not just within reach (and finding
+    // the way to every group a walk away, at every decision, was slow).
+    const reach = object.roams ? Math.min(IN_REACH, tuning.sighting.metres) : IN_REACH;
+    if (firstFor || curious.has(object.id) || (metres <= reach && ofItsName < SAME_KIND_CHOICES)) {
       kept.add(object);
       perName.set(object.name, ofItsName + 1);
     }

@@ -5,6 +5,7 @@ import { summarizeActivities } from "./describe.ts";
 import { EMPTY_MEMORY, favourite } from "./memory.ts";
 import type { PetState } from "./pet.ts";
 import { createRng } from "./rng.ts";
+import { meetingPoint } from "./roaming.ts";
 import { rankOptions } from "./scoring.ts";
 import type { BrainEvent } from "./events.ts";
 import { createPet } from "./pet.ts";
@@ -125,7 +126,8 @@ describe("hiding in the long grass", { timeout: 30_000 }, () => {
   });
 });
 
-describe("a simulated week", () => {
+// A week takes a second or two here, several on a slow CI machine.
+describe("a simulated week", { timeout: 60_000 }, () => {
   const WEEK = 7 * DAY;
 
   /**
@@ -176,7 +178,16 @@ describe("a simulated week", () => {
       // Somewhere it's on offer: where the week ended, at home, or by the lake near town (a
       // swim or a row is only weighed with a lake in reach).
       const lake = world.waters[0];
-      const places = [state.position, HOME, ...(lake ? [travel(lake.at, 1, lake.radius + 3)] : [])];
+      // Or where the animals it loves are, at noon.
+      const animals = world.objects
+        .filter((o) => o.roams && o.actions.some((a) => a.id === liked.key))
+        .map((o) => meetingPoint(o, noon));
+      const places = [
+        state.position,
+        HOME,
+        ...(lake ? [travel(lake.at, 1, lake.radius + 3)] : []),
+        ...animals,
+      ];
       const position = places.find((p) => scoresOf({ ...state, position: p }).length > 0);
       if (!position) throw new Error(`nowhere offers ${liked.key}`);
       const settled: PetState = {
