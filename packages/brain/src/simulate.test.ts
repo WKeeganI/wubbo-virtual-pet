@@ -213,6 +213,23 @@ describe("a simulated week", () => {
     },
   );
 
+  it.each(SEEDS)(
+    "a playful pet that loves hide and seek isn't hidden in the grass for much of its week (seed %i)",
+    (seed) => {
+      const { events } = simulate({
+        pet: createPet({ name: "Testy", personality: MILD }),
+        world,
+        seed,
+        durationSeconds: WEEK,
+        startMs: 7 * 3600 * 1000,
+      });
+      // Visitors come to see it doing things: hidden at most a sixth of its waking hours,
+      // about as long as it spends on any other game it loves. (It was over a third.)
+      const awake = WEEK - secondsOf(events, DEFAULT_TUNING.sleepActionIds);
+      expect(secondsOf(events, ["hide"]) / awake).toBeLessThan(1 / 6);
+    },
+  );
+
   it.each(SEEDS)("it naps no more than twice a day, and is up and about (seed %i)", (seed) => {
     const { events } = simulate({
       pet: createPet({ name: "Testy", personality: MILD }),

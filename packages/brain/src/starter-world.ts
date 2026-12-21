@@ -30,7 +30,7 @@ const NIGHT_ENERGY = 102;
  * Bump this whenever the layout changes: saved pets in an older layout move to the new one.
  * (7 and 8 were a city planet, tried and reverted.)
  */
-export const STARTER_WORLD_VERSION = 17;
+export const STARTER_WORLD_VERSION = 18;
 
 /** The planet's radius: about 628 m round, room for its biomes. */
 export const PLANET_RADIUS = 100;
@@ -619,11 +619,12 @@ export function createStarterWorld(): World {
         id: "hide",
         label: "hiding in the long grass",
         where: "long grass",
-        durationSeconds: 20 * MINUTE,
-        // A game of hide and seek. Like wandering, it's a pastime: it restores nothing, so the
-        // pet hides when it feels like it (playful pets most), not to fix a need, and its fun
-        // still runs down so the ball gets played too. Grass seeds get in its fur.
-        effects: { hygiene: -3 },
+        durationSeconds: 15 * MINUTE,
+        // A game of hide and seek: a bit of fun, like its other games, so it's weighed like
+        // them. (When it restored nothing, a liked game of hide and seek was never muted by
+        // having had its fill, as the ball is, and a playful pet spent a quarter of its day
+        // hidden in the grass.) Grass seeds get in its fur.
+        effects: { fun: 10, hygiene: -3 },
         tags: ["play", "explore"],
       },
       {
