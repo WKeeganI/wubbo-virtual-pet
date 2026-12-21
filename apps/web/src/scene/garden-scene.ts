@@ -9,7 +9,6 @@ import {
   dot,
   frameAt,
   HOME,
-  moveTowards,
   nightness,
   normalise,
   scale,
@@ -22,8 +21,13 @@ import {
   type WorldObject,
   weatherAt,
   whereAt,
+  alongTo,
+  nearestStop,
+  stopsAlong,
+  trailAt,
+  travel,
 } from "@wubbo/brain";
-import { poseHerd, type HerdMode } from "./animals.ts";
+import { followTrail, herdPose, poseHerd, TRAIL_SIDE, type HerdMode } from "./animals.ts";
 import * as THREE from "three/webgpu";
 import { createDesktopControls } from "../player/desktop-controls.ts";
 import { cameraLift, STILL, stepFeel, viewWidening, type Feel } from "../player/feel.ts";
@@ -318,17 +322,31 @@ export async function createGardenScene(
   }
 
   /**
-   * Where each group of roaming animals is drawn, and which way it faces: eased towards where
-   * it should be, so a group never jumps (trotting over to meet the pet, wandering back to
-   * its trail after).
+   * Each group of roaming animals as drawn: how far along its trail it is (`along`), which way
+   * along it it last went (`dir`), how far it has walked (`stride`, for its steps) and which
+   * way it faces. It follows its trail to where it should be (trotting over to meet the pet,
+   * catching up after), so it never cuts through a building or a tree.
    */
-  const herds = new Map<string, { name: string; at: Point; heading: number }>();
-  /** How fast a group trots over to the pet or back to its trail, metres a second. */
-  const HERD_TROT = 2.5;
-  /** Further than this from where it should be (a new page, a jump in time), it's just put there. */
-  const HERD_SNAP = 30;
+  const herds = new Map<
+    string,
+    {
+      name: string;
+      along: number;
+      route: number;
+      dir: number;
+      stride: number;
+      at: Point;
+      heading: number;
+    }
+  >();
+  /** How fast a group trots along its trail to meet the pet or catch up, metres a second. */
+  const HERD_TROT = 2.2;
+  /** Further than this along its trail from where it should be, it's just put there, metres. */
+  const HERD_SNAP = 80;
   /** How near the pet has to be on its way to meet them before they come over, metres. */
   const HERD_COMES = 25;
+  const herdInverse = new THREE.Matrix4();
+  const herdLocal = new THREE.Vector3();
   function placeHerd(
     object: WorldObject,
     roams: Roaming,
@@ -339,44 +357,81 @@ export async function createGardenScene(
     dt: number,
   ) {
     const where = whereAt(roams, nowMs);
-    let wanted = where.position;
-    let heading = where.heading;
-    let mode: HerdMode = where.moving ? "walking" : "stopped";
-    let petAhead = 0;
     const { activity } = state;
-    if (activity.kind !== "idle" && activity.commitment.objectId === object.id) {
-      // The pet's coming to see them: they come over to meet it at the stop, the last bit
-      // of its way, and gather round it while it's with them.
-      const { target } = activity.commitment;
-      const coming =
-        activity.kind === "performing"
-          ? 1
-          : Math.min(1, Math.max(0, 1 - distance(state.position, target) / HERD_COMES));
-      if (coming > 0) {
-        wanted = between(where.position, target, coming);
-        if (coming >= 1) {
-          mode = "meeting";
-          petAhead = distance(target, petSpot);
-          if (petAhead > 0.05) heading = bearing(target, petSpot);
-        } else {
-          mode = "walking";
-          if (distance(wanted, target) > 0.05) heading = bearing(wanted, target);
-        }
-      }
-    }
-    const drawn = herds.get(object.id) ?? { at: wanted, heading };
-    const gap = distance(drawn.at, wanted);
-    const at =
-      gap > HERD_SNAP ? wanted : moveTowards(drawn.at, wanted, Math.max(HERD_TROT * dt, 0));
+    const withPet =
+      activity.kind !== "idle" && activity.commitment.objectId === object.id ? activity : null;
+    const { target } = withPet?.commitment ?? {};
+    // The pet's coming to see them: they walk their trail to the stop where it'll meet them.
+    const coming =
+      withPet !== null &&
+      target !== undefined &&
+      (withPet.kind === "performing" || distance(state.position, target) < HERD_COMES);
+    // (TypeScript follows `coming` back to its checks: `target` is known to be there here.)
+    const desired = coming
+      ? (stopsAlong(roams)[nearestStop(roams, target)] ?? where.along)
+      : where.along;
+    const prev = herds.get(object.id);
+    // As fast as their trail moves on (at a high speed, it races), and a trot on top.
+    const routeStep = prev ? Math.abs(alongTo(roams, prev.route, where.along)) : 0;
+    const step = prev
+      ? followTrail(roams, prev.along, desired, HERD_TROT * dt + routeStep, HERD_SNAP)
+      : { along: desired, moved: 0 };
+    const dir = step.moved !== 0 ? Math.sign(step.moved) : (prev?.dir ?? 1);
+    const stride = (prev?.stride ?? 0) + Math.abs(step.moved);
+    const arrived = Math.abs(alongTo(roams, step.along, desired)) < 0.05;
+    const meeting = arrived && coming && withPet.kind === "performing";
+    const mode: HerdMode = meeting
+      ? "meeting"
+      : Math.abs(step.moved) > 1e-4 || (arrived && where.moving && !coming)
+        ? "walking"
+        : "stopped";
+    const spot = trailAt(roams, step.along);
+    const petAhead = meeting ? distance(spot.position, petSpot) : 0;
+    const heading = meeting
+      ? petAhead > 0.05
+        ? bearing(spot.position, petSpot)
+        : (prev?.heading ?? spot.heading)
+      : mode === "walking"
+        ? spot.heading + (dir < 0 ? Math.PI : 0)
+        : arrived && !coming
+          ? where.heading
+          : (prev?.heading ?? spot.heading);
     // Turn the short way round, eased.
-    const turn = Math.atan2(Math.sin(heading - drawn.heading), Math.cos(heading - drawn.heading));
-    const eased = gap > HERD_SNAP ? heading : drawn.heading + turn * (1 - Math.exp(-dt * 6));
-    herds.set(object.id, { name: object.name, at, heading: eased });
-    // Still trotting over to where they should be: walking, whatever they'd be doing there.
-    const settling = distance(at, wanted) > 0.3 ? "walking" : mode;
-    toVector(at, mesh.position);
-    standOn(at, eased, mesh.quaternion);
-    poseHerd(mesh, object.name, settling, t, petAhead);
+    const from = prev?.heading ?? heading;
+    const turn = Math.atan2(Math.sin(heading - from), Math.cos(heading - from));
+    const eased = prev ? from + turn * (1 - Math.exp(-dt * 6)) : heading;
+    herds.set(object.id, {
+      name: object.name,
+      along: step.along,
+      route: where.along,
+      dir,
+      stride,
+      at: spot.position,
+      heading: eased,
+    });
+    toVector(spot.position, mesh.position);
+    standOn(spot.position, eased, mesh.quaternion);
+    if (!mesh.visible) return;
+    if (meeting) {
+      poseHerd(mesh, object.name, "meeting", t, petAhead, stride);
+      return;
+    }
+    // Out on their own: each on the trail, a little behind the one in front, a step to the side.
+    mesh.updateMatrix();
+    herdInverse.copy(mesh.matrix).invert();
+    mesh.children.forEach((animal, i) => {
+      const pose = herdPose(object.name, i, mode, t, 0, stride);
+      const own = trailAt(roams, step.along - dir * Math.max(0, -pose.z));
+      const facing = own.heading + (dir < 0 ? Math.PI : 0);
+      const side = Math.max(-TRAIL_SIDE, Math.min(TRAIL_SIDE, pose.x));
+      toVector(travel(own.position, facing + Math.PI / 2, side), herdLocal).applyMatrix4(
+        herdInverse,
+      );
+      animal.position.set(herdLocal.x, herdLocal.y + pose.y, herdLocal.z);
+      // Turned as its bit of trail goes, against the group's way (bearings go clockwise).
+      const relative = mode === "walking" ? facing - eased : 0;
+      animal.rotation.set(pose.pitch, pose.turn - relative, pose.roll, "YXZ");
+    });
   }
 
   /** A planet point raised `lift` metres, in the planet's own coordinates. */

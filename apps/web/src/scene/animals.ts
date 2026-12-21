@@ -1,3 +1,4 @@
+import { alongTo, type Roaming } from "@wubbo/brain";
 import * as THREE from "three/webgpu";
 import { mergedMesh, type Part } from "./paint.ts";
 
@@ -295,6 +296,27 @@ export function createAnimalGroup(name: string): THREE.Group {
   return group;
 }
 
+/** How far one of a group strays to either side of its trail, metres: room to clear things. */
+export const TRAIL_SIDE = 0.45;
+
+/**
+ * One step of a group along its trail (`along`, metres round it) towards `desired`: the short
+ * way round, at most `maxStep`, or straight there when it's more than `snap` away (a new page,
+ * a jump in time). Staying on the trail, it never cuts through what the trail goes round.
+ */
+export function followTrail(
+  roams: Roaming,
+  along: number,
+  desired: number,
+  maxStep: number,
+  snap: number,
+): { readonly along: number; readonly moved: number } {
+  const gap = alongTo(roams, along, desired);
+  if (Math.abs(gap) > snap) return { along: desired, moved: 0 };
+  const moved = Math.max(-maxStep, Math.min(maxStep, gap));
+  return { along: along + moved, moved };
+}
+
 /**
  * Where animal `index` of a group of kind `name` is, `t` seconds in. Walking, they follow
  * the leader in a loose line (rabbits hopping, penguins waddling, crabs sideways); stopped,
@@ -307,6 +329,7 @@ export function herdPose(
   mode: HerdMode,
   t: number,
   petAhead: number,
+  stride = 0,
 ): AnimalPose {
   const style = isKind(name) ? KINDS[name] : { count: 1, spread: 0, reach: 0.5 };
   // Each animal its own place and rhythm in the group, the same every frame.
@@ -350,12 +373,17 @@ export function herdPose(
     }
     return { ...still, x, z, turn };
   }
-  // Out on their own: following the leader in a loose line, or spread out at a stop.
+  // Out on their own: following the leader in a loose line along the trail (`z`, behind it),
+  // or spread out a little at a stop. Walking, each steps in time with how far it's gone
+  // (`stride`, metres), so it never slides along: standing still, it stops stepping.
   const x = Math.sin(angle) * spread;
   const z = -Math.abs(Math.cos(angle)) * spread - (mode === "walking" ? index * spread * 0.5 : 0);
+  const walking = mode === "walking";
+  /** A step every `metres`, for this animal. */
+  const step = (metres: number) => Math.sin((stride / metres) * Math.PI + phase);
   switch (name) {
     case "rabbits": {
-      const hop = mode === "walking" ? Math.abs(Math.sin(t * 9 + phase)) * 0.14 : 0;
+      const hop = walking ? Math.abs(step(0.45)) * 0.14 : 0;
       // Stopped, they nibble the grass now and then.
       const nibble = mode === "stopped" ? Math.max(0, Math.sin(t * 0.8 + phase)) * 0.3 : 0;
       return { ...still, x, z, y: hop, pitch: nibble, turn: mode === "stopped" ? angle : 0 };
@@ -363,22 +391,45 @@ export function herdPose(
     case "deer": {
       // Grazing: heads down for a while, then up to look round.
       const graze = mode === "stopped" ? Math.max(0, Math.sin(t * 0.25 + phase)) * 0.35 : 0;
-      const bob = mode === "walking" ? Math.abs(Math.sin(t * 4 + phase)) * 0.03 : 0;
-      return { ...still, x, z, y: bob, pitch: graze, turn: mode === "stopped" ? angle * 0.3 : 0 };
+      const bob = walking ? Math.abs(step(0.7)) * 0.05 : 0;
+      const rock = walking ? step(1.4) * 0.04 : 0;
+      return {
+        ...still,
+        x,
+        z,
+        y: bob,
+        pitch: graze + rock,
+        turn: mode === "stopped" ? angle * 0.3 : 0,
+      };
     }
     case "penguins": {
-      const waddle = mode === "walking" ? Math.sin(t * 5 + phase) * 0.18 : 0;
-      return { ...still, x, z, roll: waddle, turn: mode === "stopped" ? angle * 0.5 : 0 };
+      const waddle = walking ? step(0.35) * 0.2 : 0;
+      const bob = walking ? Math.abs(step(0.35)) * 0.02 : 0;
+      return { ...still, x, z, y: bob, roll: waddle, turn: mode === "stopped" ? angle * 0.5 : 0 };
     }
-    case "crabs":
-      // Crabs go sideways.
-      return { ...still, x, z, turn: Math.PI / 2 + (mode === "stopped" ? angle * 0.2 : 0) };
-    case "lizards":
-      return { ...still, x, z, turn: mode === "stopped" ? angle : 0 };
+    case "crabs": {
+      // Crabs go sideways, legs scuttling.
+      const scuttle = walking ? Math.abs(step(0.08)) * 0.012 : 0;
+      const tilt = walking ? step(0.16) * 0.08 : 0;
+      return {
+        ...still,
+        x,
+        z,
+        y: scuttle,
+        roll: tilt,
+        turn: Math.PI / 2 + (mode === "stopped" ? angle * 0.2 : 0),
+      };
+    }
+    case "lizards": {
+      // A lizard wriggles as it runs.
+      const wriggle = walking ? step(0.3) * 0.3 : 0;
+      return { ...still, x, z, turn: mode === "stopped" ? angle : wriggle };
+    }
     default: {
-      // The cat and the fox: a little trot when walking.
-      const trot = mode === "walking" ? Math.abs(Math.sin(t * 6 + phase)) * 0.02 : 0;
-      return { ...still, x, z, y: trot };
+      // The cat and the fox: a trot, bobbing and rocking with each step.
+      const trot = walking ? Math.abs(step(0.32)) * 0.035 : 0;
+      const rock = walking ? step(0.64) * 0.05 : 0;
+      return { ...still, x, z, y: trot, pitch: rock };
     }
   }
 }
@@ -390,9 +441,10 @@ export function poseHerd(
   mode: HerdMode,
   t: number,
   petAhead: number,
+  stride = 0,
 ): void {
   group.children.forEach((animal, i) => {
-    const pose = herdPose(name, i, mode, t, petAhead);
+    const pose = herdPose(name, i, mode, t, petAhead, stride);
     animal.position.set(pose.x, pose.y, pose.z);
     animal.rotation.set(pose.pitch, pose.turn, pose.roll, "YXZ");
   });

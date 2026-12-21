@@ -1,9 +1,10 @@
-import { ANIMAL_KINDS } from "@wubbo/brain";
+import { ANIMAL_KINDS, HOME, travel, type Roaming } from "@wubbo/brain";
 import { describe, expect, it } from "vitest";
 import {
   animalColour,
   animalReach,
   createAnimalGroup,
+  followTrail,
   hasAnimalArt,
   herdPose,
   PET_ROOM,
@@ -88,5 +89,48 @@ describe("the animals in 3D", () => {
         }
       }
     }
+  });
+
+  it("steps with how far it walks, never sliding: still when it stands still", () => {
+    for (const name of names) {
+      // The same distance walked, a moment apart: the same step.
+      expect(herdPose(name, 0, "walking", 1, 0, 3.3)).toEqual(
+        herdPose(name, 0, "walking", 9, 0, 3.3),
+      );
+      // Walking on, its step changes.
+      const steps = [0.1, 0.2, 0.3, 0.4].map((stride) =>
+        herdPose(name, 0, "walking", 1, 0, stride),
+      );
+      expect(new Set(steps.map((p) => JSON.stringify(p))).size, name).toBeGreaterThan(1);
+    }
+    // Standing at a stop, the cat doesn't trot on the spot.
+    expect(herdPose("cat", 0, "stopped", 1, 0, 0).y).toBe(0);
+    expect(herdPose("cat", 0, "stopped", 1, 0, 7.7).y).toBe(0);
+  });
+});
+
+describe("a group following its trail", () => {
+  // A 40 m square loop round home.
+  const a = HOME;
+  const b = travel(a, Math.PI / 2, 10);
+  const c = travel(b, 0, 10);
+  const d = travel(c, -Math.PI / 2, 10);
+  const square: Roaming = { legs: [[a], [b], [c], [d]], speed: 1, pauseSeconds: 60 };
+
+  it("walks the short way round towards where it should be, a step at a time", () => {
+    expect(followTrail(square, 5, 9, 1, 80)).toEqual({ along: 6, moved: 1 });
+    // From 2 m to 38 m: back past the start is shorter.
+    const back = followTrail(square, 2, 38, 1, 80);
+    expect(back.moved).toBe(-1);
+  });
+
+  it("stops where it should be, without overshooting", () => {
+    const step = followTrail(square, 5, 5.4, 1, 80);
+    expect(step.along).toBeCloseTo(5.4);
+    expect(step.moved).toBeCloseTo(0.4);
+  });
+
+  it("is just put there when it's far off, as on a new page", () => {
+    expect(followTrail(square, 0, 15, 1, 10)).toEqual({ along: 15, moved: 0 });
   });
 });

@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { distance, distanceToArc, travel, type Point } from "./planet.ts";
-import { loopSeconds, meetingPoint, stopsOf, whereAt } from "./roaming.ts";
+import {
+  alongTo,
+  loopSeconds,
+  meetingPoint,
+  nearestStop,
+  stopsAlong,
+  stopsOf,
+  trailAt,
+  trailLength,
+  whereAt,
+} from "./roaming.ts";
 import { HOME } from "./starter-world.ts";
 import type { Roaming, WorldObject } from "./world.ts";
 
@@ -80,5 +90,35 @@ describe("meeting an animal", () => {
   it("is just where it is, for something that doesn't roam", () => {
     const tree = { ...rabbits, roams: undefined };
     expect(meetingPoint(tree, at(100))).toEqual(a);
+  });
+});
+
+describe("an animal's trail", () => {
+  it("is as long as its loop", () => {
+    expect(trailLength(square)).toBeCloseTo(40, 0);
+  });
+
+  it("knows where along it the animal is, the same spot as `whereAt` says", () => {
+    for (const t of [0, 30, 65, 150, 222]) {
+      const where = whereAt(square, at(t));
+      expect(distance(trailAt(square, where.along).position, where.position)).toBeLessThan(1e-6);
+    }
+  });
+
+  it("has its stops at their places along it", () => {
+    stopsAlong(square).forEach((along, i) => {
+      const stop = stopsOf(square)[i] ?? a;
+      expect(distance(trailAt(square, along).position, stop)).toBeLessThan(1e-9);
+    });
+  });
+
+  it("goes the short way round: forwards or back, whichever's nearer", () => {
+    expect(alongTo(square, 5, 8)).toBeCloseTo(3);
+    expect(alongTo(square, 2, 38)).toBeCloseTo(-4, 0);
+    expect(alongTo(square, 38, 2)).toBeCloseTo(4, 0);
+  });
+
+  it("finds the stop nearest a spot", () => {
+    expect(nearestStop(square, travel(c, 0, 1))).toBe(2);
   });
 });
