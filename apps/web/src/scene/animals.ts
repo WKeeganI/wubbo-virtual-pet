@@ -33,8 +33,16 @@ interface KindStyle {
   readonly count: number;
   /** How far apart they keep, metres. */
   readonly spread: number;
+  /**
+   * How far it sticks out in front when it faces the pet, metres: its nose (a crab, which
+   * sits sideways, its claw). It keeps that much clear of the pet, and `PET_ROOM` more.
+   */
+  readonly reach: number;
   readonly build: (index: number) => THREE.Mesh;
 }
+
+/** Room kept clear round the pet's middle when animals gather round it: its body, squashed. */
+export const PET_ROOM = 0.72;
 
 const sphere = (r: number, w = 10, h = 8) => new THREE.SphereGeometry(r, w, h);
 const cone = (r: number, h: number, sides = 6) => new THREE.ConeGeometry(r, h, sides);
@@ -233,14 +241,19 @@ function fox(): THREE.Mesh {
 }
 
 const KINDS: Readonly<Record<Kind, KindStyle>> = {
-  cat: { count: 1, spread: 0, build: cat },
-  rabbits: { count: 3, spread: 0.7, build: rabbit },
-  deer: { count: 2, spread: 1.4, build: deer },
-  crabs: { count: 3, spread: 0.45, build: crab },
-  lizards: { count: 2, spread: 0.6, build: lizard },
-  penguins: { count: 4, spread: 0.6, build: penguin },
-  fox: { count: 1, spread: 0, build: fox },
+  cat: { count: 1, spread: 0, reach: 0.4, build: cat },
+  rabbits: { count: 3, spread: 0.7, reach: 0.22, build: rabbit },
+  deer: { count: 2, spread: 1.4, reach: 0.62, build: deer },
+  crabs: { count: 3, spread: 0.45, reach: 0.2, build: crab },
+  lizards: { count: 2, spread: 0.6, reach: 0.24, build: lizard },
+  penguins: { count: 4, spread: 0.6, reach: 0.2, build: penguin },
+  fox: { count: 1, spread: 0, reach: 0.52, build: fox },
 };
+
+/** How far an animal of this kind sticks out in front (`KindStyle.reach`), metres. */
+export function animalReach(name: string): number {
+  return isKind(name) ? KINDS[name].reach : 0.5;
+}
 
 const isKind = (name: string): name is Kind => name in KINDS;
 
@@ -295,7 +308,7 @@ export function herdPose(
   t: number,
   petAhead: number,
 ): AnimalPose {
-  const style = isKind(name) ? KINDS[name] : { count: 1, spread: 0 };
+  const style = isKind(name) ? KINDS[name] : { count: 1, spread: 0, reach: 0.5 };
   // Each animal its own place and rhythm in the group, the same every frame.
   const angle = index * 2.4 + 0.6;
   const phase = index * 1.7;
@@ -313,9 +326,17 @@ export function herdPose(
         turn: round + Math.PI / 2,
       };
     }
-    // Gathered round in front of the pet, facing it, a little closer than when grazing.
-    const x = Math.sin(angle) * spread * 0.8;
-    const z = Math.min(petAhead - 0.6, Math.abs(Math.cos(angle)) * spread * 0.5);
+    // Gathered round in front of the pet, facing it, a little closer than when grazing, but
+    // never in it: their noses kept clear of its body (the cat and the fox, alone, sit back
+    // from where they met it, if it stopped close).
+    // (Crabs scuttle to and fro as they watch.)
+    const scuttle = name === "crabs" ? Math.sin(t * 1.5 + phase) * 0.15 : 0;
+    const x = Math.sin(angle) * spread * 0.8 + scuttle;
+    const clear = PET_ROOM + style.reach;
+    const z = Math.min(
+      petAhead - Math.sqrt(Math.max(0, clear ** 2 - x ** 2)),
+      Math.abs(Math.cos(angle)) * spread * 0.5,
+    );
     const turn = Math.atan2(-x, petAhead - z) * 0.8;
     if (name === "penguins") {
       return { ...still, x, z, turn, roll: Math.sin(t * 4 + phase) * 0.15 };
@@ -325,7 +346,7 @@ export function herdPose(
       return { ...still, x, z, turn, y: Math.max(0, Math.sin(t * 1.3 + phase) * 3 - 2.85) };
     }
     if (name === "crabs") {
-      return { ...still, x: x + Math.sin(t * 1.5 + phase) * 0.15, z, turn: Math.PI / 2 };
+      return { ...still, x, z, turn: Math.PI / 2 };
     }
     return { ...still, x, z, turn };
   }

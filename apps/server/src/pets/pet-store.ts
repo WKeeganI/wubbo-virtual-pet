@@ -61,8 +61,8 @@ export interface PetStore {
    * becomes a Daily Digest.
    */
   save(pet: StoredPet, newEvents: readonly BrainEvent[], nowMs: number): void;
-  /** The pet's latest events, oldest first. */
-  recentEvents(petId: number, limit: number): BrainEvent[];
+  /** The pet's latest events, oldest first; only those of `type`, if given ("heard"). */
+  recentEvents(petId: number, limit: number, type?: BrainEvent["type"]): BrainEvent[];
   /** The pet's latest Daily Digests, newest first. */
   recentDigests(petId: number, limit: number): DigestEntry[];
   /** Counts one more asking of a wish (a sentence shape and its words). */
@@ -220,11 +220,11 @@ export function createPetStore(db: Database): PetStore {
       worldInRow.set(pet.id, pet.world);
     },
 
-    recentEvents(petId, limit) {
+    recentEvents(petId, limit, type) {
       const rows = db
         .select({ data: events.data })
         .from(events)
-        .where(eq(events.petId, petId))
+        .where(type ? and(eq(events.petId, petId), eq(events.type, type)) : eq(events.petId, petId))
         .orderBy(desc(events.id))
         .limit(limit)
         .all();

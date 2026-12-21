@@ -2,9 +2,11 @@ import { ANIMAL_KINDS } from "@wubbo/brain";
 import { describe, expect, it } from "vitest";
 import {
   animalColour,
+  animalReach,
   createAnimalGroup,
   hasAnimalArt,
   herdPose,
+  PET_ROOM,
   type HerdMode,
 } from "./animals.ts";
 
@@ -70,12 +72,20 @@ describe("the animals in 3D", () => {
     }
   });
 
-  it("gathers in front of the pet when it comes to see them, not on top of it", () => {
-    const petAhead = 0.8;
-    for (const name of names.filter((n) => n !== "rabbits")) {
-      for (let i = 0; i < 4; i++) {
-        const pose = herdPose(name, i, "meeting", 5, petAhead);
-        expect(Math.hypot(pose.x, pose.z - petAhead), name).toBeGreaterThan(0.5);
+  it("gathers round the pet when it comes to see them, never inside it", () => {
+    // However close to where they met it the pet stopped.
+    for (const petAhead of [0, 0.5, 0.8, 1.3, 2]) {
+      for (const name of names) {
+        for (let i = 0; i < 4; i++) {
+          for (let t = 0; t < 10; t += 0.9) {
+            const pose = herdPose(name, i, "meeting", t, petAhead);
+            const clear = Math.hypot(pose.x, pose.z - petAhead);
+            expect(
+              clear,
+              `${name} ${i.toString()} at ${petAhead.toString()}`,
+            ).toBeGreaterThanOrEqual(PET_ROOM + animalReach(name) - 1e-9);
+          }
+        }
       }
     }
   });

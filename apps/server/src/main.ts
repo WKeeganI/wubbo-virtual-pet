@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import { createApp } from "./api/app.ts";
 import { ConfigError, DEFAULT_CONFIG_PATH, parseConfig, REPO_ROOT } from "./config.ts";
 import { openDatabase } from "./db/database.ts";
-import { createLivePet } from "./pets/live-pet.ts";
+import { createLivePet, MAILBAG_LIMIT } from "./pets/live-pet.ts";
 import { createNewPet } from "./pets/new-pet.ts";
 import { createPetLoop } from "./pets/pet-loop.ts";
 import { createPetStore } from "./pets/pet-store.ts";
@@ -58,6 +58,7 @@ function main() {
   const live = createLivePet({
     stored,
     recentEvents: store.recentEvents(stored.id, EVENTS_TO_RESTORE),
+    recentHeard: store.recentEvents(stored.id, MAILBAG_LIMIT, "heard"),
   });
   // The config is where personal settings live, so a changed name or personality applies.
   live.applySettings(config.pet.name, createPersonality(config.pet.personality));

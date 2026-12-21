@@ -26,6 +26,19 @@ describe("live pet", () => {
     expect(restarted.mailbag(5).map((l) => l.sentence)).toEqual(["You're cute!"]);
   });
 
+  it("refills the mailbag from what visitors said, even when a busy day came after", () => {
+    const pet = createLivePet({ stored: newStoredPet(), recentEvents: [] });
+    pet.hear({ shape: "compliment", words: ["compliment-cute"] }, true, 0);
+    const heard = pet.takeUnsaved().events.filter((e) => e.type === "heard");
+    // The latest events of all kinds hold nothing said; what was said comes on its own.
+    const restarted = createLivePet({
+      stored: newStoredPet(),
+      recentEvents: [],
+      recentHeard: heard,
+    });
+    expect(restarted.mailbag(5).map((l) => l.sentence)).toEqual(["You're cute!"]);
+  });
+
   it("turns visitors away while it's asleep for the night", () => {
     const base = newStoredPet();
     const camp = base.world.freeActions.find((a) => a.id === "sleep");

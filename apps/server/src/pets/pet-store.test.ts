@@ -139,6 +139,33 @@ describe("pet store", () => {
     expect(store.recentEvents(pet.id, 2).map((e) => e.atMs)).toEqual([3000, 4000]);
   });
 
+  it("returns the latest events of one kind, however many others came after", () => {
+    const store = freshStore();
+    const pet = store.create(
+      createNewPet({ name: "Pebble", personality: {}, seed: 1, nowMs: NOW }),
+      NOW,
+    );
+    const said = (n: number): BrainEvent => ({
+      type: "heard",
+      atMs: n * 1000,
+      shape: "compliment",
+      words: ["compliment-cute"],
+      sentence: `You're cute! (${n.toString()})`,
+      opinion: null,
+      reply: "Thank you!",
+    });
+    const pat = (n: number): BrainEvent => ({
+      type: "interacted",
+      atMs: n * 1000,
+      kind: "pet",
+      label: "got a pat",
+    });
+    // Two things said, then a long busy stretch of other things.
+    store.save(pet, [said(1), said(2), ...Array.from({ length: 300 }, (_, i) => pat(3 + i))], NOW);
+    expect(store.recentEvents(pet.id, 200).some((e) => e.type === "heard")).toBe(false);
+    expect(store.recentEvents(pet.id, 30, "heard").map((e) => e.atMs)).toEqual([1000, 2000]);
+  });
+
   it("refuses to load saved state that the brain no longer understands", () => {
     const db = openDatabase(":memory:");
     const store = createPetStore(db);

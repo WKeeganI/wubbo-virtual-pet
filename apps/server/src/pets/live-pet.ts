@@ -27,6 +27,12 @@ export interface LivePetOptions {
   readonly stored: StoredPet;
   /** The pet's latest events from the database, oldest first, to refill the log. */
   readonly recentEvents: readonly BrainEvent[];
+  /**
+   * What visitors said lately (`heard` events, oldest first), to refill the mailbag. Read on
+   * their own: the latest events of all kinds are mostly the pet's own doings, and a few
+   * hours of them hold nothing anyone said. Without them, it's refilled from `recentEvents`.
+   */
+  readonly recentHeard?: readonly BrainEvent[];
   /** How many log lines to keep in memory. */
   readonly logLimit?: number;
 }
@@ -79,7 +85,7 @@ export interface LivePet {
 
 const DEFAULT_LOG_LIMIT = 50;
 /** How many of visitors' sayings the mailbag keeps. */
-const MAILBAG_LIMIT = 30;
+export const MAILBAG_LIMIT = 30;
 /** Catch-up uses bigger steps: a day is 1,440 ticks instead of 86,400. */
 const CATCH_UP_STEP_SECONDS = 60;
 /** Floating-point slack when comparing times. */
@@ -105,7 +111,10 @@ export function createLivePet(options: LivePetOptions): LivePet {
   let lastActionId = restored.lastActionId;
   let log: LogLine[] = [...restored.lines].reverse().slice(0, logLimit);
   /** What visitors said lately, and its replies, newest first (refilled from saved events). */
-  let letters: Letter[] = lettersFrom(options.recentEvents).slice(0, MAILBAG_LIMIT);
+  let letters: Letter[] = lettersFrom(options.recentHeard ?? options.recentEvents).slice(
+    0,
+    MAILBAG_LIMIT,
+  );
 
   /** Records events: queues them for saving and turns them into log lines. */
   function record(events: readonly BrainEvent[]): readonly LogLine[] {
