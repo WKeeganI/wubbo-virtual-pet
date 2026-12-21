@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ANIMAL_KINDS } from "./animals.ts";
 import { DAY_MS, hourOfDay } from "./clock.ts";
 import { summarizeActivities } from "./describe.ts";
 import { EMPTY_MEMORY, favourite } from "./memory.ts";
@@ -62,7 +63,15 @@ describe("a simulated day", { timeout: 30_000 }, () => {
         "swimming in the lake",
       ]),
     ).toBe(true);
-    expect(done).toContain("chatting with the birds in a tree");
+    // Company: the birds, or an animal it met along the way.
+    expect(
+      didAnyOf([
+        "chatting with the birds in a tree",
+        ...ANIMAL_KINDS.filter((k) => (k.action.effects.social ?? 0) > 0).map(
+          (k) => k.action.label,
+        ),
+      ]),
+    ).toBe(true);
     expect(done).toContain("camping out for the night");
     // And something for fun.
     expect(
@@ -264,7 +273,10 @@ describe("a simulated week", () => {
     // Favourites are activities, wherever they're done.
     // Playing with its own ball (wherever it is), or a game by the lakes.
     expect(["play", "fish", "swim", "row", "sandcastle"]).toContain(favouriteOf({ playful: 1 }));
-    expect(favouriteOf({ sociable: 1 })).toBe("chat");
+    // Company: the birds, a cat, a fox or the penguins.
+    expect(["chat", "pet-a-cat", "befriend-a-fox", "look-for-penguins"]).toContain(
+      favouriteOf({ sociable: 1 }),
+    );
     // Curiosity is about exploring: setting off somewhere new, looking round, wandering.
     expect(["journey", "explore", "wander"]).toContain(favouriteOf({ curious: 1 }));
     expect(favouriteOf({ tidy: 1 })).toBe("bathe");

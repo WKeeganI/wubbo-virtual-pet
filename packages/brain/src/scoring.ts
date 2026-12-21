@@ -1,4 +1,5 @@
 import { boredomFor } from "./boredom.ts";
+import { meetingPoint, whereAt } from "./roaming.ts";
 import { asBedtime, decayWhileDoing, napReluctance, perceivedNeeds, sleepiness } from "./clock.ts";
 import { likeOf } from "./memory.ts";
 import { biomeMapOf, biomeOf, weatherAt, type Falling } from "./weather.ts";
@@ -59,6 +60,8 @@ export interface ScoreBreakdown {
   readonly nudge: number;
   /** Curiosity about something new in an updated world (discovery.ts). */
   readonly curiosity: number;
+  /** Animals it's just spotted nearby, drawing it over to see them (`sightingFor`). */
+  readonly sighting: number;
   /** The small random bonus. */
   readonly jitter: number;
   readonly travelSeconds: number;
@@ -117,14 +120,16 @@ export function listOptions(
 ): Commitment[] {
   const options: Commitment[] = [];
   const falling = weatherAt(world, state.position, nowMs).falling;
-  for (const object of nearestOfEachKind(state.position, world, curiousIds(state, nowMs))) {
-    if (!Number.isFinite(travelDistance(world, state.position, object.position))) continue;
+  for (const object of nearestOfEachKind(state.position, world, curiousIds(state, nowMs), nowMs)) {
+    // An animal it meets at a stop near where the animal is now; anything else where it stands.
+    const target = meetingPoint(object, nowMs);
+    if (!Number.isFinite(travelDistance(world, state.position, target))) continue;
     for (const offered of object.actions) {
       // Some things are only on offer in some weather (a bed indoors when it's raining), and
       // a bed for the night only at bedtime, until morning.
       const action = asBedtime(offered, nowMs, tuning);
       if (!action || (action.weather && action.weather !== falling)) continue;
-      options.push({ action, objectId: object.id, target: object.position, path: [] });
+      options.push({ action, objectId: object.id, target, path: [] });
     }
   }
   const underCover = world.objects.some(
@@ -197,11 +202,12 @@ function nearestOfEachKind(
   here: Point,
   world: World,
   curious: ReadonlySet<string> = new Set(),
+  nowMs = 0,
 ): WorldObject[] {
   const { objects } = world;
   const metAnywhere = needsMetAnywhere(world);
   const byDistance = objects
-    .map((object) => ({ object, metres: distance(here, object.position) }))
+    .map((object) => ({ object, metres: distance(here, meetingPoint(object, nowMs)) }))
     .sort((a, b) => a.metres - b.metres);
   const kept = new Set<WorldObject>();
   const perName = new Map<string, number>();
@@ -209,11 +215,14 @@ function nearestOfEachKind(
   for (const { object, metres } of byDistance) {
     // The nearest thing for each need (food, a wash, company, rest), however far: never
     // stranded. Fun things (the ball, the boat) only count when they're within reach.
-    const forNeeds = object.actions.filter((action) =>
-      Object.entries(action.effects).some(
-        ([need, change]) => need !== "fun" && change > 0 && !metAnywhere.has(need),
-      ),
-    );
+    // Animals are met when they're about, never trekked to for company: the birds are.
+    const forNeeds = object.roams
+      ? []
+      : object.actions.filter((action) =>
+          Object.entries(action.effects).some(
+            ([need, change]) => need !== "fun" && change > 0 && !metAnywhere.has(need),
+          ),
+        );
     const firstFor = forNeeds.some((action) => !offered.has(action.id));
     for (const action of forNeeds) offered.add(action.id);
     const ofItsName = perName.get(object.name) ?? 0;
@@ -547,6 +556,7 @@ export function scoreOption(
     : 0;
   const nudge = nudgeFor(state, actionKey(commitment.objectId, action.id), nowMs);
   const curiosity = curiosityFor(state, commitment, nowMs, tuning);
+  const sighting = sightingFor(state, world, commitment, nowMs, tuning);
   const jitter = rng.next() * tuning.jitter;
   const score =
     benefit * personality -
@@ -560,6 +570,7 @@ export function scoreOption(
     wanderlust +
     nudge +
     curiosity +
+    sighting +
     jitter;
 
   return {
@@ -579,10 +590,34 @@ export function scoreOption(
       wanderlust,
       nudge,
       curiosity,
+      sighting,
       jitter,
       travelSeconds,
     },
   };
+}
+
+/**
+ * The pull of animals it's just spotted: up to `tuning.sighting.pull` when they're right
+ * there, nothing once they're `tuning.sighting.metres` away. Whatever its personality, a deer
+ * stepping out of the trees is worth going over to see now and then; its tastes and boredom
+ * decide how often.
+ */
+export function sightingFor(
+  state: PetState,
+  world: World,
+  commitment: Commitment,
+  nowMs: number,
+  tuning: Tuning,
+): number {
+  const roams =
+    commitment.objectId === null
+      ? undefined
+      : world.objects.find((o) => o.id === commitment.objectId)?.roams;
+  if (!roams) return 0;
+  const metres = distance(state.position, whereAt(roams, nowMs).position);
+  const { pull, metres: range } = tuning.sighting;
+  return metres < range ? pull * (1 - metres / range) : 0;
 }
 
 /** The pull of visitors' suggestions towards an activity (`key`), while they last. */

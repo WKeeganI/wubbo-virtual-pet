@@ -1,6 +1,7 @@
 import type { WorldObject } from "@wubbo/brain";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import * as THREE from "three/webgpu";
+import { createAnimalGroup, hasAnimalArt } from "./animals.ts";
+import { mergedMesh, type Part } from "./paint.ts";
 
 // Simple art: every object is a few simple shapes, merged where it can be.
 
@@ -103,22 +104,8 @@ function oasis(): THREE.Group {
 }
 
 /** Copies of a shape coloured by vertex, merged into one mesh: one draw call however many. */
-function merged(parts: readonly { geometry: THREE.BufferGeometry; colour: string }[]): THREE.Mesh {
-  const geometries = parts.map(({ geometry, colour }) => {
-    const loose = geometry.index ? geometry.toNonIndexed() : geometry;
-    const tint = new THREE.Color(colour);
-    const count = loose.getAttribute("position").count;
-    const colours = new Float32Array(count * 3);
-    for (let i = 0; i < count; i++) colours.set([tint.r, tint.g, tint.b], i * 3);
-    loose.setAttribute("color", new THREE.BufferAttribute(colours, 3));
-    loose.deleteAttribute("uv");
-    return loose;
-  });
-  return new THREE.Mesh(
-    mergeGeometries(geometries),
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }),
-  );
-}
+/** Parts merged into one mesh, coloured by their vertices (paint.ts). */
+const merged = (parts: readonly Part[]): THREE.Mesh => mergedMesh(parts);
 
 /** A berry bush: a round green bush dotted with red berries. One mesh. */
 function berryBush(): THREE.Group {
@@ -311,12 +298,19 @@ const BY_NAME: Readonly<Record<string, () => THREE.Group>> = {
 
 /** Whether an object has art of its own, rather than the grey placeholder box. */
 export function hasArt(object: Pick<WorldObject, "id" | "name">): boolean {
-  return object.id in BUILDERS || object.name in BY_NAME;
+  return object.id in BUILDERS || object.name in BY_NAME || hasAnimalArt(object.name);
 }
 
-/** Builds the mesh for a world object, or a grey box for objects without art yet. */
+/**
+ * Builds the mesh for a world object, or a grey box for objects without art yet. A roaming
+ * animal's is its group (animals.ts), placed and posed each frame.
+ */
 export function createObjectMesh(object: WorldObject): THREE.Group {
-  const build = BUILDERS[object.id] ?? BY_NAME[object.name] ?? unknownObject;
+  const animals = (): THREE.Group => createAnimalGroup(object.name);
+  const build =
+    BUILDERS[object.id] ??
+    BY_NAME[object.name] ??
+    (hasAnimalArt(object.name) ? animals : unknownObject);
   const group = withShadows(build());
   group.name = object.id;
   return group;

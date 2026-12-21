@@ -5,6 +5,7 @@ import { createPet, type PetState } from "./pet.ts";
 import { createRng } from "./rng.ts";
 import { decide, listOptions, shoreSpots } from "./scoring.ts";
 import { canDo } from "./hear.ts";
+import { meetingPoint } from "./roaming.ts";
 import { isWalkable } from "./paths.ts";
 import { distance, randomPoint, type Point } from "./planet.ts";
 import {
@@ -35,31 +36,40 @@ describe("noticing what's new after an update", () => {
   });
 
   it("a pet from an older world spots what the update added, and says so", () => {
-    const { state, events } = noticeNew(fromWorld(15), world, NOW, DEFAULT_TUNING);
-    expect(events).toEqual([
-      { type: "noticed", atMs: NOW, things: ["sand just right for sandcastles"] },
-    ]);
-    expect(state.discoveries.curious).toEqual([
-      {
-        id: "sandcastle",
-        label: "sand just right for sandcastles",
-        untilMs: NOW + DEFAULT_TUNING.curiosity.hours * HOUR_MS,
-      },
-    ]);
+    const { state, events } = noticeNew(fromWorld(18), world, NOW, DEFAULT_TUNING);
+    const animals = [
+      "the cat",
+      "the rabbits",
+      "the deer",
+      "the crabs",
+      "the lizards",
+      "the penguins",
+      "the fox",
+    ];
+    expect(events).toEqual([{ type: "noticed", atMs: NOW, things: animals }]);
+    // Curious about every kind: the nearest group of each.
+    expect(state.discoveries.curious.map((c) => c.label)).toEqual(animals);
+    const rabbits = world.objects.filter((o) => o.name === "rabbits");
+    const nearestRabbits = rabbits.reduce((a, b) =>
+      distance(HOME, meetingPoint(a, NOW)) <= distance(HOME, meetingPoint(b, NOW)) ? a : b,
+    );
+    expect(state.discoveries.curious.find((c) => c.label === "the rabbits")?.id).toBe(
+      nearestRabbits.id,
+    );
+    expect(state.discoveries.curious.every((c) => c.untilMs === NOW + 72 * HOUR_MS)).toBe(true);
     const [noticed] = events;
     if (!noticed) throw new Error("nothing noticed");
     expect(describeEvent(noticed, "Pebble")).toBe(
-      "Pebble spotted something new: sand just right for sandcastles!",
+      "Pebble spotted something new: the cat, the rabbits, the deer, the crabs, the lizards, the penguins and the fox!",
     );
   });
 
-  it("a pet that missed two updates spots everything since the world it knew", () => {
+  it("a pet that missed several updates spots everything since the world it knew", () => {
     const { events } = noticeNew(fromWorld14(), world, NOW, DEFAULT_TUNING);
     const [noticed] = events;
-    if (!noticed) throw new Error("nothing noticed");
-    expect(describeEvent(noticed, "Pebble")).toBe(
-      "Pebble spotted something new: the castle and sand just right for sandcastles!",
-    );
+    if (noticed?.type !== "noticed") throw new Error("nothing noticed");
+    expect(noticed.things.slice(0, 2)).toEqual(["the castle", "the cat"]);
+    expect(noticed.things).toContain("sand just right for sandcastles");
   });
 
   it("notices only once", () => {

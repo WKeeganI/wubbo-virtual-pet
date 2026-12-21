@@ -10,6 +10,7 @@ import {
   travel,
   type Point,
 } from "./planet.ts";
+import { layOutAnimals } from "./animals.ts";
 import { createBiomeMap, type Biome, type BiomeSpec } from "./biomes.ts";
 import { distanceToObstacle } from "./paths.ts";
 import { cellAt, createSphereGrid, neighboursOf } from "./sphere-grid.ts";
@@ -30,7 +31,7 @@ const NIGHT_ENERGY = 102;
  * Bump this whenever the layout changes: saved pets in an older layout move to the new one.
  * (7 and 8 were a city planet, tried and reverted.)
  */
-export const STARTER_WORLD_VERSION = 18;
+export const STARTER_WORLD_VERSION = 19;
 
 /** The planet's radius: about 628 m round, room for its biomes. */
 export const PLANET_RADIUS = 100;
@@ -576,6 +577,7 @@ function layOutMeadows(obstacles: readonly Obstacle[], doors: readonly WorldObje
 /** Computed once: the layout never changes. */
 let layout: { obstacles: readonly Obstacle[]; objects: readonly WorldObject[] } | null = null;
 let meadows: readonly Meadow[] | null = null;
+let animals: readonly WorldObject[] | null = null;
 
 /**
  * A small planet to roam: a town of cottages to look round, two lakes to row on, and berries,
@@ -586,6 +588,17 @@ let meadows: readonly Meadow[] | null = null;
 export function createStarterWorld(): World {
   layout ??= layOutPlanet();
   meadows ??= layOutMeadows(layout.obstacles, layout.objects);
+  const world = everythingButAnimals(layout, meadows);
+  // The animals roam what's laid out (world 19), last, so nothing else moved for them.
+  animals ??= layOutAnimals(world, STARTER_BIOMES, meadows);
+  return { ...world, objects: [...world.objects, ...animals] };
+}
+
+/** The world as it was laid out before the animals came. */
+function everythingButAnimals(
+  layout: { obstacles: readonly Obstacle[]; objects: readonly WorldObject[] },
+  meadows: readonly Meadow[],
+): World {
   return {
     version: STARTER_WORLD_VERSION,
     radius: PLANET_RADIUS,

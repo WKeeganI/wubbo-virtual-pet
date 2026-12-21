@@ -151,7 +151,8 @@ describe("enjoyment and boredom", () => {
   it("with nothing pressing, each personality heads for its own favourite kind of thing", () => {
     const choose = (personality: Partial<Personality>) =>
       decide(petWith(personality), world, noJitter, createRng(1), NOON).decision.actionId;
-    expect(choose({ sociable: 1 })).toBe("chat");
+    // Company: the birds in a tree, or a cat about town.
+    expect(["chat", "pet-a-cat"]).toContain(choose({ sociable: 1 }));
     // A wash in a spring, or a swim.
     expect(["bathe", "swim"]).toContain(choose({ tidy: 1 }));
     // Off exploring: wandering, setting off somewhere new, or looking round a building.

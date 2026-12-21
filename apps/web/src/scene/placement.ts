@@ -75,6 +75,8 @@ export function clearOfObjects(
   lastDrawn: Point,
 ): Point {
   for (const object of objects) {
+    // Roaming animals move about: nothing stands where their trail starts.
+    if (object.roams) continue;
     const standOff = USE_SPOTS[object.name]?.standOff ?? 0;
     if (standOff <= 0 || distance(position, object.position) >= standOff) continue;
     const side =

@@ -32,13 +32,34 @@ export interface ActionDef {
 }
 
 /**
+ * How an animal (or a little group of them) roams its biome: round and round a loop of
+ * stops, walking each leg (around trees and rocks) and stopping a while at each to graze or
+ * sunbathe. Where it is at any moment is worked out from the clock alone (`whereAt` in
+ * roaming.ts), the same in the brain and the 3D scene, so nothing about it is saved or ticked.
+ */
+export interface Roaming {
+  /**
+   * The legs of the loop, in order: each from one stop to the next, the stop first. The last
+   * leads back to the first stop.
+   */
+  readonly legs: readonly (readonly Point[])[];
+  /** Walking pace, metres a second. */
+  readonly speed: number;
+  /** How long it stops at each stop, seconds. */
+  readonly pauseSeconds: number;
+}
+
+/**
  * A "smart object": it advertises what it can do for the pet. Adding an object to the
  * world gives the pet new options without touching the brain.
  */
 export interface WorldObject {
   readonly id: string;
   readonly name: string;
+  /** Where it is; for something that roams, where its loop starts. */
   readonly position: Point;
+  /** For animals: how they roam their biome. The pet meets them at a stop (`meetingPoint`). */
+  readonly roams?: Roaming | undefined;
   readonly actions: readonly ActionDef[];
   /** Out of the rain or snow: a building's door, or a big tree to shelter under. */
   readonly sheltered?: boolean | undefined;

@@ -146,7 +146,8 @@ export function createPlanetGround(world: World, biomes: BiomeMap): PlanetGround
   const flowers: BatchItem[] = [];
   const pebbles: BatchItem[] = [];
   const blocked = (p: Point) =>
-    world.objects.some((o) => distance(o.position, p) < 2.8) ||
+    // (Not the roaming animals: they came later, and the flowers stayed where they were.)
+    world.objects.some((o) => !o.roams && distance(o.position, p) < 2.8) ||
     overlapsObstacle(world.obstacles, p, 0.3);
   const local = new THREE.Matrix4();
   for (let i = 0; i < wanted * 3 && flowers.length + pebbles.length < wanted; i++) {

@@ -89,6 +89,11 @@ export interface Tuning {
    * it (enough to make the trip, never more than a real need), and for how long, hours.
    */
   readonly curiosity: { readonly pull: number; readonly hours: number };
+  /**
+   * Animals spotted nearby: how much they pull it over to see them at most (right beside it),
+   * fading to nothing `metres` away. Kept below a real need, like wanderlust.
+   */
+  readonly sighting: { readonly pull: number; readonly metres: number };
   /** A pet that hasn't slept for this long gets its day ended anyway. */
   readonly longestDaySeconds: number;
 
@@ -161,6 +166,7 @@ export const DEFAULT_TUNING: Tuning = {
   wanderlustHours: 24,
   nudge: { loves: 0.05, likes: 0.03, hours: 2 },
   curiosity: { pull: 0.12, hours: 72 },
+  sighting: { pull: 0.02, metres: 30 },
   longestDaySeconds: 36 * 3600,
   night: { startHour: 22, endHour: 5, rampHours: 2 },
   bedtime: { bedHour: 0.5, wakeHour: 6, rampHours: 1, napsWaneHour: 19 },

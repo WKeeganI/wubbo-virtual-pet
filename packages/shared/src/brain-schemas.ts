@@ -95,10 +95,17 @@ const freeActionDefSchema: z.ZodType<FreeActionDef> = z.strictObject({
   name: z.string().optional(),
 });
 
+const roamingSchema = z.strictObject({
+  legs: z.array(z.array(pointSchema)),
+  speed: z.number(),
+  pauseSeconds: z.number(),
+});
+
 const worldObjectSchema: z.ZodType<WorldObject> = z.strictObject({
   id: z.string(),
   name: z.string(),
   position: pointSchema,
+  roams: roamingSchema.optional(),
   actions: z.array(actionDefSchema),
   sheltered: z.boolean().optional(),
   addedIn: z.number().optional(),
@@ -196,6 +203,7 @@ const decisionSchema: z.ZodType<Decision> = z.strictObject({
     wanderlust: z.number().default(0), // added 10 Dec 2026
     nudge: z.number().default(0), // added 12 Dec 2026
     curiosity: z.number().default(0), // added 12 Dec 2026
+    sighting: z.number().default(0), // added with the animals, 21 Dec 2026
     jitter: z.number(),
     travelSeconds: z.number(),
   }),

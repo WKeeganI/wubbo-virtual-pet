@@ -21,6 +21,8 @@ export function describeActivity(state: PetState): string {
 
 /** Enjoyment above this is worth a mention ("enjoys it"). */
 const ENJOYMENT_MENTION = 0.015;
+/** An animal close enough to pull this much is worth a mention ("spotted them nearby"). */
+const SIGHTING_MENTION = 0.015;
 
 /**
  * Why a decision was made, with the numbers: "hunger was 31, enjoys it; next best: napping".
@@ -42,6 +44,7 @@ export function explainDecision(decision: Decision): string {
   if (decision.falling !== "none") {
     reasons.push(decision.falling === "rain" ? "it's raining" : "it's snowing");
   }
+  if (decision.breakdown.sighting > SIGHTING_MENTION) reasons.push("spotted them nearby");
   if (decision.breakdown.enjoyment > ENJOYMENT_MENTION) reasons.push("enjoys it");
   if (decision.boredOf) reasons.push(`bored of ${decision.boredOf}`);
   const why = reasons.length > 0 ? reasons.join(", ") : "nothing pressing";

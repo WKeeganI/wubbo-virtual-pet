@@ -1,4 +1,6 @@
 import type { BrainEvent } from "./events.ts";
+import { distance } from "./planet.ts";
+import { meetingPoint } from "./roaming.ts";
 import type { Commitment, PetState } from "./pet.ts";
 import type { Tuning } from "./tuning.ts";
 import type { World } from "./world.ts";
@@ -10,8 +12,8 @@ import type { World } from "./world.ts";
  * never outweighs a real need.
  */
 
-/** The most new things it's curious about at once. */
-const MOST_CURIOUS = 6;
+/** The most new things it's curious about at once: room for the seven kinds of animal. */
+const MOST_CURIOUS = 8;
 
 /** What it knows of its world, and the new things it wants to see. */
 export interface Discoveries {
@@ -53,14 +55,20 @@ export function noticeNew(
   }
   const untilMs = atMs + tuning.curiosity.hours * 3_600_000;
   const isNew = (addedIn: number | undefined) => (addedIn ?? 0) > seenWorld;
-  // Ten new cottages are one new thing to see: one of each name.
-  const names = new Set<string>();
-  const fresh: Curiosity[] = [];
+  // Ten new cottages are one new thing to see: one of each name, the nearest (five groups of
+  // rabbits roam the forest: it goes to see the ones nearest).
+  const nearest = new Map<string, { id: string; metres: number }>();
   for (const object of world.objects) {
-    if (!isNew(object.addedIn) || names.has(object.name)) continue;
-    names.add(object.name);
-    fresh.push({ id: object.id, label: `the ${object.name}`, untilMs });
+    if (!isNew(object.addedIn)) continue;
+    const metres = distance(state.position, meetingPoint(object, atMs));
+    const known = nearest.get(object.name);
+    if (!known || metres < known.metres) nearest.set(object.name, { id: object.id, metres });
   }
+  const fresh: Curiosity[] = [...nearest].map(([name, { id }]) => ({
+    id,
+    label: `the ${name}`,
+    untilMs,
+  }));
   for (const action of world.freeActions) {
     if (isNew(action.addedIn)) {
       fresh.push({ id: action.id, label: action.name ?? action.label, untilMs });

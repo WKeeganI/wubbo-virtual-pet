@@ -1,5 +1,6 @@
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import * as THREE from "three/webgpu";
+import { painted } from "./paint.ts";
 
 /*
  * A little flower: a stem with a leaf, five petals round a centre. There are thousands on the
@@ -14,18 +15,6 @@ const PETALS = 5;
 const PETAL_REACH = 0.1;
 /** How much the petals curl up towards their tips, metres at the tip. */
 const CUP = 0.07;
-
-/** A part coloured by its vertices, so parts of different colours merge into one mesh. */
-function painted(geometry: THREE.BufferGeometry, colour: string): THREE.BufferGeometry {
-  const loose = geometry.index ? geometry.toNonIndexed() : geometry;
-  const tint = new THREE.Color(colour);
-  const count = loose.getAttribute("position").count;
-  const colours = new Float32Array(count * 3);
-  for (let i = 0; i < count; i++) colours.set([tint.r, tint.g, tint.b], i * 3);
-  loose.setAttribute("color", new THREE.BufferAttribute(colours, 3));
-  loose.deleteAttribute("uv");
-  return loose;
-}
 
 /** The stem, a leaf and the centre of the head: the same on every flower. */
 export function flowerStemGeometry(): THREE.BufferGeometry {

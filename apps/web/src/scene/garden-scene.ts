@@ -1,5 +1,6 @@
 import {
   ballLanding,
+  bearing,
   between,
   cross,
   distance,
@@ -8,6 +9,7 @@ import {
   dot,
   frameAt,
   HOME,
+  moveTowards,
   nightness,
   normalise,
   scale,
@@ -15,9 +17,13 @@ import {
   type Obstacle as PlanetObstacle,
   type PetState,
   type Point,
+  type Roaming,
   type World,
+  type WorldObject,
   weatherAt,
+  whereAt,
 } from "@wubbo/brain";
+import { poseHerd, type HerdMode } from "./animals.ts";
 import * as THREE from "three/webgpu";
 import { createDesktopControls } from "../player/desktop-controls.ts";
 import { cameraLift, STILL, stepFeel, viewWidening, type Feel } from "../player/feel.ts";
@@ -221,6 +227,10 @@ export async function createGardenScene(
     spring: { height: 0.3, reach: 1.8 },
     "hot spring": { height: 2, reach: 1.9 },
     oasis: { height: 3.5, reach: 2.6 },
+    // Roaming animals: a group spreads out a little, and the rabbits run rings round the pet.
+    deer: { height: 1.5, reach: 2.2 },
+    rabbits: { height: 0.5, reach: 2 },
+    penguins: { height: 0.7, reach: 1.5 },
   };
   /** Small things out in the wild aren't worth drawing from further than this, metres. */
   const WILD_THINGS_DISTANCE = 70;
@@ -300,6 +310,68 @@ export async function createGardenScene(
     return look === null
       ? placement
       : { ...placement, facing: directionAt(placement.position, look) };
+  }
+
+  /**
+   * Where each group of roaming animals is drawn, and which way it faces: eased towards where
+   * it should be, so a group never jumps (trotting over to meet the pet, wandering back to
+   * its trail after).
+   */
+  const herds = new Map<string, { at: Point; heading: number }>();
+  /** How fast a group trots over to the pet or back to its trail, metres a second. */
+  const HERD_TROT = 2.5;
+  /** Further than this from where it should be (a new page, a jump in time), it's just put there. */
+  const HERD_SNAP = 30;
+  /** How near the pet has to be on its way to meet them before they come over, metres. */
+  const HERD_COMES = 25;
+  function placeHerd(
+    object: WorldObject,
+    roams: Roaming,
+    mesh: THREE.Group,
+    state: PetState,
+    nowMs: number,
+    t: number,
+    dt: number,
+  ) {
+    const where = whereAt(roams, nowMs);
+    let wanted = where.position;
+    let heading = where.heading;
+    let mode: HerdMode = where.moving ? "walking" : "stopped";
+    let petAhead = 0;
+    const { activity } = state;
+    if (activity.kind !== "idle" && activity.commitment.objectId === object.id) {
+      // The pet's coming to see them: they come over to meet it at the stop, the last bit
+      // of its way, and gather round it while it's with them.
+      const { target } = activity.commitment;
+      const coming =
+        activity.kind === "performing"
+          ? 1
+          : Math.min(1, Math.max(0, 1 - distance(state.position, target) / HERD_COMES));
+      if (coming > 0) {
+        wanted = between(where.position, target, coming);
+        if (coming >= 1) {
+          mode = "meeting";
+          petAhead = distance(target, petSpot);
+          if (petAhead > 0.05) heading = bearing(target, petSpot);
+        } else {
+          mode = "walking";
+          if (distance(wanted, target) > 0.05) heading = bearing(wanted, target);
+        }
+      }
+    }
+    const drawn = herds.get(object.id) ?? { at: wanted, heading };
+    const gap = distance(drawn.at, wanted);
+    const at =
+      gap > HERD_SNAP ? wanted : moveTowards(drawn.at, wanted, Math.max(HERD_TROT * dt, 0));
+    // Turn the short way round, eased.
+    const turn = Math.atan2(Math.sin(heading - drawn.heading), Math.cos(heading - drawn.heading));
+    const eased = gap > HERD_SNAP ? heading : drawn.heading + turn * (1 - Math.exp(-dt * 6));
+    herds.set(object.id, { at, heading: eased });
+    // Still trotting over to where they should be: walking, whatever they'd be doing there.
+    const settling = distance(at, wanted) > 0.3 ? "walking" : mode;
+    toVector(at, mesh.position);
+    standOn(at, eased, mesh.quaternion);
+    poseHerd(mesh, object.name, settling, t, petAhead);
   }
 
   /** A planet point raised `lift` metres, in the planet's own coordinates. */
@@ -624,6 +696,10 @@ export async function createGardenScene(
       for (const object of currentWorld.objects) {
         const mesh = objectMeshes.get(object.id);
         if (!mesh) continue;
+        if (object.roams) {
+          placeHerd(object, object.roams, mesh, state, nowMs, elapsed, frameSeconds);
+          continue;
+        }
         toVector(object.position, mesh.position);
         standOn(object.position, objectFacing(object.id), mesh.quaternion);
       }

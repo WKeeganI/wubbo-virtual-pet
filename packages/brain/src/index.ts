@@ -1,4 +1,5 @@
 // The brain's public API. Everything outside this package imports from here.
+export * from "./animals.ts";
 export * from "./biomes.ts";
 export * from "./boredom.ts";
 export * from "./clock.ts";
@@ -18,6 +19,7 @@ export * from "./personality.ts";
 export * from "./planet.ts";
 export * from "./pet.ts";
 export * from "./rng.ts";
+export * from "./roaming.ts";
 export * from "./scoring.ts";
 export * from "./simulate.ts";
 export * from "./starter-world.ts";
