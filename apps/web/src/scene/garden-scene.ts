@@ -95,6 +95,11 @@ export interface GardenScene {
   enter(): Promise<void>;
   /** Where you're standing and which way you face (a compass bearing), for the corner map. */
   whereYouAre(): { readonly at: Point; readonly facing: number };
+  /**
+   * Where each group of roaming animals was drawn this frame, by kind ("rabbits"), for the
+   * corner map: on their trail, or gathered round the pet while it's with them.
+   */
+  whereAnimalsAre(): readonly { readonly name: string; readonly at: Point }[];
   /** How hard the renderer is working: frames per second, draw calls and triangles. */
   stats(): { fps: number; drawCalls: number; triangles: number };
   /** Calls `onFrame` before drawing every frame, with seconds since the last frame. */
@@ -317,7 +322,7 @@ export async function createGardenScene(
    * it should be, so a group never jumps (trotting over to meet the pet, wandering back to
    * its trail after).
    */
-  const herds = new Map<string, { at: Point; heading: number }>();
+  const herds = new Map<string, { name: string; at: Point; heading: number }>();
   /** How fast a group trots over to the pet or back to its trail, metres a second. */
   const HERD_TROT = 2.5;
   /** Further than this from where it should be (a new page, a jump in time), it's just put there. */
@@ -366,7 +371,7 @@ export async function createGardenScene(
     // Turn the short way round, eased.
     const turn = Math.atan2(Math.sin(heading - drawn.heading), Math.cos(heading - drawn.heading));
     const eased = gap > HERD_SNAP ? heading : drawn.heading + turn * (1 - Math.exp(-dt * 6));
-    herds.set(object.id, { at, heading: eased });
+    herds.set(object.id, { name: object.name, at, heading: eased });
     // Still trotting over to where they should be: walking, whatever they'd be doing there.
     const settling = distance(at, wanted) > 0.3 ? "walking" : mode;
     toVector(at, mesh.position);
@@ -617,6 +622,10 @@ export async function createGardenScene(
         };
         view = "swooping";
       });
+    },
+
+    whereAnimalsAre() {
+      return [...herds.values()].map(({ name, at }) => ({ name, at }));
     },
 
     whereYouAre() {

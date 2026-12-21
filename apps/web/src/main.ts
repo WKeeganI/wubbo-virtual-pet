@@ -288,7 +288,9 @@ async function main() {
     hud.update(view);
     hud.setFlying(scene.flight.flying);
     const you = scene.whereYouAre();
-    minimap.draw(you.at, you.facing, view.state.position, view.world, performance.now());
+    minimap.draw(you.at, you.facing, view.state.position, view.world, performance.now(), {
+      animals: scene.whereAnimalsAre(),
+    });
   });
 }
 

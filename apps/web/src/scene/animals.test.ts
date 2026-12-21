@@ -1,6 +1,12 @@
 import { ANIMAL_KINDS } from "@wubbo/brain";
 import { describe, expect, it } from "vitest";
-import { createAnimalGroup, hasAnimalArt, herdPose, type HerdMode } from "./animals.ts";
+import {
+  animalColour,
+  createAnimalGroup,
+  hasAnimalArt,
+  herdPose,
+  type HerdMode,
+} from "./animals.ts";
 
 const names = ANIMAL_KINDS.map((k) => k.name);
 const MODES: readonly HerdMode[] = ["walking", "stopped", "meeting"];
@@ -11,6 +17,12 @@ describe("the animals in 3D", () => {
       expect(hasAnimalArt(name), name).toBe(true);
       expect(createAnimalGroup(name).children.length, name).toBeGreaterThan(0);
     }
+  });
+
+  it("gives every kind a colour of its own for the corner map", () => {
+    const colours = names.map(animalColour);
+    expect(new Set(colours).size).toBe(names.length);
+    expect(colours).not.toContain("#ffffff");
   });
 
   it("draws each animal as one mesh: one draw each", () => {

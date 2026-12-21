@@ -244,6 +244,22 @@ const KINDS: Readonly<Record<Kind, KindStyle>> = {
 
 const isKind = (name: string): name is Kind => name in KINDS;
 
+/** Each kind's main colour, for its dot on the corner map. */
+const MAP_COLOURS: Readonly<Record<Kind, string>> = {
+  cat: "#e39b52",
+  rabbits: "#b9a58d",
+  deer: "#a8693c",
+  crabs: "#e1553f",
+  lizards: "#8fae4a",
+  penguins: "#22303c",
+  fox: "#d9662b",
+};
+
+/** The colour of an animal's dot on the corner map, by its name ("rabbits"). */
+export function animalColour(name: string): string {
+  return isKind(name) ? MAP_COLOURS[name] : "#ffffff";
+}
+
 /** Whether there's art for a roaming animal of this name. */
 export function hasAnimalArt(name: string): boolean {
   return isKind(name);

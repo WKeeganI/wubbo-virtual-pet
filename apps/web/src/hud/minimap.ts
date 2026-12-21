@@ -1,4 +1,5 @@
 import { obstaclesNear, type BiomeMap, type Point, type World } from "@wubbo/brain";
+import { animalColour } from "../scene/animals.ts";
 import { GROUND_COLOURS } from "../scene/biome-ground.ts";
 import { buildingsOf, fromBuildingFrame } from "../scene/buildings.ts";
 import { atEdge, fromMap, onMap, toMap, type MapSpot } from "./minimap-maths.ts";
@@ -51,7 +52,14 @@ export interface Minimap {
    * Redraws the map (at most every `REDRAW_MS`) for you at `me` facing `facing` (a compass
    * bearing), with the pet at `pet`, in `world` (the ball moves, so it's passed each time).
    */
-  draw(me: Point, facing: number, pet: Point, world: World, nowMs: number): void;
+  draw(
+    me: Point,
+    facing: number,
+    pet: Point,
+    world: World,
+    nowMs: number,
+    extras?: { readonly animals?: readonly { readonly name: string; readonly at: Point }[] },
+  ): void;
 }
 
 /** Adds the corner map to `box` (the HUD's `mapBox`). */
@@ -67,7 +75,7 @@ export function createMinimap(box: HTMLElement, world: World, biomes: BiomeMap):
   let lastDrawn = -Infinity;
 
   return {
-    draw(me, facing, pet, current, nowMs) {
+    draw(me, facing, pet, current, nowMs, extras = {}) {
       if (!context || nowMs - lastDrawn < REDRAW_MS) return;
       lastDrawn = nowMs;
 
@@ -159,6 +167,21 @@ export function createMinimap(box: HTMLElement, world: World, biomes: BiomeMap):
           map(place(fromBuildingFrame(b, (sx * b.width) / 2, (sz * b.depth) / 2))),
         );
         polygon(corners, COLOURS.cottage);
+      }
+
+      // The animals, where they are now: a dot in each kind's colour, ringed so it stands out
+      // from the berries and trees.
+      context.strokeStyle = "#ffffff";
+      context.lineWidth = 1;
+      for (const animal of extras.animals ?? []) {
+        const spot = place(animal.at);
+        if (!onMap(spot)) continue;
+        const [x, y] = map(spot);
+        context.fillStyle = animalColour(animal.name);
+        context.beginPath();
+        context.arc(x, y, 3.2, 0, Math.PI * 2);
+        context.fill();
+        context.stroke();
       }
 
       // North, on the rim: straight up when you face north, and turning as you turn.
