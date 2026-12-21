@@ -30,6 +30,8 @@ export const USE_SPOTS: Readonly<Record<string, { standOff: number; lift: number
   "hot spring": { standOff: 0, lift: -0.3 },
   oasis: { standOff: 0, lift: -0.25 },
   "bird tree": { standOff: 1.3, lift: 0 },
+  // Up on the platform, waiting for the train (its top is this high: railway.ts).
+  "railway station": { standOff: 0, lift: 0.33 },
 };
 const DEFAULT_SPOT = { standOff: 0.8, lift: 0 };
 

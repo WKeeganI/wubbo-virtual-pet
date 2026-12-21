@@ -18,6 +18,7 @@ export * from "./paths.ts";
 export * from "./personality.ts";
 export * from "./planet.ts";
 export * from "./pet.ts";
+export * from "./railway.ts";
 export * from "./rng.ts";
 export * from "./roaming.ts";
 export * from "./scoring.ts";

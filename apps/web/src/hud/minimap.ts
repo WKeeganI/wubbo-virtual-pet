@@ -44,6 +44,9 @@ const COLOURS = {
   lake: "#4fb8e8",
   pet: "#7fd6c2",
   you: "#ffffff",
+  track: "#5b4636",
+  station: "#a63d40",
+  train: "#d23c3c",
   edge: "rgb(255 255 255 / 0.85)",
 } as const;
 
@@ -58,7 +61,11 @@ export interface Minimap {
     pet: Point,
     world: World,
     nowMs: number,
-    extras?: { readonly animals?: readonly { readonly name: string; readonly at: Point }[] },
+    extras?: {
+      readonly animals?: readonly { readonly name: string; readonly at: Point }[];
+      /** Where the train is (its engine). */
+      readonly train?: Point | null;
+    },
   ): void;
 }
 
@@ -72,6 +79,8 @@ export function createMinimap(box: HTMLElement, world: World, biomes: BiomeMap):
   const context = canvas.getContext("2d");
   const buildings = buildingsOf(world);
   const lakes = world.obstacles.filter((o) => o.kind === "lake");
+  /** The railway's track, all the way round (none without one). */
+  const track = world.railway?.train.legs.flat() ?? [];
   let lastDrawn = -Infinity;
 
   return {
@@ -168,6 +177,32 @@ export function createMinimap(box: HTMLElement, world: World, biomes: BiomeMap):
         );
         polygon(corners, COLOURS.cottage);
       }
+
+      // The railway: its track, a dark line, and the stations along it.
+      if (current.railway) {
+        context.strokeStyle = COLOURS.track;
+        context.lineWidth = 2;
+        context.beginPath();
+        let drawing = false;
+        for (const p of [...track, track[0]]) {
+          if (!p) continue;
+          const spot = place(p);
+          if (Math.hypot(spot.x, spot.y) > 1.3) {
+            drawing = false;
+            continue;
+          }
+          const [x, y] = map(spot);
+          if (drawing) context.lineTo(x, y);
+          else context.moveTo(x, y);
+          drawing = true;
+        }
+        context.stroke();
+        for (const id of current.railway.stations) {
+          const station = current.objects.find((o) => o.id === id);
+          if (station) dot(station.position, 3.5, COLOURS.station);
+        }
+      }
+      if (extras.train) dot(extras.train, 4, COLOURS.train);
 
       // The animals, where they are now: a dot in each kind's colour, ringed so it stands out
       // from the berries and trees.

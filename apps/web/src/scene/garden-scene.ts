@@ -19,15 +19,18 @@ import {
   type Roaming,
   type World,
   type WorldObject,
+  ridingYet,
   weatherAt,
   whereAt,
   alongTo,
+  bearingAlong,
   nearestStop,
   stopsAlong,
   trailAt,
   travel,
 } from "@wubbo/brain";
 import { followTrail, herdPose, poseHerd, TRAIL_SIDE, type HerdMode } from "./animals.ts";
+import { createRailwayScene, SEAT_HEIGHT, stationFacing } from "./railway.ts";
 import * as THREE from "three/webgpu";
 import { createDesktopControls } from "../player/desktop-controls.ts";
 import { cameraLift, STILL, stepFeel, viewWidening, type Feel } from "../player/feel.ts";
@@ -112,6 +115,19 @@ export interface GardenScene {
   react(kind: Reaction): void;
   /** Moves everything to match the pet and world, and sets the sky for the pet's clock. */
   update(state: PetState, world: World, dtSeconds: number, nowMs: number): void;
+  /**
+   * The train, for the HUD's button: whether you can get on (standing by it at a station),
+   * get off (riding, and it's standing at a station), or are riding between stations; and
+   * getting on or off.
+   */
+  readonly train: {
+    readonly can: "board" | "alight" | "riding" | null;
+    toggle(): void;
+  };
+  /** Where the pet's drawn (on the train, in a building...), for the corner map. */
+  whereThePetIs(): Point;
+  /** Where the train's engine is, for the corner map (null with no railway). */
+  whereTheTrainIs(): Point | null;
   /** Flying, for the HUD's buttons (the keyboard's G, Space and Q go straight to the controls). */
   readonly flight: {
     /** Whether you're flying right now. */
@@ -230,6 +246,18 @@ export async function createGardenScene(
     objectMeshes.set(object.id, mesh);
     planet.add(mesh);
   }
+  /** The railway's track and train (world 20), if the world has one. */
+  const railwayScene = createRailwayScene(world);
+  if (railwayScene) planet.add(railwayScene.group);
+  /** Which way each station faces: its platform along the track, the shelter away from it. */
+  const stationFacings = new Map<string, number>(
+    (world.railway?.stations ?? []).flatMap((id, i) => {
+      const station = world.objects.find((o) => o.id === id);
+      return world.railway && station
+        ? [[id, stationFacing(world.railway, i, station.position)] as const]
+        : [];
+    }),
+  );
   /** How tall and wide each object is drawn, for hiding it once it's round the back. */
   const OBJECT_SIZES: Readonly<Record<string, { height: number; reach: number }>> = {
     "bird tree": { height: 4.5, reach: 2.2 },
@@ -240,6 +268,7 @@ export async function createGardenScene(
     deer: { height: 1.5, reach: 2.2 },
     rabbits: { height: 0.5, reach: 2 },
     penguins: { height: 0.7, reach: 1.5 },
+    "railway station": { height: 2.6, reach: 3.8 },
   };
   /** Small things out in the wild aren't worth drawing from further than this, metres. */
   const WILD_THINGS_DISTANCE = 70;
@@ -293,11 +322,16 @@ export async function createGardenScene(
       lastRefresh.copy(cameraOnPlanet);
       scenery.refresh(from);
       ground.refresh(from);
+      railwayScene?.refresh(from);
     }
   }
 
-  /** Which way each object faces: a building's doormat faces out of its door, the rest south. */
-  const objectFacing = (id: string) => buildings.find((b) => b.kind === id)?.facing ?? Math.PI;
+  /**
+   * Which way each object faces: a building's doormat faces out of its door, a station along
+   * its track, the rest south.
+   */
+  const objectFacing = (id: string) =>
+    buildings.find((b) => b.kind === id)?.facing ?? stationFacings.get(id) ?? Math.PI;
   /**
    * Fishing, the pet looks out across the water rather than the way it came; building a
    * sandcastle, it has its back to the water, building up the beach.
@@ -347,6 +381,8 @@ export async function createGardenScene(
   const HERD_COMES = 25;
   const herdInverse = new THREE.Matrix4();
   const herdLocal = new THREE.Vector3();
+  /** The planet's middle, in its own coordinates. */
+  const CENTRE: Point = { x: 0, y: 0, z: 0 };
   function placeHerd(
     object: WorldObject,
     roams: Roaming,
@@ -429,7 +465,9 @@ export async function createGardenScene(
       );
       animal.position.set(herdLocal.x, herdLocal.y + pose.y, herdLocal.z);
       // Turned as its bit of trail goes, against the group's way (bearings go clockwise).
-      const relative = mode === "walking" ? facing - eased : 0;
+      // (As a bearing where the group is: by a pole, two metres off is a different north.)
+      const carried = bearingAlong(spot.position, CENTRE, directionAt(own.position, facing));
+      const relative = mode === "walking" ? carried - eased : 0;
       animal.rotation.set(pose.pitch, pose.turn - relative, pose.roll, "YXZ");
     });
   }
@@ -539,11 +577,42 @@ export async function createGardenScene(
   };
   const look = new THREE.Euler(0, 0, 0, "YXZ");
 
+  /** Whether you're riding the train, and the pet's clock when it was last drawn. */
+  let riding = false;
+  let trainClock = 0;
+  /** Which way your carriage faced last frame, as a yaw in the scene (null: just got on). */
+  let rideYaw: number | null = null;
+  /** A compass bearing at a planet point, as a yaw in the scene (0 looks towards -z). */
+  function sceneYaw(at: Point, heading: number): number {
+    const way = toVector(directionAt(at, heading), new THREE.Vector3());
+    way.applyQuaternion(planet.quaternion);
+    return Math.atan2(-way.x, -way.z);
+  }
+  /** How near the train you have to be, at a station, to get on: metres from a carriage... */
+  const BOARDING_REACH = 6;
+  /** ...or from the middle of the platform (it's 7 m long): standing on it or by it. */
+  const PLATFORM_REACH = 10;
+  /** What you can do about the train just now, for the HUD's button. */
+  function trainChoice(): "board" | "alight" | "riding" | null {
+    if (!railwayScene) return null;
+    const standing = railwayScene.standingAt(trainClock);
+    if (riding) return standing ? "alight" : "riding";
+    if (!standing || player.flying) return null;
+    // On or by the platform, or beside a carriage.
+    const near =
+      distance(focus, standing.position) < PLATFORM_REACH ||
+      [0, 1].some(
+        (i) => distance(focus, railwayScene.seat(i as 0 | 1, trainClock).position) < BOARDING_REACH,
+      );
+    return near ? "board" : null;
+  }
+
   /**
    * Puts you a few steps from the pet, facing it: in front of it if that's open. (Indoors it
    * faces out of the door, so you start outside the door, looking in.)
    */
   function goToPet() {
+    riding = false;
     const inFront = bearingOf(petAt, alongGround(petAt, petFacing));
     setFocus(startSpotNear(latestWorld, petAt, inFront));
     const petNow = toScene(petSpot);
@@ -679,6 +748,35 @@ export async function createGardenScene(
       });
     },
 
+    train: {
+      get can() {
+        return trainChoice();
+      },
+      toggle() {
+        const choice = trainChoice();
+        if (choice === "board") {
+          riding = true;
+          rideYaw = null;
+        } else if (choice === "alight" && railwayScene) {
+          // Off onto the platform, facing the train.
+          const station = railwayScene.standingAt(trainClock);
+          riding = false;
+          if (station) {
+            setFocus(station.position);
+            player = { ...player, x: 0, y: 0, z: 0, velocityY: 0, grounded: true };
+          }
+        }
+      },
+    },
+
+    whereThePetIs() {
+      return petSpot;
+    },
+
+    whereTheTrainIs() {
+      return railwayScene ? railwayScene.seat(0, trainClock).position : null;
+    },
+
     whereAnimalsAre() {
       return [...herds.values()].map(({ name, at }) => ({ name, at }));
     },
@@ -757,6 +855,9 @@ export async function createGardenScene(
       }
       scenery.setNight(nightness(nowMs, DEFAULT_TUNING));
 
+      // The train, where the timetable has it.
+      railwayScene?.update(nowMs);
+      trainClock = nowMs;
       for (const object of currentWorld.objects) {
         const mesh = objectMeshes.get(object.id);
         if (!mesh) continue;
@@ -824,22 +925,51 @@ export async function createGardenScene(
         swimFrom && swimLake && swimmingSince !== null
           ? swimmingPose(swimLake, swimFrom, elapsed - swimmingSince)
           : null;
-      const placement = building
-        ? building.inside
-        : boat && rowing
-          ? // Sat in the boat, out on the water.
-            { position: boat.position, lift: 0.3, facing: directionAt(boat.position, boat.facing) }
-          : swim
-            ? {
-                position: swim.position,
-                lift: -0.38 + Math.sin(elapsed * 2.1) * 0.04,
-                facing: directionAt(swim.position, swim.facing),
+      // On the train: sat in the first carriage once it's left the platform.
+      const ride =
+        activity.kind === "performing" && activity.commitment.action.ride && currentWorld.railway
+          ? activity
+          : null;
+      const onTrain =
+        ride?.commitment.action.ride &&
+        currentWorld.railway &&
+        ride.commitment.objectId !== null &&
+        railwayScene &&
+        ridingYet(
+          currentWorld.railway,
+          ride.commitment.objectId,
+          ride.commitment.action.ride.to,
+          ride.commitment.action.durationSeconds,
+          ride.commitment.action.durationSeconds - ride.remainingSeconds,
+        )
+          ? railwayScene.seat(0, nowMs)
+          : null;
+      const placement = onTrain
+        ? {
+            position: onTrain.position,
+            lift: SEAT_HEIGHT,
+            facing: directionAt(onTrain.position, onTrain.heading),
+          }
+        : building
+          ? building.inside
+          : boat && rowing
+            ? // Sat in the boat, out on the water.
+              {
+                position: boat.position,
+                lift: 0.3,
+                facing: directionAt(boat.position, boat.facing),
               }
-            : facingTheLake(
-                state,
-                currentWorld.waters,
-                placePet(state, facing, { objects: currentWorld.objects, lastDrawn: petSpot }),
-              );
+            : swim
+              ? {
+                  position: swim.position,
+                  lift: -0.38 + Math.sin(elapsed * 2.1) * 0.04,
+                  facing: directionAt(swim.position, swim.facing),
+                }
+              : facingTheLake(
+                  state,
+                  currentWorld.waters,
+                  placePet(state, facing, { objects: currentWorld.objects, lastDrawn: petSpot }),
+                );
       // Turn the short way round towards where it's heading, eased.
       const up = frameAt(placement.position).up;
       const current = alongGround(placement.position, facing);
@@ -917,6 +1047,29 @@ export async function createGardenScene(
         setFocus(petSpot);
       }
       if (!Number.isFinite(player.y + player.yaw + player.pitch)) goToPet();
+
+      // Riding the train: sat in the second carriage, looking about as you like, carried
+      // round the planet with it; no walking, jumping or flying till you get off.
+      if (riding && railwayScene) {
+        const seat = railwayScene.seat(1, nowMs);
+        setFocus(seat.position);
+        // Your view turns with the carriage round the bends, and starts out facing forward.
+        const carriageYaw = sceneYaw(seat.position, seat.heading);
+        const turned = rideYaw === null ? carriageYaw - player.yaw : carriageYaw - rideYaw;
+        rideYaw = carriageYaw;
+        player = { ...player, yaw: player.yaw + turned };
+        const input = readControls(dt);
+        const looked = stepPlayer(
+          player,
+          { ...STILL_INPUT, turnYaw: input.turnYaw, turnPitch: input.turnPitch },
+          dt,
+          { obstacles: [] },
+        );
+        player = { ...looked, x: 0, z: 0, y: SEAT_HEIGHT, velocityY: 0, grounded: true };
+        feel = STILL;
+        cullBehindPlanet();
+        return;
+      }
 
       // Walking: step on the flat ground at the top, bumping into things, then roll the planet
       // so you're back on top. You can walk all the way round and come back.

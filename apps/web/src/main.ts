@@ -34,6 +34,7 @@ interface ViewHandlers {
   readonly onFindPet: () => void;
   readonly onFly: () => void;
   readonly onRise: (rise: number) => void;
+  readonly onTrain: () => void;
   /** Plays the pet's reaction to what a visitor just did. */
   readonly react: (kind: Reaction) => void;
 }
@@ -206,6 +207,7 @@ async function main() {
   // filled in once the scene is ready.
   let findPet: () => void = () => undefined;
   let flight: GardenScene["flight"] | null = null;
+  let train: GardenScene["train"] | null = null;
   let react: (kind: Reaction) => void = () => undefined;
   const viewHandlers: ViewHandlers = {
     react: (kind) => {
@@ -220,6 +222,9 @@ async function main() {
     onRise: (rise) => {
       flight?.setRise(rise);
     },
+    onTrain: () => {
+      train?.toggle();
+    },
   };
   const mode = params.has("local")
     ? localMode(hudElement, params, viewHandlers)
@@ -232,6 +237,7 @@ async function main() {
     scene.goToPet();
   };
   flight = scene.flight;
+  train = scene.train;
   const minimap = createMinimap(hud.mapBox, view.world, STARTER_BIOMES);
   react = (kind) => {
     scene.react(kind);
@@ -287,9 +293,12 @@ async function main() {
     if (scene.landing) landingCard.setStatus(describeActivity(view.state));
     hud.update(view);
     hud.setFlying(scene.flight.flying);
+    hud.setTrain(scene.train.can);
     const you = scene.whereYouAre();
-    minimap.draw(you.at, you.facing, view.state.position, view.world, performance.now(), {
+    // The pet where it's drawn: on the train while it rides, not on the platform it left.
+    minimap.draw(you.at, you.facing, scene.whereThePetIs(), view.world, performance.now(), {
       animals: scene.whereAnimalsAre(),
+      train: scene.whereTheTrainIs(),
     });
   });
 }

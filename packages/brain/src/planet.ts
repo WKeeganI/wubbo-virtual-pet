@@ -95,6 +95,15 @@ export function bearing(from: Point, to: Point): number {
   return angle < 0 ? angle + Math.PI * 2 : angle;
 }
 
+/**
+ * The compass bearing, at `at`, of the direction from `from` to `to`. A bearing only holds
+ * where it's measured (near a pole, north swings right round in a few metres), so a direction
+ * worked out in one place is carried to another with this, not by reusing its bearing.
+ */
+export function bearingAlong(at: Point, from: Point, to: Point): number {
+  return bearing(at, add(at, sub(to, from)));
+}
+
 /** Where you end up walking `metres` from `from` on a compass bearing, along a great circle. */
 export function travel(from: Point, heading: number, metres: number): Point {
   const radius = lengthOf(from);

@@ -44,8 +44,8 @@ describe("choosing what to do", () => {
     expect(choiceFor({ energy: 30 }).decision.actionId).toBe("nap");
   });
 
-  it("a dirty pet heads to the pond to bathe", () => {
-    expect(choiceFor({ hygiene: 10 }).decision.actionId).toBe("bathe");
+  it("a dirty pet goes for a wash: a bath, or a swim in the lake", () => {
+    expect(["bathe", "swim"]).toContain(choiceFor({ hygiene: 10 }).decision.actionId);
   });
 
   it("a lonely pet goes to chat with the birds", () => {
@@ -246,6 +246,18 @@ describe("day and night", () => {
 
   it("a really tired pet at noon has a nap", () => {
     expect(choose({ energy: 20 }, 12).actionId).toBe("nap");
+  });
+
+  it("goes to bed at bedtime even when it's full of energy", () => {
+    const rested = { ...content, energy: 98 };
+    const lazy = createPet({ name: "Testy", needs: rested, personality: { lazy: 0.5 } });
+    expect(decide(lazy, world, noJitter, createRng(1), at(1)).decision.actionId).toBe("sleep");
+  });
+
+  it("doesn't nap when it isn't tired, however much it loves a lie-down", () => {
+    const rested = { ...content, energy: 98 };
+    const lazy = createPet({ name: "Testy", needs: rested, personality: { lazy: 1 } });
+    expect(decide(lazy, world, noJitter, createRng(1), at(12)).decision.actionId).not.toBe("nap");
   });
 
   it("a wide-awake pet at dawn isn't drawn back to bed", () => {

@@ -65,6 +65,11 @@ export function napReluctance(ms: number, tuning: Tuning): number {
   return intoEvening < eveningHours ? intoEvening / eveningHours : 0;
 }
 
+/** Hours from `ms` until the pet's wake-up time (`bedtime.wakeHour`). */
+export function hoursUntilWaking(ms: number, tuning: Tuning): number {
+  return hoursBetween(hourOfDay(ms), tuning.bedtime.wakeHour);
+}
+
 /** A night's sleep shorter than this isn't worth bedding down for: it naps instead. */
 const SHORTEST_NIGHT_HOURS = 0.5;
 

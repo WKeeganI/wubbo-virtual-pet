@@ -69,7 +69,7 @@ export interface Tuning {
   readonly sleepActionIds: readonly string[];
   /** Daytime naps: pushed away at night, when the pet should sleep properly instead. */
   readonly napActionIds: readonly string[];
-  /** Setting off to explore: what wanderlust pulls towards. */
+  /** Setting off to explore (on foot, or by train): what wanderlust pulls towards. */
   readonly journeyActionIds: readonly string[];
   /**
    * Wanderlust: how much setting off to explore is pulled up, at most, when the pet hasn't
@@ -161,7 +161,7 @@ export const DEFAULT_TUNING: Tuning = {
   likeWeight: 2,
   sleepActionIds: ["sleep", "umbrella-sleep"],
   napActionIds: ["nap"],
-  journeyActionIds: ["journey"],
+  journeyActionIds: ["journey", "ride-the-train"],
   wanderlust: 0.08,
   wanderlustHours: 24,
   nudge: { loves: 0.05, likes: 0.03, hours: 2 },

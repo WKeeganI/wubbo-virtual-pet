@@ -29,6 +29,21 @@ export interface ActionDef {
    * the snow, a bed indoors on a wet night), and the weather never puts it off.
    */
   readonly weather?: "rain" | "snow" | undefined;
+  /**
+   * For a train ride: the station it gets off at (its object's id) and where it'll be then,
+   * on that station's platform. It waits for the train, rides, and is there when it's done.
+   */
+  readonly ride?: { readonly to: string; readonly at: Point } | undefined;
+}
+
+/**
+ * The railway: one train going round and round a loop of track, stopping at each station a
+ * while (`train`, a `Roaming`, so where it is comes from the clock alone, as an animal's
+ * does), and the stations in the order it calls at them (their objects' ids).
+ */
+export interface Railway {
+  readonly train: Roaming;
+  readonly stations: readonly string[];
 }
 
 /**
@@ -151,6 +166,8 @@ export interface World {
   readonly radius: number;
   readonly objects: readonly WorldObject[];
   readonly freeActions: readonly FreeActionDef[];
+  /** The railway round the planet, if it has one (world 20). */
+  readonly railway?: Railway | undefined;
   /** Everything solid, all over the planet. */
   readonly obstacles: readonly Obstacle[];
   /** Patches of long grass. */

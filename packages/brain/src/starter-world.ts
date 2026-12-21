@@ -11,6 +11,7 @@ import {
   type Point,
 } from "./planet.ts";
 import { layOutAnimals } from "./animals.ts";
+import { layOutRailway } from "./railway.ts";
 import { createBiomeMap, type Biome, type BiomeSpec } from "./biomes.ts";
 import { distanceToObstacle } from "./paths.ts";
 import { cellAt, createSphereGrid, neighboursOf } from "./sphere-grid.ts";
@@ -31,7 +32,7 @@ const NIGHT_ENERGY = 102;
  * Bump this whenever the layout changes: saved pets in an older layout move to the new one.
  * (7 and 8 were a city planet, tried and reverted.)
  */
-export const STARTER_WORLD_VERSION = 19;
+export const STARTER_WORLD_VERSION = 20;
 
 /** The planet's radius: about 628 m round, room for its biomes. */
 export const PLANET_RADIUS = 100;
@@ -578,6 +579,7 @@ function layOutMeadows(obstacles: readonly Obstacle[], doors: readonly WorldObje
 let layout: { obstacles: readonly Obstacle[]; objects: readonly WorldObject[] } | null = null;
 let meadows: readonly Meadow[] | null = null;
 let animals: readonly WorldObject[] | null = null;
+let railway: ReturnType<typeof layOutRailway> | null = null;
 
 /**
  * A small planet to roam: a town of cottages to look round, two lakes to row on, and berries,
@@ -589,9 +591,21 @@ export function createStarterWorld(): World {
   layout ??= layOutPlanet();
   meadows ??= layOutMeadows(layout.obstacles, layout.objects);
   const world = everythingButAnimals(layout, meadows);
-  // The animals roam what's laid out (world 19), last, so nothing else moved for them.
+  // The animals roam what's laid out (world 19), after the rest, so nothing else moved for them.
   animals ??= layOutAnimals(world, STARTER_BIOMES, meadows);
-  return { ...world, objects: [...world.objects, ...animals] };
+  const withAnimals = { ...world, objects: [...world.objects, ...animals] };
+  // Then the railway (world 20): its track clears what stood on the line, and nothing else.
+  railway ??= layOutRailway(withAnimals, STARTER_BIOMES, {
+    home: HOME,
+    castle: CASTLE_DOOR,
+    radius: PLANET_RADIUS,
+  });
+  return {
+    ...withAnimals,
+    objects: railway.objects,
+    obstacles: railway.obstacles,
+    railway: railway.railway,
+  };
 }
 
 /** The world as it was laid out before the animals came. */

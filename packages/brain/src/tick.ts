@@ -7,6 +7,7 @@ import { feelingAbout } from "./memory.ts";
 import { applyNeedChanges, decayNeeds, NEED_NAMES, type Needs } from "./needs.ts";
 import { noteBiome, type PetState } from "./pet.ts";
 import type { Rng } from "./rng.ts";
+import { timedRide } from "./railway.ts";
 import { decide } from "./scoring.ts";
 import { DEFAULT_TUNING, type Tuning } from "./tuning.ts";
 import { distance, moveTowards } from "./planet.ts";
@@ -114,20 +115,23 @@ export function tick(state: PetState, input: TickInput): TickResult {
           };
           break;
         }
+        // A train ride is timed from now, at the platform: the wait, then the ride.
+        const startMs = input.nowMs + elapsed * 1000;
+        const action = timedRide(commitment.action, commitment.objectId, input.world, startMs);
         pet = {
           ...pet,
           position: commitment.target,
           activity: {
             kind: "performing",
-            commitment: { ...commitment, path: [] },
-            remainingSeconds: commitment.action.durationSeconds,
+            commitment: { ...commitment, action, path: [] },
+            remainingSeconds: action.durationSeconds,
           },
         };
         events.push({
           type: "started",
-          atMs: input.nowMs + elapsed * 1000,
-          actionId: commitment.action.id,
-          label: commitment.action.label,
+          atMs: startMs,
+          actionId: action.id,
+          label: action.label,
           objectId: commitment.objectId,
         });
         break;
@@ -148,6 +152,8 @@ export function tick(state: PetState, input: TickInput): TickResult {
         if (remainingSeconds <= EPSILON) {
           // Done it: if it was something new it was curious about, it's seen it now.
           pet = satisfied({ ...pet, needs, activity: { kind: "idle" } }, commitment);
+          // Off the train at the station it rode to.
+          if (action.ride) pet = { ...pet, position: action.ride.at };
           // The last decision is the one that started this action: nothing decides mid-action.
           const decision = pet.lastDecision;
           const sameAction =

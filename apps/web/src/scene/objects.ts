@@ -2,6 +2,7 @@ import type { WorldObject } from "@wubbo/brain";
 import * as THREE from "three/webgpu";
 import { createAnimalGroup, hasAnimalArt } from "./animals.ts";
 import { mergedMesh, type Part } from "./paint.ts";
+import { createStation, STATION_NAMES } from "./railway.ts";
 
 // Simple art: every object is a few simple shapes, merged where it can be.
 
@@ -279,8 +280,10 @@ function unknownObject(): THREE.Group {
   return group;
 }
 
-/** Art for each one-of-a-kind object, by its id (none yet: buildings have a doormat, by name). */
-const BUILDERS: Readonly<Record<string, () => THREE.Group>> = {};
+/** Art for each one-of-a-kind object, by its id: the railway stations, each with its name. */
+const BUILDERS: Readonly<Record<string, () => THREE.Group>> = Object.fromEntries(
+  Object.entries(STATION_NAMES).map(([id, name]) => [id, () => createStation(name)]),
+);
 /**
  * Art for objects there are many of, by name: a mat at every cottage's door, and the wild
  * things scattered over the planet.

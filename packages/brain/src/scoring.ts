@@ -1,6 +1,14 @@
 import { boredomFor } from "./boredom.ts";
 import { meetingPoint, whereAt } from "./roaming.ts";
-import { asBedtime, decayWhileDoing, napReluctance, perceivedNeeds, sleepiness } from "./clock.ts";
+import { RIDE, rideTo } from "./railway.ts";
+import {
+  asBedtime,
+  decayWhileDoing,
+  hoursUntilWaking,
+  napReluctance,
+  perceivedNeeds,
+  sleepiness,
+} from "./clock.ts";
 import { likeOf } from "./memory.ts";
 import { biomeMapOf, biomeOf, weatherAt, type Falling } from "./weather.ts";
 import { curiosityFor, curiousIds } from "./discovery.ts";
@@ -121,13 +129,23 @@ export function listOptions(
   const options: Commitment[] = [];
   const falling = weatherAt(world, state.position, nowMs).falling;
   const curious = curiousIds(state, nowMs);
+  // Where exploring would take it: a train ride goes there (worked out once, if at all).
+  let towards: Biome | null | undefined;
   for (const object of nearestOfEachKind(state.position, world, curious, nowMs, tuning)) {
     // An animal it meets at a stop near where the animal is now; anything else where it stands.
     const target = meetingPoint(object, nowMs);
     if (!Number.isFinite(travelDistance(world, state.position, target))) continue;
     for (const offered of object.actions) {
-      // Some things are only on offer in some weather (a bed indoors when it's raining), and
-      // a bed for the night only at bedtime, until morning.
+      // Some things are only on offer in some weather (a bed indoors when it's raining), a
+      // bed for the night only at bedtime, until morning, and a train ride only to somewhere
+      // it's longing to go.
+      if (offered.id === RIDE.id) {
+        towards ??= exploringTowards(state, world, rng, nowMs, tuning);
+        const map = biomeMapOf(world);
+        const ride = map ? rideTo(offered, object, world, towards, (p) => map.at(p), nowMs) : null;
+        if (ride) options.push({ action: ride, objectId: object.id, target, path: [] });
+        continue;
+      }
       const action = asBedtime(offered, nowMs, tuning);
       if (!action || (action.weather && action.weather !== falling)) continue;
       options.push({ action, objectId: object.id, target, path: [] });
@@ -170,6 +188,11 @@ export function listOptions(
   }
   return options;
 }
+
+/** At full bedtime, a night's sleep pulls at least this share of `bedtimePull`, however rested. */
+const BEDTIME_FLOOR = 0.5;
+/** ...while there are more than this many hours of night left: it's staying up late, not up early. */
+const STAYING_UP_HOURS = 2.5;
 
 /** Of several objects that are the same kind of thing (ten cottages, say), how many to weigh. */
 const SAME_KIND_CHOICES = 2;
@@ -512,7 +535,10 @@ export function scoreOption(
   const fondness = traitAffinity(state.personality, action.tags) + learned;
   // A tired pet loses interest in its pastimes, so even a curious pet stops for a nap.
   const interest = action.tags.includes("rest") ? 1 : 1 - urgency(felt.energy);
-  const enjoyment = tuning.enjoyment * Math.min(1, Math.max(-1, fondness)) * interest;
+  // A nap is for when it's tired: with little energy to get back, even a lazy pet that loves
+  // a lie-down doesn't nap (it sits and watches the world instead).
+  const napRoom = tuning.napActionIds.includes(action.id) ? room(state, action) : 1;
+  const enjoyment = tuning.enjoyment * Math.min(1, Math.max(-1, fondness)) * interest * napRoom;
   const boredom = boredomFor(state.recent, key, nowMs, tuning);
   // A night's sleep belongs at bedtime: it's only offered once the pet's getting sleepy
   // (`asBedtime`), pushed away while it's still early, and pulled towards it as bedtime
@@ -521,7 +547,12 @@ export function scoreOption(
   const night = sleepiness(nowMs, tuning);
   let rhythm = 0;
   if (tuning.sleepActionIds.includes(action.id)) {
-    rhythm = tuning.bedtimePull * (night * urgency(state.needs.energy) - (1 - night));
+    // However full of energy (a lazy pet that rode the train all evening), once it's
+    // properly bedtime it goes to bed: the pull never falls below half its full strength.
+    // Not towards morning, though: a rested pet up at half past five stays up.
+    const late = hoursUntilWaking(nowMs, tuning) > STAYING_UP_HOURS;
+    const tired = Math.max(urgency(state.needs.energy), late ? night * BEDTIME_FLOOR : 0);
+    rhythm = tuning.bedtimePull * (night * tired - (1 - night));
   } else if (tuning.napActionIds.includes(action.id)) {
     // Naps are for the daytime: in the evening it stays up for its visitors, and at night a
     // tired pet should go to bed properly. (Written to avoid -0 in full daylight: JSON can't

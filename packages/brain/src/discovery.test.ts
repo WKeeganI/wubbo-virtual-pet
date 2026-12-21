@@ -37,6 +37,7 @@ describe("noticing what's new after an update", () => {
 
   it("a pet from an older world spots what the update added, and says so", () => {
     const { state, events } = noticeNew(fromWorld(18), world, NOW, DEFAULT_TUNING);
+    // (Then the railway, in world 20.)
     const animals = [
       "the cat",
       "the rabbits",
@@ -46,9 +47,10 @@ describe("noticing what's new after an update", () => {
       "the penguins",
       "the fox",
     ];
-    expect(events).toEqual([{ type: "noticed", atMs: NOW, things: animals }]);
+    const things = [...animals, "the railway station"];
+    expect(events).toEqual([{ type: "noticed", atMs: NOW, things }]);
     // Curious about every kind: the nearest group of each.
-    expect(state.discoveries.curious.map((c) => c.label)).toEqual(animals);
+    expect(state.discoveries.curious.map((c) => c.label)).toEqual(things);
     const rabbits = world.objects.filter((o) => o.name === "rabbits");
     const nearestRabbits = rabbits.reduce((a, b) =>
       distance(HOME, meetingPoint(a, NOW)) <= distance(HOME, meetingPoint(b, NOW)) ? a : b,
@@ -60,7 +62,7 @@ describe("noticing what's new after an update", () => {
     const [noticed] = events;
     if (!noticed) throw new Error("nothing noticed");
     expect(describeEvent(noticed, "Pebble")).toBe(
-      "Pebble spotted something new: the cat, the rabbits, the deer, the crabs, the lizards, the penguins and the fox!",
+      "Pebble spotted something new: the cat, the rabbits, the deer, the crabs, the lizards, the penguins, the fox and the railway station!",
     );
   });
 

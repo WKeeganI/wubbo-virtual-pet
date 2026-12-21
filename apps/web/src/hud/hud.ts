@@ -33,6 +33,8 @@ export interface HudHandlers {
   readonly onFly: () => void;
   /** While flying on a touch screen: hold to climb (1) or sink (-1), let go for 0. */
   readonly onRise: (rise: number) => void;
+  /** Get on the train (standing by it at a station), or off it (when it's standing at one). */
+  readonly onTrain: () => void;
   /** Leave out to hide the speed buttons (the server's pet runs in real time). */
   readonly onSpeed?: (speed: Speed) => void;
 }
@@ -48,6 +50,11 @@ export interface Hud {
   showDigests(petName: string, digests: readonly DigestEntry[]): void;
   /** Whether you're flying, for the Fly button (and the climb and sink buttons on a phone). */
   setFlying(flying: boolean): void;
+  /**
+   * What you can do about the train, for its button: get on, get off, or nothing just now
+   * (riding between stations, or nowhere near it: the button's hidden).
+   */
+  setTrain(can: "board" | "alight" | "riding" | null): void;
   /** Where the corner map goes: beside its own fold button, so it can be tucked away. */
   readonly mapBox: HTMLElement;
 }
@@ -143,6 +150,7 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
         <button type="button" data-action="digest">📰 Daily Digest</button>
         <button type="button" data-action="find" title="Take me to the pet (F)">📍 Find</button>
         <button type="button" data-action="fly" title="Fly (G): Space to climb, Q or C to sink">🪽 Fly</button>
+        <button type="button" data-action="train" hidden>🚂 Ride the train</button>
       </div>
       ${
         handlers.onSpeed
@@ -214,6 +222,13 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
     flyButton.blur();
     handlers.onFly();
   });
+  // The train: on or off. Like Fly, it doesn't keep focus.
+  const trainButton = findButton(root, '[data-action="train"]');
+  trainButton.addEventListener("click", () => {
+    trainButton.blur();
+    handlers.onTrain();
+  });
+  let shownTrain: "board" | "alight" | "riding" | null | undefined;
   const flyPad = find(root, ".fly-pad");
   const touchScreen = window.matchMedia("(pointer: coarse)").matches;
   // Climb and sink while held down (a press can end by lifting, sliding off, or the system
@@ -385,6 +400,19 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
       flyButton.setAttribute("aria-pressed", String(flying));
       flyPad.hidden = !(flying && touchScreen);
       if (!flying) handlers.onRise(0);
+    },
+
+    setTrain(can) {
+      if (can === shownTrain) return;
+      shownTrain = can;
+      trainButton.hidden = can === null;
+      trainButton.disabled = can === "riding";
+      trainButton.textContent =
+        can === "alight"
+          ? "🚉 Get off here"
+          : can === "riding"
+            ? "🚂 Riding…"
+            : "🚂 Ride the train";
     },
 
     showDigests(petName, digests) {

@@ -1,4 +1,4 @@
-import { bearing, between, distance, type Point } from "./planet.ts";
+import { bearingAlong, between, distance, type Point } from "./planet.ts";
 import type { Roaming, WorldObject } from "./world.ts";
 
 /*
@@ -108,7 +108,9 @@ export function trailAt(
   const start = at[i] ?? 0;
   const end = i + 1 < points.length ? (at[i + 1] ?? length) : length;
   const fraction = end > start ? (s - start) / (end - start) : 0;
-  return { position: between(from, to, fraction), heading: bearing(from, to) };
+  const position = between(from, to, fraction);
+  // The bearing where it is, not where the segment began: near a pole they're far apart.
+  return { position, heading: bearingAlong(position, from, to) };
 }
 
 /**
@@ -151,6 +153,44 @@ export function whereAt(roaming: Roaming, nowMs: number): Whereabouts {
   }
   const spot = trailAt(roaming, 0);
   return { ...spot, moving: false, stop: 0, along: 0 };
+}
+
+/** When it gets to each stop, seconds into a loop (a loop starts at the first stop). */
+function arrivals(roaming: Roaming): number[] {
+  const { legSeconds } = measure(roaming);
+  const at: number[] = [];
+  let t = 0;
+  for (const seconds of legSeconds) {
+    at.push(t);
+    t += seconds;
+  }
+  return at;
+}
+
+/**
+ * How long from `nowMs` until it next sets off from stop `index`, seconds: still stopped
+ * there, just what's left of its stop; otherwise until it's come round and stopped there.
+ * (For the train: how long a passenger waits on the platform before it leaves.)
+ */
+export function untilLeaving(roaming: Roaming, index: number, nowMs: number): number {
+  const loop = loopSeconds(roaming);
+  if (loop <= 0) return 0;
+  const leaves = (arrivals(roaming)[index] ?? 0) + roaming.pauseSeconds;
+  const t = (((nowMs / 1000) % loop) + loop) % loop;
+  return (((leaves - t) % loop) + loop) % loop;
+}
+
+/**
+ * How long from setting off from stop `from` to getting to stop `to`, going on round the
+ * loop (stopping at the stops between), seconds. To the same stop: once right round.
+ */
+export function secondsBetween(roaming: Roaming, from: number, to: number): number {
+  const loop = loopSeconds(roaming);
+  const at = arrivals(roaming);
+  const leaves = (at[from] ?? 0) + roaming.pauseSeconds;
+  const gets = at[to] ?? 0;
+  const ahead = (((gets - leaves) % loop) + loop) % loop;
+  return ahead > 0 ? ahead : loop - roaming.pauseSeconds;
 }
 
 /** The stops round an animal's loop, where it pauses: the places to meet it. */

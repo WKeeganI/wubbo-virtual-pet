@@ -83,6 +83,7 @@ const actionShape = {
   tags: z.array(z.enum(ACTION_TAGS)),
   costsEffort: z.boolean().optional(),
   weather: z.enum(["rain", "snow"]).optional(),
+  ride: z.strictObject({ to: z.string(), at: pointSchema }).optional(),
 };
 
 export const actionDefSchema: z.ZodType<ActionDef> = z.strictObject(actionShape);
@@ -156,6 +157,7 @@ export const worldSchema: z.ZodType<World> = z.strictObject({
   // Worlds saved before there was water have none (they're moved into the new world anyway).
   waters: z.array(waterSchema).default([]),
   biomes: biomeSpecSchema.optional(),
+  railway: z.strictObject({ train: roamingSchema, stations: z.array(z.string()) }).optional(),
 });
 
 const commitmentSchema: z.ZodType<Commitment> = z.strictObject({

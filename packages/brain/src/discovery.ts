@@ -12,8 +12,11 @@ import type { World } from "./world.ts";
  * never outweighs a real need.
  */
 
-/** The most new things it's curious about at once: room for the seven kinds of animal. */
-const MOST_CURIOUS = 8;
+/**
+ * The most new things it's curious about at once: room for everything a pet that's missed a
+ * few updates finds (the seven kinds of animal, the railway, sandcastles...).
+ */
+const MOST_CURIOUS = 12;
 
 /** What it knows of its world, and the new things it wants to see. */
 export interface Discoveries {
