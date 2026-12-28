@@ -76,7 +76,7 @@ The pet lives in `~/wubbo/data` (`wubbo.db`, plus `wubbo.config.yaml` if you add
 
 ## How it was built
 
-Built with help from Claude Code as a pair programmer. The architecture, decisions and tuning are mine; the reasoning behind them is in [`docs/decisions/`](docs/decisions/).
+The [architecture decision records](docs/decisions/) explain why I chose this design and how it evolved.
 
 ## License
 
