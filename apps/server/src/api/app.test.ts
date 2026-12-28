@@ -305,6 +305,17 @@ describe("not being overrun", () => {
     errorResponseSchema.parse(await response.json());
   });
 
+  it("HEAD /stream leaves the visitor's place free for a live stream", async () => {
+    const { app } = setUp({ maxStreams: 1, maxStreamsPerVisitor: 1 });
+    const head = await app.request("/api/v1/stream", { method: "HEAD" });
+    expect(head.status).toBe(200);
+    expect(head.body).toBeNull();
+
+    const live = await app.request("/api/v1/stream");
+    expect(live.status).toBe(200);
+    await close(live);
+  });
+
   it("lets one visitor open only so many live streams at once", async () => {
     const { app } = setUp({ behindCloudflare: true, maxStreamsPerVisitor: 2 });
     const first = await openStream(app, "203.0.113.1");
