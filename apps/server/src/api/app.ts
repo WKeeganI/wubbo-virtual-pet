@@ -171,6 +171,8 @@ export function createApp(options: AppOptions): Hono {
     } satisfies MemoriesResponse);
   });
 
+  api.get("/wishes", (c) => c.json(loop.wishBoard()));
+
   api.get("/mailbag", (c) => {
     const limit = limitFrom(c.req.query("limit"), MAILBAG_DEFAULT, MAILBAG_MAX);
     return c.json({ letters: loop.mailbag(limit) } satisfies MailbagResponse);

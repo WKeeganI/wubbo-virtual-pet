@@ -16,6 +16,20 @@ function newSim(needs = {}, position?: Point) {
 }
 
 describe("the browser simulation", () => {
+  it("keeps a local board with one vote per idea per simulated day", () => {
+    const sim = newSim();
+    const wish = { shape: "there-should-be", words: ["a-castle", "place-the-desert"] };
+    sim.say(wish);
+    sim.say(wish);
+    sim.say({ shape: "should", words: ["go-swimming"] });
+    expect(sim.wishBoard.open.map((w) => w.count)).toEqual([1]);
+    expect(newSim().wishBoard.open).toEqual([]);
+    sim.setSpeed(300);
+    sim.advance((24 * 3600) / 300);
+    sim.say(wish);
+    expect(sim.wishBoard.open.map((w) => w.count)).toEqual([2]);
+  });
+
   it("runs in real time by default", () => {
     const sim = newSim();
     sim.advance(2);

@@ -3,6 +3,7 @@ import {
   errorResponseSchema,
   feedResponseSchema,
   mailbagResponseSchema,
+  wishBoardSchema,
   memoriesResponseSchema,
   sayResponseSchema,
   snapshotSchema,
@@ -171,6 +172,106 @@ describe("API", () => {
       expect(response.status).toBe(400);
       errorResponseSchema.parse(await response.json());
     }
+  });
+
+  it("ranks open wishes by location and count, leaving other mail and old words off the board", async () => {
+    const { app, store } = setUp({ behindCloudflare: true });
+    const board = async () => {
+      const response = await app.request("/api/v1/wishes");
+      expect(response.status).toBe(200);
+      return wishBoardSchema.parse(await response.json());
+    };
+    store.countWish(1, { shape: "should", words: ["retired-word"] }, BORN);
+    await app.request("/api/v1/say", post({ shape: "doesnt-like", words: ["here-the-rain"] }));
+    const castle = (place: string) => ({ shape: "there-should-be", words: ["a-castle", place] });
+    await app.request("/api/v1/say", post(castle("place-the-forest")));
+    expect(await board()).toEqual({ open: [], granted: [] });
+    await app.request("/api/v1/say", post({ shape: "should", words: ["build-a-snowman"] }));
+    const wish = castle("place-the-desert");
+    for (const address of ["203.0.113.1", "203.0.113.1", "203.0.113.2"]) {
+      await app.request("/api/v1/say", {
+        ...post(wish),
+        headers: {
+          "content-type": "application/json",
+          "CF-Connecting-IP": address,
+        },
+      });
+    }
+    const { open } = await board();
+    expect(open).toHaveLength(2);
+    expect(open[0]).toEqual({
+      about: "a castle in the desert",
+      request: wish,
+      count: 2,
+      emoji: "🏰",
+      opinion: "likes",
+    });
+    expect(open[1]?.about).toBe("build a snowman");
+  });
+
+  it("an update turns a wish into a discovery, a real visit, a digest and a lasting mailbag entry", () => {
+    const { store } = setUp();
+    const saved = store.loadFirst();
+    if (!saved) throw new Error("Missing pet");
+    const stored = {
+      ...saved,
+      state: {
+        ...saved.state,
+        discoveries: { seenWorld: 14, curious: [] },
+        lifetime: { metres: 1, activities: { eat: { count: 1, label: "eating" } } },
+      },
+    };
+    const live = createLivePet({ stored, recentEvents: [] });
+    const wish = { shape: "there-should-be", words: ["a-castle", "place-the-deep-forest"] };
+    store.countWish(live.id, wish, BORN);
+    const grants = store.grantWishes(live.id, stored.world, BORN);
+    for (const grant of grants)
+      live.announce([{ type: "wishGranted", atMs: live.simNowMs, ...grant }]);
+    live.catchUp(live.simNowMs + 24 * 3_600_000, 24 * 3600);
+    const { pet, events } = live.takeUnsaved();
+    store.save(pet, events, BORN + 24 * 3_600_000);
+    const digest = store.recentDigests(live.id, 1)[0];
+    expect(digest?.facts.spotted).toContain("the castle");
+    expect(digest?.facts.tried).toContain("exploring the castle");
+    expect(digest?.text).toContain("a castle in the deep forest");
+    const reloaded = store.loadFirst();
+    if (!reloaded) throw new Error("Missing save");
+    const loop = createPetLoop({
+      live: createLivePet({ stored: reloaded, recentEvents: [] }),
+      store,
+      clockOriginMs: pet.clockOriginMs,
+      now: () => BORN + 24 * 3_600_000,
+      log: () => undefined,
+    });
+    expect(loop.wishBoard().granted[0]?.times).toBeGreaterThan(0);
+    expect(loop.mailbag(1)[0]?.reply).toContain("tried exploring the castle");
+    expect(store.grantWishes(live.id, stored.world, BORN + 24 * 3_600_000)).toEqual([]);
+  });
+
+  it("keeps granted wishes in the mailbag and orders their history by grant date", async () => {
+    const { app, store, loop } = setUp();
+    const { world } = loop.snapshot();
+    store.countWish(1, { shape: "should", words: ["build-a-sandcastle"] }, BORN);
+    store.grantWishes(1, world, BORN);
+    store.countWish(
+      1,
+      { shape: "there-should-be", words: ["a-castle", "place-the-deep-forest"] },
+      BORN + 1,
+    );
+    store.grantWishes(1, world, BORN + 2);
+    const board = wishBoardSchema.parse(await (await app.request("/api/v1/wishes")).json());
+    expect(board.open).toEqual([]);
+    expect(board.granted.map((g) => g.about)).toEqual([
+      "a castle in the deep forest",
+      "build a sandcastle",
+    ]);
+    expect(board.granted[0]).toMatchObject({ times: 0, grantedAt: BORN + 2 });
+    const { letters } = mailbagResponseSchema.parse(
+      await (await app.request("/api/v1/mailbag?limit=1")).json(),
+    );
+    expect(letters).toHaveLength(1);
+    expect(letters[0]?.sentence).toContain("a castle in the deep forest");
+    expect(letters[0]?.reply).toContain("hasn’t tried");
   });
 
   it("GET /mailbag shows what visitors said and the replies, newest first", async () => {

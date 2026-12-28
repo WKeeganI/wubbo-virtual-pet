@@ -17,3 +17,38 @@ export function smoothPosition(
   if (distance(shown, target) > SNAP_DISTANCE) return target;
   return moveTowards(shown, target, walkSpeed * 1.25 * dtSeconds);
 }
+
+/**
+ * The scenery runs on the pet's clock. Advance between one-second ticks, correcting network
+ * jitter at up to 6% of normal speed. Only a fresh snapshot or a long gap resets the clock.
+ * Both timestamps are milliseconds. The browser supplies monotonic time (performance.now()).
+ */
+export function createSceneClock() {
+  let tick = 0;
+  let received = 0;
+  let previous = 0;
+  let shown = 0;
+
+  return {
+    sync(nowMs: number, at: number, snapshot = false) {
+      // Interactions can broadcast the same tick more than once.
+      if (!snapshot && nowMs <= tick) return;
+      tick = nowMs;
+      received = at;
+      if (snapshot || Math.abs(tick - shown) > 3000) {
+        shown = tick;
+        previous = at;
+      }
+    },
+    advance(at: number) {
+      const elapsed = Math.max(0, at - previous);
+      previous = at;
+      const target = tick + Math.max(0, at - received);
+      const error = target - (shown + elapsed);
+      const limit = elapsed * 0.06;
+      // A disconnected tab mustn't send the train off round the world on its own.
+      shown = Math.min(tick + 2000, shown + elapsed + Math.max(-limit, Math.min(limit, error)));
+      return shown;
+    },
+  };
+}

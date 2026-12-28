@@ -248,7 +248,7 @@ const weatherMomentSchema = z.strictObject({
   falling: z.enum(["rain", "snow"]),
   label: z.string(),
 });
-const opinionSchema = z.enum(["loves", "likes", "meh", "notKeen", "curious"]);
+export const opinionSchema = z.enum(["loves", "likes", "meh", "notKeen", "curious"]);
 const heardTodaySchema = z.strictObject({
   wishes: z.array(
     z.strictObject({

@@ -298,6 +298,33 @@ describe("granting wishes", () => {
     expect(granted.map((w) => w.words)).toEqual([["a-castle", "place-the-deep-forest"]]);
   });
 
+  it("keeps votes for another location and reopens grants from the old location-blind check", () => {
+    const store = freshStore();
+    const pet = store.create(
+      createNewPet({ name: "Wubbo", personality: {}, seed: 1, nowMs: NOW }),
+      NOW,
+    );
+    const wish = { shape: "there-should-be", words: ["a-castle", "place-the-desert"] };
+    store.countWish(pet.id, wish, NOW);
+    store.countWish(pet.id, wish, NOW);
+    store.countWish(pet.id, { shape: wish.shape, words: ["fish", "place-the-town"] }, NOW);
+    expect(store.dropStandingWishes(pet.id, pet.world)).toBe(0);
+    expect(store.grantWishes(pet.id, pet.world, NOW)).toEqual([]);
+    const desert = pet.world.objects.find((o) => o.id === "station-desert");
+    if (!desert) throw new Error("Missing desert station");
+    const withCastle = {
+      ...pet.world,
+      objects: pet.world.objects.map((o) =>
+        o.id === "castle" ? { ...o, position: desert.position } : o,
+      ),
+    };
+    expect(store.grantWishes(pet.id, withCastle, NOW)).toEqual([
+      { about: "a castle in the desert", count: 2 },
+    ]);
+    expect(store.grantWishes(pet.id, pet.world, NOW)).toEqual([]);
+    expect(store.topWishes(pet.id, 1)[0]).toMatchObject({ ...wish, count: 2, grantedAt: null });
+  });
+
   it("grants the wish for sandcastles once the world has them (world 16)", () => {
     const store = freshStore();
     const pet = store.create(

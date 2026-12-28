@@ -195,6 +195,34 @@ describe("wishes and suggestions", () => {
     expect(isOpenWish(sentence("doesnt-like", ["here-the-rain"]), world)).toBe(false);
   });
 
+  it("only treats a thing as present where the visitor asked for it", () => {
+    const open = (thing: string, place: string) =>
+      isOpenWish(sentence("there-should-be", [thing, "place-" + place]), world);
+    expect(open("a-castle", "the-deep-forest")).toBe(false);
+    expect(open("a-castle", "the-desert")).toBe(true);
+    expect(open("a-castle", "the-sky")).toBe(true);
+    expect(open("a-castle", "every-biome")).toBe(true);
+    expect(open("a-sandcastle", "the-beach")).toBe(false);
+    expect(open("a-sandcastle", "the-town")).toBe(true);
+    expect(open("penguins", "the-north-pole")).toBe(true);
+    expect(open("penguins", "the-south-pole")).toBe(false);
+    expect(open("a-train-station", "the-town")).toBe(false);
+    expect(open("a-train-station", "the-middle-of-the-town")).toBe(true);
+    expect(open("fish", "the-big-lake")).toBe(false);
+    expect(open("fish", "the-forest")).toBe(true);
+  });
+
+  it("answers and tallies a new location as a wish, even if the thing exists elsewhere", () => {
+    const ask = (place: string) =>
+      heard(pet(), { shape: "there-should-be", words: ["a-castle", place] });
+    const here = ask("place-the-forest");
+    expect(here.reply).toContain("already");
+    expect(here.state.today.heard.wishes).toHaveLength(0);
+    const away = ask("place-the-desert");
+    expect(away.event).toMatchObject({ opinion: "likes" });
+    expect(away.state.today.heard.wishes[0]?.about).toBe("a castle in the desert");
+  });
+
   it("knows what has always been in the world from what an update added", () => {
     expect(alwaysOffered(word("go-swimming"), world)).toBe(true);
     expect(alwaysOffered(word("splash-in-puddles"), world)).toBe(true);

@@ -577,9 +577,7 @@ export async function createGardenScene(
   };
   const look = new THREE.Euler(0, 0, 0, "YXZ");
 
-  /** Whether you're riding the train, and the pet's clock when it was last drawn. */
   let riding = false;
-  let trainClock = 0;
   /** Which way your carriage faced last frame, as a yaw in the scene (null: just got on). */
   let rideYaw: number | null = null;
   /** A compass bearing at a planet point, as a yaw in the scene (0 looks towards -z). */
@@ -595,15 +593,13 @@ export async function createGardenScene(
   /** What you can do about the train just now, for the HUD's button. */
   function trainChoice(): "board" | "alight" | "jump" | null {
     if (!railwayScene) return null;
-    const standing = railwayScene.standingAt(trainClock);
+    const standing = railwayScene.station;
     if (riding) return standing ? "alight" : "jump";
     if (!standing || player.flying) return null;
     // On or by the platform, or beside a carriage.
     const near =
       distance(focus, standing.position) < PLATFORM_REACH ||
-      [0, 1].some(
-        (i) => distance(focus, railwayScene.seat(i as 0 | 1, trainClock).position) < BOARDING_REACH,
-      );
+      railwayScene.pose.seats.some((seat) => distance(focus, seat.position) < BOARDING_REACH);
     return near ? "board" : null;
   }
 
@@ -614,13 +610,13 @@ export async function createGardenScene(
   function leaveTrain() {
     if (!riding || !railwayScene) return;
     riding = false;
-    const station = railwayScene.standingAt(trainClock);
+    const station = railwayScene.station;
     if (station) {
       setFocus(station.position);
       player = { ...player, x: 0, y: 0, z: 0, velocityY: 0, grounded: true };
       return;
     }
-    setFocus(jumpOffSpot(railwayScene.seat(1, trainClock), player.yaw - (rideYaw ?? player.yaw)));
+    setFocus(jumpOffSpot(railwayScene.pose.seats[1], player.yaw - (rideYaw ?? player.yaw)));
     player = {
       ...player,
       x: 0,
@@ -792,7 +788,7 @@ export async function createGardenScene(
     },
 
     whereTheTrainIs() {
-      return railwayScene ? railwayScene.seat(0, trainClock).position : null;
+      return railwayScene?.pose.engine.position ?? null;
     },
 
     whereAnimalsAre() {
@@ -875,7 +871,6 @@ export async function createGardenScene(
 
       // The train, where the timetable has it.
       railwayScene?.update(nowMs);
-      trainClock = nowMs;
       for (const object of currentWorld.objects) {
         const mesh = objectMeshes.get(object.id);
         if (!mesh) continue;
@@ -960,7 +955,7 @@ export async function createGardenScene(
           ride.commitment.action.durationSeconds,
           ride.commitment.action.durationSeconds - ride.remainingSeconds,
         )
-          ? railwayScene.seat(0, nowMs)
+          ? railwayScene.pose.seats[0]
           : null;
       const placement = onTrain
         ? {
@@ -1069,7 +1064,7 @@ export async function createGardenScene(
       // Riding the train: sat in the second carriage, looking about as you like, carried
       // round the planet with it. Jump (or take off flying) and you're off, any time.
       if (riding && railwayScene) {
-        const seat = railwayScene.seat(1, nowMs);
+        const seat = railwayScene.pose.seats[1];
         setFocus(seat.position);
         // Your view turns with the carriage round the bends, and starts out facing forward.
         const carriageYaw = sceneYaw(seat.position, seat.heading);

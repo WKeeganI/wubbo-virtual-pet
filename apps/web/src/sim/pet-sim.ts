@@ -1,5 +1,7 @@
 import {
   createRng,
+  checkSaid,
+  isOpenWish,
   digestTitle,
   asleep,
   hear,
@@ -13,6 +15,8 @@ import {
   writeDigest,
 } from "@wubbo/brain";
 import {
+  buildWishBoard,
+  type WishBoard,
   lettersFrom,
   logLinesFor,
   type DigestEntry,
@@ -57,6 +61,7 @@ export interface PetSim {
   say(said: Said): SayOutcome;
   /** What visitors said in this tab, and the pet's replies, newest first. */
   readonly mailbag: readonly Letter[];
+  readonly wishBoard: WishBoard;
 }
 
 /**
@@ -74,6 +79,9 @@ export function createPetSim(options: PetSimOptions): PetSim {
   let speed: Speed = 1;
   let log: LogLine[] = [];
   let letters: Letter[] = [];
+  // One visitor in this tab. Use the simulated day and never contact the live server.
+  const wishes = new Map<string, Said & { count: number; lastAskedAt: number; grantedAt: null }>();
+  const day = (ms: number) => Math.floor(ms / 86_400_000);
   let digests: DigestEntry[] = [];
   let lastLoggedAction: string | null = null;
 
@@ -108,6 +116,9 @@ export function createPetSim(options: PetSimOptions): PetSim {
     get log() {
       return log;
     },
+    get wishBoard() {
+      return buildWishBoard([...wishes.values()], state, world);
+    },
     get mailbag() {
       return letters;
     },
@@ -136,6 +147,19 @@ export function createPetSim(options: PetSimOptions): PetSim {
       // Any whole number picks its words: the browser may use real randomness.
       const result = hear(state, said, world, nowMs, Math.floor(Math.random() * 1000));
       if (!result.ok) return { error: result.error };
+      const sentence = checkSaid(said);
+      if (!("error" in sentence) && isOpenWish(sentence, world)) {
+        const key = [said.shape, ...said.words].join(":");
+        const previous = wishes.get(key);
+        if (!previous || day(previous.lastAskedAt) !== day(nowMs)) {
+          wishes.set(key, {
+            ...said,
+            count: (previous?.count ?? 0) + 1,
+            lastAskedAt: nowMs,
+            grantedAt: null,
+          });
+        }
+      }
       state = result.state;
       record([result.event]);
       letters = [...lettersFrom([result.event]), ...letters].slice(0, 30);

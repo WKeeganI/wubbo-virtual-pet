@@ -11,7 +11,7 @@ import {
 } from "@wubbo/brain";
 import { digestFactsSchema, petStateSchema, worldSchema, type DigestEntry } from "@wubbo/shared";
 import { fromFlatSave } from "./world-upgrade.ts";
-import { and, asc, desc, eq, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, lt, sql } from "drizzle-orm";
 import type { Database } from "../db/database.ts";
 import { digests, events, pets, wishes } from "../db/schema.ts";
 
@@ -68,7 +68,7 @@ export interface PetStore {
   /** Counts one more asking of a wish (a sentence shape and its words). */
   countWish(petId: number, wish: SavedWish, nowMs: number): void;
   /** The most-asked wishes, most first (then most recent). */
-  topWishes(petId: number, limit: number): WishCount[];
+  topWishes(petId: number, limit?: number): WishCount[];
   /**
    * Marks as granted the wishes `world` now offers (an update added what they ask for), and
    * returns them: what each is about, and how many asked.
@@ -253,7 +253,7 @@ export function createPetStore(db: Database): PetStore {
     },
 
     topWishes(petId, limit) {
-      return db
+      const query = db
         .select({
           shape: wishes.shape,
           words: wishes.words,
@@ -263,14 +263,12 @@ export function createPetStore(db: Database): PetStore {
         })
         .from(wishes)
         .where(eq(wishes.petId, petId))
-        .orderBy(desc(wishes.count), desc(wishes.lastAskedAt))
-        .limit(limit)
-        .all()
-        .map((row) => ({
-          ...row,
-          lastAskedAt: row.lastAskedAt.getTime(),
-          grantedAt: row.grantedAt?.getTime() ?? null,
-        }));
+        .orderBy(desc(wishes.count), desc(wishes.lastAskedAt), asc(wishes.id));
+      return (limit === undefined ? query : query.limit(limit)).all().map((row) => ({
+        ...row,
+        lastAskedAt: row.lastAskedAt.getTime(),
+        grantedAt: row.grantedAt?.getTime() ?? null,
+      }));
     },
 
     dropStandingWishes(petId, world) {
@@ -283,8 +281,8 @@ export function createPetStore(db: Database): PetStore {
       for (const row of rows) {
         const sentence = checkSaid(row);
         if ("error" in sentence || sentence.shape.purpose !== "wish") continue;
-        const [first] = sentence.words;
-        if (!first || !alwaysOffered(first, world)) continue;
+        const [first, place] = sentence.words;
+        if (!first || !alwaysOffered(first, world, place)) continue;
         db.delete(wishes).where(eq(wishes.id, row.id)).run();
         dropped++;
       }
@@ -292,19 +290,33 @@ export function createPetStore(db: Database): PetStore {
     },
 
     grantWishes(petId, world, nowMs) {
-      const open = db
-        .select({ id: wishes.id, shape: wishes.shape, words: wishes.words, count: wishes.count })
+      const rows = db
+        .select({
+          id: wishes.id,
+          shape: wishes.shape,
+          words: wishes.words,
+          count: wishes.count,
+          grantedAt: wishes.grantedAt,
+        })
         .from(wishes)
-        .where(and(eq(wishes.petId, petId), isNull(wishes.grantedAt)))
+        .where(eq(wishes.petId, petId))
         .all();
       const granted: GrantedWish[] = [];
-      for (const row of open) {
+      for (const row of rows) {
         const sentence = checkSaid(row);
         // Only wishes for something new: not removals, and not a word since dropped.
         if ("error" in sentence || sentence.shape.purpose !== "wish") continue;
-        const [first] = sentence.words;
+        const [first, place] = sentence.words;
         // Something it could always do was never a wish (see dropStandingWishes).
-        if (!first || !canDo(first, world) || alwaysOffered(first, world)) continue;
+        if (!first) continue;
+        if (row.grantedAt !== null) {
+          // Older versions granted a thing anywhere if it existed somewhere. Keep the votes.
+          if (place && canDo(first, world) && !canDo(first, world, place)) {
+            db.update(wishes).set({ grantedAt: null }).where(eq(wishes.id, row.id)).run();
+          }
+          continue;
+        }
+        if (!canDo(first, world, place) || alwaysOffered(first, world, place)) continue;
         db.update(wishes)
           .set({ grantedAt: new Date(nowMs) })
           .where(eq(wishes.id, row.id))

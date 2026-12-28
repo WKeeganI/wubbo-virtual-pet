@@ -79,6 +79,7 @@ async function serverMode(
     },
     onSay: (said) => pet.say(said),
     onMailbag: () => pet.loadMailbag(),
+    onWishes: () => pet.loadWishes(),
     onDigest: () => {
       pet
         .loadDigests()
@@ -174,6 +175,7 @@ function localMode(
     },
     onSay: (said) => Promise.resolve(sim.say(said)),
     onMailbag: () => Promise.resolve(sim.mailbag),
+    onWishes: () => Promise.resolve(sim.wishBoard),
     onDigest: () => {
       hud.showDigests(sim.state.name, sim.digests);
     },

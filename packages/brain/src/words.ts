@@ -28,7 +28,7 @@ export interface Word {
   readonly emoji?: string | undefined;
   /**
    * The activity it means (an action id, as `activityOf` gives it), if the pet does it or could
-   * one day: "swim". A wish is granted when the world offers this activity.
+   * one day: "swim". A wish is granted when the world offers this activity in the requested place.
    */
   readonly activity?: string | undefined;
 }

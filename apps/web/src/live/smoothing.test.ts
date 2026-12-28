@@ -1,6 +1,6 @@
 import { distance, HOME, offset } from "@wubbo/brain";
 import { describe, expect, it } from "vitest";
-import { SNAP_DISTANCE, smoothPosition } from "./smoothing.ts";
+import { createSceneClock, SNAP_DISTANCE, smoothPosition } from "./smoothing.ts";
 
 /** A spot `east` metres east of home. */
 const east = (metres: number) => offset(HOME, metres, 0);
@@ -19,5 +19,34 @@ describe("smoothPosition", () => {
   it("jumps straight there when it's far off", () => {
     const target = east(SNAP_DISTANCE + 1);
     expect(smoothPosition(HOME, target, 1, 0.016)).toEqual(target);
+  });
+});
+
+describe("the live scene clock", () => {
+  it("moves every frame through uneven ticks and repeated interaction messages", () => {
+    const clock = createSceneClock();
+    clock.sync(12_000, 0, true);
+    let last = 12_000;
+    for (let at = 10; at <= 5000; at += 10) {
+      if (at === 1100) clock.sync(13_000, at);
+      if (at === 1600) clock.sync(13_000, at);
+      if (at === 1910) clock.sync(14_000, at);
+      if (at === 3050) clock.sync(15_000, at);
+      if (at === 4000) clock.sync(16_000, at);
+      const now = clock.advance(at);
+      expect(now - last).toBeGreaterThan(9.3);
+      expect(now - last).toBeLessThan(10.7);
+      last = now;
+    }
+    expect(last).toBeCloseTo(17_000);
+  });
+
+  it("stops predicting during an outage and resyncs after a reconnect", () => {
+    const clock = createSceneClock();
+    clock.sync(50_000, 1000, true);
+    expect(clock.advance(2000)).toBe(51_000);
+    expect(clock.advance(9000)).toBe(52_000);
+    clock.sync(58_000, 9000, true);
+    expect(clock.advance(9016)).toBe(58_016);
   });
 });

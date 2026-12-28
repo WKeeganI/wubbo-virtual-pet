@@ -19,6 +19,8 @@ The other choice was a train that appears when Wubbo rides, like his boat. That'
 
 **Visitors ride in their own browser.** By a train standing at a station, a button gets you on; you sit in the second carriage, looking round as you like, and can get off at any station, or jump off (Space, or the button) anywhere between. The server knows nothing about it.
 
+**Between live updates** the browser advances the scene clock every frame. The train eases away from each platform and brakes into the next, with a slightly higher cruising speed to keep its arrival time. Each carriage faces along the line between its wheels so the camera turns gradually through bends.
+
 **Directions are carried, not reused.** A compass bearing only holds where it's measured: near a pole, north swings right round within a few metres, and the first rails there were laid crooked. `bearingAlong` takes a direction from one spot to another.
 
 ## Consequences

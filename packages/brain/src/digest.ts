@@ -108,6 +108,7 @@ export function newDay(startedMs: number | null, previousDay = 0): Today {
 
 /** Adds something a visitor said to the day's tally. */
 function tallyHeard(heard: HeardToday, event: Extract<BrainEvent, { type: "heard" }>): HeardToday {
+  if (event.alreadyHere) return heard;
   const sentence = checkSaid(event);
   if ("error" in sentence) return heard;
   const { purpose } = sentence.shape;

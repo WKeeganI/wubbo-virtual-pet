@@ -1,3 +1,4 @@
+import { element } from "./element.ts";
 import {
   SHAPES,
   searchWords,
@@ -7,7 +8,8 @@ import {
   type Shape,
   type Word,
 } from "@wubbo/brain";
-import type { Letter } from "@wubbo/shared";
+import { createWishBoard } from "./wish-board.ts";
+import type { Letter, WishBoard } from "@wubbo/shared";
 import type { SayOutcome } from "../pet-view.ts";
 
 /*
@@ -29,21 +31,11 @@ function shapeLabel(shape: Shape, petName: string): string {
     .replace(/ ([!?.,])/g, "$1");
 }
 
-function element<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className?: string,
-  text?: string,
-): HTMLElementTagNameMap[K] {
-  const made = document.createElement(tag);
-  if (className) made.className = className;
-  if (text !== undefined) made.textContent = text;
-  return made;
-}
-
 export function createSayPanel(
   parent: HTMLElement,
   onSay: (said: Said) => Promise<SayOutcome>,
   onMailbag: () => Promise<readonly Letter[]>,
+  onWishes: () => Promise<WishBoard>,
 ): SayPanel {
   const panel = element("dialog", "card say-panel");
   panel.setAttribute("aria-labelledby", "say-heading");
@@ -53,7 +45,9 @@ export function createSayPanel(
   const close = element("button", undefined, "✕");
   close.type = "button";
   close.setAttribute("aria-label", "Close");
-  header.append(heading, close);
+  const toggle = element("button", "wish-toggle", "⭐ Wish board");
+  toggle.type = "button";
+  header.append(heading, toggle, close);
 
   const shapes = element("div", "say-shapes");
   shapes.setAttribute("role", "group");
@@ -69,9 +63,19 @@ export function createSayPanel(
   const reply = element("p", "say-reply");
   reply.setAttribute("role", "status");
   // The mailbag: what others said lately, and the replies (all from the word list).
-  const mailbagHeading = element("h3", "say-mailbag-heading", "📬 What others said");
+  const mailbagHeading = element("h3", "say-mailbag-heading", "📬 Mailbag");
   const mailbag = element("ul", "say-mailbag");
-  panel.append(header, shapes, sentence, search, results, send, reply, mailbagHeading, mailbag);
+  const builder = element("div");
+  builder.append(shapes, sentence, search, results, send, reply, mailbagHeading, mailbag);
+  const board = createWishBoard(onWishes, (wish) => {
+    showBoard(false);
+    chooseShape(wish.shape.id);
+    picks = [...wish.words];
+    drawSentence();
+    send.focus();
+  });
+  board.root.hidden = true;
+  panel.append(header, builder, board.root);
   parent.append(panel);
 
   let petName = "";
@@ -79,6 +83,23 @@ export function createSayPanel(
   let picks: (Word | null)[] = [];
   let gap = 0;
   let sending = false;
+
+  function showBoard(show: boolean) {
+    builder.hidden = show;
+    board.root.hidden = !show;
+    heading.textContent = show ? "Wish board" : "Say something";
+    toggle.textContent = show ? "← Back" : "⭐ Wish board";
+    panel.scrollTop = 0;
+    if (show) board.load(petName);
+    else board.cancel();
+  }
+
+  toggle.addEventListener("click", () => {
+    showBoard(board.root.hidden === true);
+  });
+  panel.addEventListener("close", () => {
+    board.cancel();
+  });
 
   const slots = () => slotsOf(shape);
 
@@ -186,10 +207,12 @@ export function createSayPanel(
   send.addEventListener("click", () => {
     if (picks.some((p) => p === null)) return;
     sending = true;
+    toggle.disabled = true;
     drawSentence();
     const said: Said = { shape: shape.id, words: picks.flatMap((p) => (p ? [p.id] : [])) };
     void onSay(said).then((outcome) => {
       sending = false;
+      toggle.disabled = false;
       if ("reply" in outcome) {
         reply.textContent = outcome.reply;
         reply.classList.remove("problem");
@@ -234,6 +257,7 @@ export function createSayPanel(
   return {
     open(name) {
       petName = name;
+      showBoard(false);
       chooseShape(shape.id);
       refreshMailbag();
       // showModal(): the browser's own dialog handles focus, Escape and the backdrop.

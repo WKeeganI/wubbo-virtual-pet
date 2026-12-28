@@ -3,3 +3,4 @@ export * from "./api.ts";
 export * from "./brain-schemas.ts";
 export * from "./log.ts";
 export * from "./pet-helpers.ts";
+export * from "./wish-board.ts";

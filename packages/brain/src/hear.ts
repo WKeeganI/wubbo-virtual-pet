@@ -1,3 +1,6 @@
+import { EXPLORABLE_BIOMES } from "./biomes.ts";
+import { distance, type Point } from "./planet.ts";
+import { biomeMapOf, biomeOf } from "./weather.ts";
 import { observe } from "./day.ts";
 import type { BrainEvent } from "./events.ts";
 import { likeOf } from "./memory.ts";
@@ -40,38 +43,75 @@ export function activitiesOf(world: World): Set<string> {
   ]);
 }
 
-/** Whether the pet can already do what a word means. */
-export function canDo(word: Word, world: World): boolean {
-  return word.activity !== undefined && activitiesOf(world).has(activityOf(word.activity));
+/** A place can be narrower than a biome. The poles are the two snowy caps. */
+function inPlace(world: World, at: Point, place: Word): boolean {
+  if (biomeOf(world, at) !== place.biome) return false;
+  const spec = world.biomes;
+  switch (place.id) {
+    case "place-the-north-pole":
+      return at.y > 0;
+    case "place-the-south-pole":
+      return at.y < 0;
+    case "place-the-middle-of-the-town":
+      return !!spec && distance(at, spec.home) <= spec.townRadius / 2;
+    case "place-the-deep-forest":
+      return !!spec && distance(at, spec.home) >= 2 * spec.townRadius;
+    case "place-the-big-lake": {
+      const big = biomeMapOf(world)?.lakes[1];
+      return !!big && distance(at, big.at) < big.radius;
+    }
+    default:
+      return true;
+  }
 }
 
-/**
- * Whether a sentence is an open wish: a wish for something its world can't give it yet. A
- * suggestion for something it can already do ("go swimming") isn't a wish, just a nudge.
- */
-export function isOpenWish(sentence: Sentence, world: World): boolean {
-  const [first] = sentence.words;
-  return sentence.shape.purpose === "wish" && first !== undefined && !canDo(first, world);
-}
-
-/**
- * Whether its world has always offered what a word means: something there from the start, not
- * added by an update (`addedIn`). A "wish" for one of those was never really a wish.
- */
-export function alwaysOffered(word: Word, world: World): boolean {
+/** Test the same offer when counting a wish, granting it and cleaning up older saves. */
+function offered(
+  word: Word,
+  world: World,
+  place: Word | undefined,
+  originalOnly: boolean,
+): boolean {
   if (!word.activity) return false;
   const id = activityOf(word.activity);
-  const free = world.freeActions.find((action) => action.id === id);
-  if (free) return free.addedIn === undefined;
-  const offering = world.objects.filter((o) => o.actions.some((action) => action.id === id));
-  return offering.some((object) => object.addedIn === undefined);
+  const objects = world.objects.filter(
+    (o) => (!originalOnly || o.addedIn === undefined) && o.actions.some((a) => a.id === id),
+  );
+  const free = world.freeActions.find(
+    (a) => a.id === id && (!originalOnly || a.addedIn === undefined),
+  );
+  if (!place) return objects.length > 0 || !!free;
+  // "Every biome" means all the places it can walk to. Nothing lives in the sky yet.
+  if (place.id === "place-every-biome") {
+    return EXPLORABLE_BIOMES.every((b) => objects.some((o) => biomeOf(world, o.position) === b));
+  }
+  if (!place.biome) return false;
+  if (objects.some((o) => inPlace(world, o.position, place))) return true;
+  // The two things supplied by lakeside actions live on opposite sides of the shoreline.
+  if (free?.where !== "lakeside" || world.waters.length === 0) return false;
+  if (id === "fish") return world.waters.some((w) => inPlace(world, w.at, place));
+  return id === "sandcastle" && place.biome === "beach";
+}
+
+export function canDo(word: Word, world: World, place?: Word): boolean {
+  return offered(word, world, place, false);
+}
+
+export function isOpenWish(sentence: Sentence, world: World): boolean {
+  const [first, place] = sentence.words;
+  return sentence.shape.purpose === "wish" && first !== undefined && !canDo(first, world, place);
+}
+
+/** Something there from the start, before any update. */
+export function alwaysOffered(word: Word, world: World, place?: Word): boolean {
+  return offered(word, world, place, true);
 }
 
 /** What the pet thinks of a word: from its personality, what it likes, and novelty. */
-export function opinionOf(state: PetState, word: Word, world: World): Opinion {
+export function opinionOf(state: PetState, word: Word, world: World, place?: Word): Opinion {
   if (word.tags.length === 0) return "curious";
   const leaning = traitAffinity(state.personality, word.tags) * PERSONALITY_WEIGHT;
-  const known = canDo(word, world);
+  const known = canDo(word, world, place);
   const like = known && word.activity ? likeOf(state.memory, word.activity) : 0;
   const score = leaning + like + (known ? 0 : NOVELTY);
   if (score >= LOVES_AT) return "loves";
@@ -191,12 +231,14 @@ export function replyTo(
   if (!first) return { reply: `${name} is listening.`, opinion: null };
   switch (sentence.shape.purpose) {
     case "wish": {
-      const opinion = opinionOf(state, first, world);
+      const opinion = opinionOf(state, first, world, second);
       if (sentence.shape.id === "should" && canDo(first, world)) {
         return { reply: fill(choose(CAN_DO_LINES[opinion], variant), name, first.text), opinion };
       }
       // "a castle in the deep forest"
       const what = second ? `${first.text} in ${second.text}` : first.text;
+      if (second && canDo(first, world, second))
+        return { reply: `${name} can already find ${what}!`, opinion };
       return { reply: fill(choose(WISH_LINES[opinion], variant), name, what), opinion };
     }
     case "remove": {
@@ -265,6 +307,7 @@ export function hear(
   const { reply, opinion } = replyTo(state, sentence, world, variant);
   const event: BrainEvent = {
     type: "heard",
+    alreadyHere: sentence.shape.purpose === "wish" && !isOpenWish(sentence, world),
     atMs: nowMs,
     shape: sentence.shape.id,
     words: sentence.words.map((w) => w.id),

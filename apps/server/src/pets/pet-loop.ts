@@ -5,7 +5,16 @@ import {
   type InteractionKind,
   type Said,
 } from "@wubbo/brain";
-import type { DigestEntry, Letter, LogLine, PetSnapshot, StreamMessage } from "@wubbo/shared";
+import {
+  buildWishBoard,
+  grantUpdate,
+  type WishBoard,
+  type DigestEntry,
+  type Letter,
+  type LogLine,
+  type PetSnapshot,
+  type StreamMessage,
+} from "@wubbo/shared";
 import type { HearResult, InteractResult, LivePet } from "./live-pet.ts";
 import type { PetStore } from "./pet-store.ts";
 
@@ -46,6 +55,7 @@ export interface PetLoop {
   interact(kind: InteractionKind): InteractResult;
   /** What visitors said lately, and the pet's replies, newest first. */
   mailbag(limit: number): Letter[];
+  wishBoard(): WishBoard;
   /** A visitor says something; `counts` says what of it to keep. */
   say(said: Said, counts: SayCounts): HearResult;
   /** Calls `listener` with every update until the returned function is called. */
@@ -79,6 +89,18 @@ export function createPetLoop(options: PetLoopOptions): PetLoop {
   let unsavedEvents: BrainEvent[] = [];
   let tickTimer: ReturnType<typeof setInterval> | null = null;
   let saveTimer: ReturnType<typeof setInterval> | null = null;
+
+  // A short cache keeps a crowd opening the board from repeatedly reading SQLite on the Pi.
+  // A new vote invalidates it immediately. The pet's tastes change only at bedtime.
+  let board: { value: WishBoard; until: number } | null = null;
+  function wishBoard(): WishBoard {
+    const at = now();
+    if (!board || at >= board.until) {
+      const { pet, world } = live.snapshot();
+      board = { value: buildWishBoard(store.topWishes(live.id), pet, world), until: at + 5000 };
+    }
+    return board.value;
+  }
 
   function broadcast(message: StreamMessage) {
     for (const listener of listeners) {
@@ -134,7 +156,19 @@ export function createPetLoop(options: PetLoopOptions): PetLoop {
     snapshot: () => live.snapshot(),
     feed: (limit) => live.log(limit),
     digests: (limit) => store.recentDigests(live.id, limit),
-    mailbag: (limit) => live.mailbag(limit),
+    wishBoard,
+    mailbag(limit) {
+      // Rebuild the announcements from saved grants so they survive restarts and a pet
+      // that tries a wish later gets an up-to-date reply. Both lists use the pet's clock.
+      const news = wishBoard()
+        .granted.slice(0, limit)
+        .map((grant) => ({
+          atMs: grant.grantedAt - clockOriginMs,
+          sentence: "🎉 Wish granted — " + grant.about + "!",
+          reply: grantUpdate(grant, live.state.name),
+        }));
+      return [...news, ...live.mailbag(limit)].sort((a, b) => b.atMs - a.atMs).slice(0, limit);
+    },
 
     say(said, counts) {
       // Any whole number picks its words; the server may use real randomness (the brain can't).
@@ -153,6 +187,7 @@ export function createPetLoop(options: PetLoopOptions): PetLoop {
       if (counts.counts && listed) {
         try {
           store.countWish(live.id, said, now());
+          board = null;
         } catch (error) {
           log(`Couldn't count a wish: ${String(error)}`);
         }

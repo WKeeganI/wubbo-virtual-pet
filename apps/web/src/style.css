@@ -743,3 +743,144 @@ button:focus-visible {
 canvas.looking {
   cursor: grabbing;
 }
+
+/* Visitor wishes, in the same dialog as the sentence builder. */
+.wish-toggle {
+  margin: 0 6px 0 auto;
+  padding: 8px 12px;
+  font-size: 0.88rem;
+  font-weight: 650;
+  color: #764609;
+  background: #fff4d8;
+  box-shadow: none;
+}
+
+.wish-choices {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 24px;
+  background: #ecf4f3;
+}
+
+.wish-choices button {
+  flex: 1;
+  background: transparent;
+  box-shadow: none;
+  color: #365550;
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+
+.wish-choices button[aria-pressed="true"] {
+  background: #18776b;
+  color: white;
+}
+
+.wish-intro,
+.wish-empty,
+.wish-copy p {
+  color: #526168;
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+.wish-empty {
+  margin: 16px 0;
+  padding: 24px 12px;
+  text-align: center;
+  background: #f6f8fa;
+  border-radius: 14px;
+}
+
+.wish-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.wish-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 4px;
+  border-top: 1px solid #e3ecea;
+}
+
+.wish-rank {
+  min-width: 1.3em;
+  text-align: center;
+  color: #526168;
+  font-size: 0.85rem;
+  font-weight: bold;
+}
+
+.wish-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  background: #e1f5ee;
+  border-radius: 14px;
+  font-size: 1.35rem;
+}
+
+.wish-list li:first-child .wish-rank + .wish-icon {
+  background: #fff1c8;
+}
+
+.wish-copy {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.wish-copy strong,
+.wish-date {
+  display: block;
+}
+
+.wish-copy strong::first-letter {
+  text-transform: uppercase;
+}
+
+.wish-date {
+  color: #18776b;
+  margin-bottom: 3px;
+  font-weight: 600;
+}
+
+.wish-copy p {
+  margin: 3px 0 0;
+}
+
+.wish-pick {
+  background: #e1f5ee;
+  color: #126658;
+  font-size: 0.85rem;
+  padding: 10px 12px;
+  font-weight: 650;
+  box-shadow: none;
+}
+
+@media (max-width: 450px) {
+  .wish-list li {
+    gap: 7px;
+    padding-inline: 0;
+  }
+  .wish-rank {
+    display: none;
+  }
+  .wish-icon {
+    width: 32px;
+    height: 36px;
+    font-size: 1.15rem;
+  }
+  .wish-pick,
+  .wish-toggle {
+    padding-inline: 9px;
+  }
+  .say-panel h2 {
+    font-size: 1rem;
+  }
+}

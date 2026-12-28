@@ -12,6 +12,8 @@ import {
   digestsResponseSchema,
   errorResponseSchema,
   mailbagResponseSchema,
+  wishBoardSchema,
+  type WishBoard,
   sayResponseSchema,
   STREAM_EVENT_NAMES,
   streamMessageSchemas,
@@ -24,7 +26,7 @@ import {
 } from "@wubbo/shared";
 import type { ZodType } from "zod";
 import type { PetView, SayOutcome } from "../pet-view.ts";
-import { smoothPosition } from "./smoothing.ts";
+import { createSceneClock, smoothPosition } from "./smoothing.ts";
 
 export type ConnectionStatus = "live" | "reconnecting";
 
@@ -39,6 +41,7 @@ export interface ServerPet extends PetView {
   say(said: Said): Promise<SayOutcome>;
   /** What visitors said lately, and the pet's replies, newest first. */
   loadMailbag(): Promise<Letter[]>;
+  loadWishes(): Promise<WishBoard>;
   /** The latest Daily Digests from the server, newest first. */
   loadDigests(): Promise<DigestEntry[]>;
   onStatusChange(listener: (status: ConnectionStatus) => void): void;
@@ -80,6 +83,7 @@ export function connectToServer(timeoutMs = 8000): Promise<ServerPet> {
     let snapshot: PetSnapshot | null = null;
     let state: PetState | null = null;
     let world: World | null = null;
+    const clock = createSceneClock();
     let nowMs = 0;
     let log: LogLine[] = [];
     let shownPosition: Point = HOME;
@@ -138,6 +142,7 @@ export function connectToServer(timeoutMs = 8000): Promise<ServerPet> {
         state = data.pet;
         world = data.world;
         nowMs = data.nowMs;
+        clock.sync(data.nowMs, performance.now(), true);
         log = data.log.slice(0, LOG_LIMIT);
         shownPosition = data.pet.position;
         setStatus("live");
@@ -151,7 +156,7 @@ export function connectToServer(timeoutMs = 8000): Promise<ServerPet> {
         const data = parse(streamMessageSchemas.tick, event, mismatch);
         if (!data) return;
         state = data.pet;
-        nowMs = data.nowMs;
+        clock.sync(data.nowMs, performance.now());
         setStatus("live");
       });
 
@@ -204,6 +209,7 @@ export function connectToServer(timeoutMs = 8000): Promise<ServerPet> {
       },
 
       advance(dtSeconds) {
+        nowMs = clock.advance(performance.now());
         shownPosition = smoothPosition(
           shownPosition,
           current().state.position,
@@ -253,6 +259,12 @@ export function connectToServer(timeoutMs = 8000): Promise<ServerPet> {
         } catch {
           return { error: "Couldn't reach the server" };
         }
+      },
+
+      async loadWishes() {
+        const response = await fetch(`${API_PREFIX}/wishes`);
+        if (!response.ok) throw new Error("Couldn’t load wishes");
+        return wishBoardSchema.parse(await response.json());
       },
 
       async loadMailbag() {

@@ -66,6 +66,8 @@ export type BrainEvent =
   | {
       /** A visitor said something with the sentence builder (words.ts), and it replied. */
       readonly type: "heard";
+      /** A suggestion for something in the world already, so it stays off the wish list. */
+      readonly alreadyHere?: boolean;
       readonly atMs: number;
       /** The sentence shape and its words' ids. */
       readonly shape: string;

@@ -2,12 +2,14 @@ import {
   bearing,
   bearingAlong,
   distance,
+  stopsAlong,
   trailAt,
   trailLength,
   travel,
   whereAt,
   type Point,
   type Railway,
+  type Whereabouts,
   type World,
   type WorldObject,
 } from "@wubbo/brain";
@@ -192,14 +194,46 @@ export function stationFacing(railway: Railway, index: number, platform: Point):
   return onLeft ? along + Math.PI : along;
 }
 
-/** Where a vehicle of the train is: `behind` metres back along the track from the engine. */
-export function vehicleAt(
-  railway: Railway,
-  nowMs: number,
-  behind = 0,
-): { readonly position: Point; readonly heading: number } {
-  const engine = whereAt(railway.train, nowMs);
-  return trailAt(railway.train, engine.along - behind);
+/**
+ * Ease out of each station and brake into the next. Integrate a short, linear speed ramp
+ * at either end and scale cruising speed to keep the timetable's exact arrival times.
+ */
+function engineAlong({ train }: Railway, engine: Whereabouts): number {
+  if (!engine.moving) return engine.along;
+  const stops = stopsAlong(train);
+  const start = stops[engine.stop] ?? 0;
+  const end = stops[engine.stop + 1] ?? trailLength(train);
+  const length = end - start;
+  const ramp = Math.min(1.5 * train.speed, length / 2);
+  if (ramp <= 0 || engine.along < start) return engine.along;
+  const distance = engine.along - start;
+  const fromEnd = Math.min(distance, length - distance);
+  const eased = fromEnd < ramp ? (fromEnd * fromEnd) / (2 * ramp) : fromEnd - ramp / 2;
+  const metres = (eased * length) / (length - ramp);
+  return distance < length / 2 ? start + metres : end - metres;
+}
+
+function vehicleAlong(railway: Railway, along: number) {
+  const { position } = trailAt(railway.train, along);
+  // Face along the vehicle's wheelbase. A single track segment turns abruptly at its end,
+  // which used to kick the rider's camera sideways every couple of metres.
+  const rear = trailAt(railway.train, along - 1.2).position;
+  const front = trailAt(railway.train, along + 1.2).position;
+  return { position, heading: bearingAlong(position, rear, front) };
+}
+
+/** One reading of the timetable for the meshes, riders, map and boarding button. */
+export function trainAt(railway: Railway, nowMs: number) {
+  const where = whereAt(railway.train, nowMs);
+  const along = engineAlong(railway, where);
+  return {
+    stop: where.moving ? null : where.stop,
+    engine: vehicleAlong(railway, along),
+    seats: [
+      vehicleAlong(railway, along - CARRIAGES[0]),
+      vehicleAlong(railway, along - CARRIAGES[1]),
+    ] as const,
+  };
 }
 
 /** How far to the side of the track you land, jumping off between stations, metres. */
@@ -225,10 +259,9 @@ export interface RailwayScene {
   refresh(eye: Point): void;
   /** Moves the train to where the timetable has it at `nowMs`. */
   update(nowMs: number): void;
-  /** Where to sit in carriage `index` (0 for Wubbo, 1 for you) at `nowMs`. */
-  seat(index: 0 | 1, nowMs: number): { readonly position: Point; readonly heading: number };
-  /** The station the train's standing at, if it's standing at one, at `nowMs`. */
-  standingAt(nowMs: number): WorldObject | null;
+  /** Positions as drawn this frame. Wubbo rides in seat 0, the visitor in seat 1. */
+  readonly pose: ReturnType<typeof trainAt>;
+  readonly station: WorldObject | null;
 }
 
 /** The railway's track and train, for `world` (nothing, if it has no railway). */
@@ -295,10 +328,8 @@ export function createRailwayScene(world: World): RailwayScene | null {
     vehicle.castShadow = true;
     group.add(vehicle);
   }
-  const stations = railway.stations.flatMap((id) => {
-    const station = world.objects.find((o) => o.id === id);
-    return station ? [station] : [];
-  });
+  const stations = railway.stations.map((id) => world.objects.find((o) => o.id === id));
+  let pose = trainAt(railway, 0);
 
   return {
     group,
@@ -306,22 +337,20 @@ export function createRailwayScene(world: World): RailwayScene | null {
       for (const batch of batches) batch.refresh(eye);
     },
     update(nowMs) {
+      pose = trainAt(railway, nowMs);
+      const positions = [pose.engine, ...pose.seats];
       vehicles.forEach((vehicle, i) => {
-        const { position, heading } = vehicleAt(
-          railway,
-          nowMs,
-          i === 0 ? 0 : (CARRIAGES[i - 1] ?? 0),
-        );
-        toVector(position, vehicle.position);
-        standOn(position, heading, vehicle.quaternion);
+        const spot = positions[i];
+        if (!spot) return;
+        toVector(spot.position, vehicle.position);
+        standOn(spot.position, spot.heading, vehicle.quaternion);
       });
     },
-    seat(index, nowMs) {
-      return vehicleAt(railway, nowMs, CARRIAGES[index]);
+    get pose() {
+      return pose;
     },
-    standingAt(nowMs) {
-      const where = whereAt(train, nowMs);
-      return where.moving ? null : (stations[where.stop] ?? null);
+    get station() {
+      return pose.stop === null ? null : (stations[pose.stop] ?? null);
     },
   };
 }
