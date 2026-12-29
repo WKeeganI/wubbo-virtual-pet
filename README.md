@@ -28,6 +28,8 @@ Press **Visit Wubbo** to swoop down from space. Walk around the town, follow the
 
 Watch for little thought bubbles. An apple means he’s hungry, a crescent moon means he’s tired and a question mark means he’s curious. Sparkles go with happy moments, and an exclamation mark pops up when he discovers something new.
 
+Each visit starts quiet. Turn on **Sound** and walk up to Wubbo to hear his footsteps, splashes, munching, sleepy snores and happy chirps. The sounds fade as you walk away. Press **Sound** again to mute them.
+
 You can feed him, give him a pat or use the sentence builder to talk to him. A pat can wake him from a nap. Once he’s tucked in for the night, let him sleep.
 
 ## The wish board

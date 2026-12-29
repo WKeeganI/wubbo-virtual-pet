@@ -15,6 +15,8 @@ import {
 } from "@wubbo/brain";
 import type { DigestEntry, Letter, WishBoard } from "@wubbo/shared";
 import { createSayPanel } from "./say-panel.ts";
+import { createSoundControl } from "../audio/sound-control.ts";
+import type { Effect } from "../audio/effects.ts";
 import { loadHudPrefs, saveHudPrefs, type HudPrefs, type PrefsStorage } from "./hud-prefs.ts";
 import type { PetView, SayOutcome } from "../pet-view.ts";
 import { SPEEDS, type Speed } from "../sim/pet-sim.ts";
@@ -41,6 +43,7 @@ export interface HudHandlers {
 }
 
 export interface Hud {
+  playSound(effect: Effect, volume: number): void;
   /** Refreshes everything from the pet. Cheap enough to call every frame. */
   update(view: PetView): void;
   /** Small print in the corner (renderer, seed, connection). */
@@ -203,6 +206,8 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
 
   const feedButton = findButton(root, '[data-action="feed"]');
   const patButton = findButton(root, '[data-action="pat"]');
+  const sound = createSoundControl();
+  find(root, ".actions").append(sound.button);
   feedButton.addEventListener("click", handlers.onFeed);
   patButton.addEventListener("click", handlers.onPat);
   find(root, '[data-action="digest"]').addEventListener("click", handlers.onDigest);
@@ -335,6 +340,7 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
   const { onSpeed } = handlers;
   for (const button of speedButtons) {
     button.addEventListener("click", () => {
+      if (button.dataset.speed === "0") sound.stop();
       onSpeed?.(Number(button.dataset.speed) as Speed);
     });
   }
@@ -343,6 +349,7 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
 
   return {
     mapBox,
+    playSound: sound.play,
     update(view) {
       const { state } = view;
       name.textContent = state.name;

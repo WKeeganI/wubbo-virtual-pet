@@ -246,6 +246,16 @@ body {
   gap: 8px;
 }
 
+.actions {
+  flex-wrap: wrap;
+  justify-content: center;
+  padding-right: 18px;
+}
+
+.actions button {
+  white-space: nowrap;
+}
+
 /* The buttons bar's fold button sits in its top-right corner, as on the other cards; folded,
    the bar is just that button. */
 .controls {
@@ -722,10 +732,6 @@ button:focus-visible {
     grid-column: 1;
     justify-self: stretch;
     padding: 10px;
-  }
-  .actions {
-    flex-wrap: wrap;
-    justify-content: center;
   }
   .controls button:not(.minimise) {
     white-space: nowrap;

@@ -241,7 +241,12 @@ async function main() {
   const { view, hud } = mode;
 
   // Every visit starts out in space, looking at the whole planet; Enter swoops you down.
-  const scene = await createGardenScene(worldElement, view.world, { landing: true });
+  const scene = await createGardenScene(worldElement, view.world, {
+    landing: true,
+    playSound(effect, volume) {
+      if (view.speed !== 0) hud.playSound(effect, volume);
+    },
+  });
   findPet = () => {
     scene.goToPet();
   };

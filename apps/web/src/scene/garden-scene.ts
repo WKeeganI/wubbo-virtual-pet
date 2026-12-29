@@ -50,6 +50,8 @@ import { createPlanetGround } from "./biome-ground.ts";
 import { startSpotNear } from "../player/start-spot.ts";
 import { createTouchControls } from "../player/touch-controls.ts";
 import { obstaclesFor } from "./obstacles.ts";
+import { volumeAt } from "../audio/cues.ts";
+import type { Effect } from "../audio/effects.ts";
 import { createPetMesh } from "./pet-mesh.ts";
 import { createCamp } from "./camp.ts";
 import { createProps } from "./props.ts";
@@ -148,7 +150,10 @@ export interface GardenScene {
 export async function createGardenScene(
   container: HTMLElement,
   world: World,
-  options: { readonly landing?: boolean } = {},
+  options: {
+    readonly landing?: boolean;
+    readonly playSound?: (effect: Effect, volume: number) => void;
+  } = {},
 ): Promise<GardenScene> {
   // WebGPURenderer uses WebGPU where the browser supports it and falls back to WebGL 2.
   const renderer = new THREE.WebGPURenderer({ antialias: true });
@@ -986,7 +991,10 @@ export async function createGardenScene(
       petSpot = drawnAt;
       petAt = state.position;
       petFacing = placement.facing;
-      pet.animate(state, elapsed, dt, { metres, turn });
+      const cue = pet.animate(state, elapsed, dt, { metres, turn });
+      if (cue && walking() && frameSeconds <= 0.2) {
+        options.playSound?.(cue, volumeAt(cameraOnPlanet.distanceTo(pet.group.position)));
+      }
       camp.update(state, placement.position, facing, elapsed);
       props.update(state, drawnAt, facing, elapsed);
       grass.update(

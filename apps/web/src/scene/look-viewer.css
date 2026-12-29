@@ -125,8 +125,16 @@
 
 .preview-tools {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
   gap: 12px;
+}
+
+@media (max-width: 420px) {
+  .turn-hint {
+    flex-basis: 100%;
+  }
 }
 
 .movement {
@@ -157,7 +165,7 @@
   font-weight: 600;
 }
 
-.movement button[aria-pressed="true"],
+.preview-tools button[aria-pressed="true"],
 .expressions button[aria-pressed="true"] {
   background: #235f62;
 }

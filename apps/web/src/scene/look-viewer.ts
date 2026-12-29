@@ -1,6 +1,7 @@
 import { createPet, FIRST_EVOLUTION, FORMS, PATHS, type Form } from "@wubbo/brain";
 import * as THREE from "three/webgpu";
 import { element } from "../hud/element.ts";
+import { createSoundControl } from "../audio/sound-control.ts";
 import { previewPoses, previewNights } from "../sim/look-preview.ts";
 import { turnStep } from "./gait.ts";
 import { createPetMesh } from "./pet-mesh.ts";
@@ -53,7 +54,8 @@ export async function showLooks(root: HTMLElement, name: string) {
   const tools = element("div", "preview-tools");
   const movement = element("div", "movement");
   const pause = element("button");
-  tools.append(element("small", "turn-hint", "Drag to turn"), movement, pause);
+  const sound = createSoundControl();
+  tools.append(element("small", "turn-hint", "Drag to turn"), movement, pause, sound.button);
   const expressions = element("div", "expressions");
   expressions.setAttribute("role", "group");
   expressions.setAttribute("aria-label", "Expressions");
@@ -92,6 +94,7 @@ export async function showLooks(root: HTMLElement, name: string) {
   let paused = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   function setPaused(value: boolean) {
     paused = value;
+    if (paused) sound.stop();
     pause.textContent = paused ? "Play" : "Pause";
   }
   setPaused(paused);
@@ -134,6 +137,7 @@ export async function showLooks(root: HTMLElement, name: string) {
   for (const option of samples) {
     const button = element("button", undefined, option.label);
     button.addEventListener("click", () => {
+      sound.stop();
       startWalk = option.state.activity.kind === "moving";
       sample = option;
       turn = 0;
@@ -166,10 +170,11 @@ export async function showLooks(root: HTMLElement, name: string) {
       turn += delta;
       // Switching coats while paused must not advance the feet.
       const step = paused ? (startWalk ? 0.18 : 0) : dt;
-      model.animate(state, elapsed, walking ? step : paused ? 1 : dt, {
+      const cue = model.animate(state, elapsed, walking ? step : paused ? 1 : dt, {
         metres: walking ? step : 0,
         turn: delta,
       });
+      if (!paused && cue) sound.play(cue);
       startWalk = false;
     }
     poseChanged = false;

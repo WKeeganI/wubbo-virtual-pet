@@ -1,5 +1,7 @@
 import type { PetState } from "@wubbo/brain";
 import * as THREE from "three/webgpu";
+import { cueAt } from "../audio/cues.ts";
+import type { Effect } from "../audio/effects.ts";
 import { createBoat, SEAT, strokeAt } from "./boat.ts";
 import { createEmote, emoteAt } from "./emotes.ts";
 import { playBounce, advanceGait, footAt, STANDING, waddle } from "./gait.ts";
@@ -32,8 +34,13 @@ const BODY_RADIUS = 0.6;
 
 export interface PetMesh {
   readonly group: THREE.Group;
-  /** Poses the blob for the pet's activity. `t` is seconds since the page loaded. */
-  animate(state: PetState, t: number, dt: number, motion?: { metres: number; turn: number }): void;
+  /** Poses the pet and returns the sound, if any, that falls on this frame. */
+  animate(
+    state: PetState,
+    t: number,
+    dt: number,
+    motion?: { metres: number; turn: number },
+  ): Effect | null;
   /** Starts a visitor or discovery reaction at time `t`. */
   react(kind: Reaction | null, t: number): void;
 }
@@ -221,6 +228,7 @@ export function createPetMesh(): PetMesh {
         state.activity.kind === "performing" ? state.activity.commitment.action.id : null;
       const look = dress(state.looks);
       const walking = !reaction && state.activity.kind === "moving";
+      const previousFoot = Math.floor(gait.phase);
       gait = advanceGait(
         gait,
         walking && motion ? motion.metres / look.size : 0,
@@ -305,6 +313,8 @@ export function createPetMesh(): PetMesh {
         heart.position.set(floating.drift, 1.16 + floating.rise * 0.59, 0.2);
         heart.material.opacity = floating.opacity;
       });
+      const footDown = walking && Math.floor(gait.phase) !== previousFoot;
+      return cueAt(t, dt, mood, action, footDown, reaction?.kind, age);
     },
   };
 }
