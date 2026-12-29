@@ -50,25 +50,30 @@ export function previewNights(path: Form): Looks[] {
 }
 
 /** Use real activities and needs so the preview exercises the same choices as the planet. */
-export function previewExpressions(name: string) {
+export function previewPoses(name: string) {
   const pet = createPet({ name, needs: { fun: 50 } });
   const world = createStarterWorld();
-  function doing(id: string): PetState {
+  function doing(id: string, moving = false): PetState {
     const action = world.freeActions.find((a) => a.id === id);
     if (!action) throw new Error("Missing preview activity " + id);
+    const commitment = { action, target: pet.position, path: [], objectId: null };
     return {
       ...pet,
-      activity: {
-        kind: "performing",
-        remainingSeconds: action.durationSeconds,
-        commitment: { action, target: pet.position, path: [], objectId: null },
-      },
+      activity: moving
+        ? { kind: "moving", commitment }
+        : {
+            kind: "performing",
+            remainingSeconds: action.durationSeconds,
+            commitment,
+          },
     };
   }
   function example(label: string, state = pet, reaction: Reaction | null = null) {
     return { label, state, reaction };
   }
   return [
+    example("Walk", doing("wander", true)),
+    example("Row", doing("row")),
     example("Happy", createPet({ name })),
     example("Curious", doing("wander")),
     example("Hungry", createPet({ name, needs: { hunger: 10 } })),

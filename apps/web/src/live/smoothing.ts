@@ -5,17 +5,23 @@ export const SNAP_DISTANCE = 4;
 
 /**
  * The server sends the pet's position about once a second; drawn as-is it would hop.
- * Instead the drawn position walks towards the latest one, a little faster than the pet
- * walks so it never falls behind, and jumps if it's far off (e.g. after reconnecting).
+ * Spread each walking update over a second plus a little room for network jitter. Repeated
+ * messages with the same tick don't restart the stride. On arrival, close the last gap promptly.
  */
 export function smoothPosition(
   shown: Point,
   target: Point,
   walkSpeed: number,
   dtSeconds: number,
+  tickAgeSeconds?: number,
 ): Point {
-  if (distance(shown, target) > SNAP_DISTANCE) return target;
-  return moveTowards(shown, target, walkSpeed * 1.25 * dtSeconds);
+  const gap = distance(shown, target);
+  if (gap > SNAP_DISTANCE) return target;
+  const limit = walkSpeed * 1.25 * dtSeconds;
+  if (tickAgeSeconds === undefined || tickAgeSeconds >= 1.15)
+    return moveTowards(shown, target, limit);
+  const remaining = 1.15 - tickAgeSeconds + dtSeconds;
+  return moveTowards(shown, target, Math.min(limit, (gap * dtSeconds) / remaining));
 }
 
 /**

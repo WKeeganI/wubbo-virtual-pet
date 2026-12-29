@@ -1,4 +1,5 @@
 import * as THREE from "three/webgpu";
+import type { Stroke } from "./boat.ts";
 import type { expressionAt, Mood } from "./expressions.ts";
 
 // ReturnType follows the function's inferred result, so the pose only needs defining once.
@@ -61,6 +62,7 @@ export function createFace(body: THREE.Group, skin: THREE.MeshStandardMaterial) 
   const shoulder = new THREE.Vector3();
   const span = new THREE.Vector3();
   const target = new THREE.Vector3();
+  const toBody = new THREE.Matrix4();
 
   return (
     mood: Mood,
@@ -70,7 +72,14 @@ export function createFace(body: THREE.Group, skin: THREE.MeshStandardMaterial) 
     blush: number,
     t: number,
     ease: number,
+    swing: number,
+    stroke: Stroke | null,
   ) => {
+    if (stroke) {
+      // The oars pivot in the boat, while the shoulders move with the squashing body.
+      body.updateMatrix();
+      toBody.copy(body.matrix).invert();
+    }
     cheeks.color.copy(pink).lerp(rose, blush);
     cheeks.opacity = 0.8 + 0.2 * blush;
     const opening = face.mouthOpen;
@@ -96,10 +105,10 @@ export function createFace(body: THREE.Group, skin: THREE.MeshStandardMaterial) 
 
       // One rounded arm from the shoulder to the hand. Ease the hand before aiming the arm.
       shoulder.set(side * 0.47, 0.435, 0.26);
-      target.set(side * 0.62, 0.292 + Math.sin(t * 2) * 0.014, 0.33);
+      target.set(side * 0.62, 0.292 + Math.sin(t * 2) * 0.014, 0.33 + side * swing * 0.135);
       if (mood === "sleeping") target.set(side * 0.4, 0.28, 0.424);
       else if (mood === "surprised" || mood === "content") target.set(side * 0.419, 0.468, 0.495);
-      else if (action === "fish" && side === 1) target.set(0.4, 0.45, 0.457);
+      else if (action === "fish" && side === 1) target.set(0.43, 0.46, 0.545);
       else if (mood === "eating" || mood === "hungry")
         target.set(
           side * 0.244,
@@ -108,7 +117,6 @@ export function createFace(body: THREE.Group, skin: THREE.MeshStandardMaterial) 
         );
       else if (mood === "tired" && side === 1)
         target.lerp(span.set(0.245, 0.613 + Math.sin(t * 16) * 0.025, 0.612), face.yawn);
-      else if (action === "row") target.set(side * 0.646, 0.41, 0.25 + Math.sin(t * 2.2) * 0.126);
       else if (action === "swim")
         target.set(
           side * 0.699,
@@ -118,7 +126,10 @@ export function createFace(body: THREE.Group, skin: THREE.MeshStandardMaterial) 
       else if (action === "chat" && side === 1)
         target.set(0.681 + Math.sin(t * 9) * 0.07, 0.689, 0.316);
       else if (mood === "happy") target.y += face.skip * 0.28;
-      hand.lerp(target, ease);
+      if (stroke) {
+        const { x, y, z } = stroke.grip;
+        hand.set(side * x, y, z).applyMatrix4(toBody);
+      } else hand.lerp(target, ease);
       span.subVectors(hand, shoulder);
       arm.position.lerpVectors(hand, shoulder, 0.5);
       arm.scale.set(0.104, span.length() / 2 + 0.092, 0.11);

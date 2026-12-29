@@ -1,7 +1,8 @@
 import { createPet, FIRST_EVOLUTION, FORMS, PATHS, type Form } from "@wubbo/brain";
 import * as THREE from "three/webgpu";
 import { element } from "../hud/element.ts";
-import { previewExpressions, previewNights } from "../sim/look-preview.ts";
+import { previewPoses, previewNights } from "../sim/look-preview.ts";
+import { turnStep } from "./gait.ts";
 import { createPetMesh } from "./pet-mesh.ts";
 import "./look-viewer.css";
 
@@ -50,8 +51,9 @@ export async function showLooks(root: HTMLElement, name: string) {
     steps.append(skip);
   }
   const tools = element("div", "preview-tools");
+  const movement = element("div", "movement");
   const pause = element("button");
-  tools.append(element("small", "turn-hint", "Drag to turn"), pause);
+  tools.append(element("small", "turn-hint", "Drag to turn"), movement, pause);
   const expressions = element("div", "expressions");
   expressions.setAttribute("role", "group");
   expressions.setAttribute("aria-label", "Expressions");
@@ -64,22 +66,28 @@ export async function showLooks(root: HTMLElement, name: string) {
   stage.append(renderer.domElement);
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 20);
   camera.position.set(0, 1.45, 5);
-  const focusHeight = 0.88;
-  camera.lookAt(0, focusHeight, 0);
+  let focusHeight = 0.88;
   const light = new THREE.DirectionalLight("#fff6e7", 2.1);
   light.position.set(-3, 5, 4);
   const rim = new THREE.DirectionalLight("#f1f6ff", 2.2);
   rim.position.set(2, 3, -3);
   const model = createPetMesh();
   scene.add(new THREE.HemisphereLight("#ffffff", "#d4b7d8", 1.64), light, rim, model.group);
+  const water = new THREE.Mesh(
+    new THREE.CylinderGeometry(2.27, 2.23, 0.31, 64).translate(0, -0.155, 0),
+    new THREE.MeshStandardMaterial({ color: "#77d2e7", roughness: 0.55 }),
+  );
+  scene.add(water);
   let path: Form = "bloom";
   let days = previewNights(path);
   let yaw = -0.24;
-  const samples = previewExpressions(name);
+  let turn = 0;
+  const samples = previewPoses(name);
   let sample = samples[0];
   let state = pet;
   let dirty = true;
   let poseChanged = true;
+  let startWalk = true;
   let elapsed = 0;
   let paused = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   function setPaused(value: boolean) {
@@ -113,20 +121,32 @@ export async function showLooks(root: HTMLElement, name: string) {
     dirty = true;
     poseChanged = true;
     state = { ...(sample?.state ?? pet), looks };
-    for (const button of expressions.children) {
+    water.visible =
+      state.activity.kind === "performing" && state.activity.commitment.action.id === "row";
+    focusHeight = water.visible ? 0.55 : 0.88;
+    camera.position.y = focusHeight + (water.visible ? 1.16 : 0.57);
+    camera.lookAt(0, focusHeight, 0);
+    fit();
+    for (const button of [...movement.children, ...expressions.children]) {
       button.setAttribute("aria-pressed", String(button.textContent === sample?.label));
     }
   }
   for (const option of samples) {
     const button = element("button", undefined, option.label);
     button.addEventListener("click", () => {
+      startWalk = option.state.activity.kind === "moving";
       sample = option;
+      turn = 0;
       // When paused, show a recognisable moment of the selected reaction.
       elapsed = paused ? 0.8 : 0;
       model.react(option.reaction, 0);
       draw();
     });
-    expressions.append(button);
+    const moving =
+      option.state.activity.kind === "moving" ||
+      (option.state.activity.kind === "performing" &&
+        option.state.activity.commitment.action.id === "row");
+    (moving ? movement : expressions).append(button);
   }
   let previous = performance.now();
   function frame(now: number) {
@@ -140,9 +160,20 @@ export async function showLooks(root: HTMLElement, name: string) {
       model.react(sample.reaction, 0);
     }
     // A drag while paused only turns the model. Keep the frozen pose exactly as it was.
-    if (!paused || poseChanged) model.animate(state, elapsed, paused ? 1 : dt);
+    if (!paused || poseChanged) {
+      const walking = state.activity.kind === "moving";
+      const delta = walking && !paused ? turnStep(0.88 * Math.sin(elapsed * 1.55) - turn, dt) : 0;
+      turn += delta;
+      // Switching coats while paused must not advance the feet.
+      const step = paused ? (startWalk ? 0.18 : 0) : dt;
+      model.animate(state, elapsed, walking ? step : paused ? 1 : dt, {
+        metres: walking ? step : 0,
+        turn: delta,
+      });
+      startWalk = false;
+    }
     poseChanged = false;
-    model.group.rotation.y = yaw;
+    model.group.rotation.y = yaw + turn;
     renderer.render(scene, camera);
   }
   for (const key of FORMS) {
@@ -167,18 +198,21 @@ export async function showLooks(root: HTMLElement, name: string) {
     lastX = e.clientX;
     dirty = true;
   });
-  const resize = new ResizeObserver(() => {
+  function fit() {
     const w = stage.clientWidth;
     const h = stage.clientHeight;
     if (!w || !h) return;
-    const scale = Math.min(w / 2.82, h / 2.24);
+    const scale = water.visible ? Math.min(w / 4.82, h / 3.1) : Math.min(w / 2.82, h / 2.24);
     stage.style.setProperty("--ground", String(focusHeight * scale) + "px");
     camera.left = -w / (2 * scale);
     camera.right = -camera.left;
     camera.top = h / (2 * scale);
     camera.bottom = -camera.top;
     camera.updateProjectionMatrix();
-    renderer.setSize(w, h);
+  }
+  const resize = new ResizeObserver(() => {
+    fit();
+    renderer.setSize(stage.clientWidth, stage.clientHeight);
     dirty = true;
   });
   resize.observe(stage);

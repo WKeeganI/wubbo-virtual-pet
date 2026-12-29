@@ -12,6 +12,23 @@ describe("smoothPosition", () => {
     expect(distance(shown, east(1))).toBeCloseTo(0.875);
   });
 
+  it("keeps walking between one-second updates, even when one arrives slightly late", () => {
+    let shown = HOME;
+    let lastTick = 0;
+    let target = east(1);
+    for (let frame = 1; frame <= 180; frame++) {
+      if (frame === 67 || frame === 121) {
+        lastTick = frame - 1;
+        target = east(frame === 67 ? 2 : 3);
+      }
+      const next = smoothPosition(shown, target, 1, 1 / 60, (frame - lastTick) / 60);
+      expect(distance(shown, next)).toBeGreaterThan(0.012);
+      expect(distance(shown, next)).toBeLessThan(0.021);
+      shown = next;
+    }
+    expect(smoothPosition(shown, target, 1, 1, 2)).toEqual(target);
+  });
+
   it("stops exactly on the target rather than overshooting", () => {
     expect(smoothPosition(HOME, east(0.05), 1, 0.1)).toEqual(east(0.05));
   });

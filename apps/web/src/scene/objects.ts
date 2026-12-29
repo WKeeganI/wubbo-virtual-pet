@@ -242,36 +242,6 @@ function tree(): THREE.Group {
   return withShadows(group);
 }
 
-/**
- * The pet's little rowing boat: a red hull with a pointed bow, a plank seat and two oars. Its
- * front is +z. It pops into the water when the pet goes rowing, and the scene rows it round
- * the lake (garden-scene.ts).
- */
-export function createBoat(): THREE.Group {
-  const group = new THREE.Group();
-  const hullGeometry = new THREE.BoxGeometry(0.9, 0.32, 2);
-  // Pinch the front corners together into a bow.
-  const corners = hullGeometry.getAttribute("position");
-  for (let i = 0; i < corners.count; i++) {
-    if (corners.getZ(i) > 0) corners.setX(i, corners.getX(i) * 0.15);
-  }
-  hullGeometry.computeVertexNormals();
-  const hull = new THREE.Mesh(hullGeometry, material("#c0504d", 0.7));
-  hull.position.y = 0.1;
-  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.05, 0.3), material("#8b6a4e"));
-  seat.position.set(0, 0.28, -0.2);
-  group.add(hull, seat);
-  for (const side of [-1, 1]) {
-    const oar = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.5, 6), material("#a87a4d"));
-    oar.name = "oar";
-    // Shipped: lying along the sides. The scene swings them out to row (garden-scene.ts).
-    oar.rotation.set(Math.PI / 2, 0, 0);
-    oar.position.set(side * 0.3, 0.3, -0.1);
-    group.add(oar);
-  }
-  return group;
-}
-
 function unknownObject(): THREE.Group {
   const group = new THREE.Group();
   const box = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.8, 0.8), material("#cccccc"));

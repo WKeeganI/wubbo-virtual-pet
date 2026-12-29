@@ -85,6 +85,7 @@ export function connectToServer(timeoutMs = 8000): Promise<ServerPet> {
     let world: World | null = null;
     const clock = createSceneClock();
     let nowMs = 0;
+    let lastTickMs = 0;
     let log: LogLine[] = [];
     let shownPosition: Point = HOME;
     let status: ConnectionStatus = "live";
@@ -142,6 +143,7 @@ export function connectToServer(timeoutMs = 8000): Promise<ServerPet> {
         state = data.pet;
         world = data.world;
         nowMs = data.nowMs;
+        lastTickMs = data.nowMs;
         clock.sync(data.nowMs, performance.now(), true);
         log = data.log.slice(0, LOG_LIMIT);
         shownPosition = data.pet.position;
@@ -156,6 +158,7 @@ export function connectToServer(timeoutMs = 8000): Promise<ServerPet> {
         const data = parse(streamMessageSchemas.tick, event, mismatch);
         if (!data) return;
         state = data.pet;
+        lastTickMs = data.nowMs;
         clock.sync(data.nowMs, performance.now());
         setStatus("live");
       });
@@ -210,11 +213,13 @@ export function connectToServer(timeoutMs = 8000): Promise<ServerPet> {
 
       advance(dtSeconds) {
         nowMs = clock.advance(performance.now());
+        const latest = current().state;
         shownPosition = smoothPosition(
           shownPosition,
-          current().state.position,
+          latest.position,
           DEFAULT_TUNING.walkSpeed,
           dtSeconds,
+          latest.activity.kind === "moving" ? (nowMs - lastTickMs) / 1000 : undefined,
         );
       },
 

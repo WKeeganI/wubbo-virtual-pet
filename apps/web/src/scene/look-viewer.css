@@ -129,8 +129,14 @@
   gap: 12px;
 }
 
+.movement {
+  display: flex;
+  gap: 4px;
+}
+
 .preview-tools button {
-  min-width: 72px;
+  min-width: 58px;
+  padding-inline: 10px;
   background: #ffffffbf;
   font-size: 0.85rem;
   font-weight: 600;
@@ -151,6 +157,7 @@
   font-weight: 600;
 }
 
+.movement button[aria-pressed="true"],
 .expressions button[aria-pressed="true"] {
   background: #235f62;
 }
@@ -169,6 +176,9 @@
   .look-viewer p {
     margin: 5px auto;
     font-size: 0.85rem;
+  }
+  .preview-tools {
+    gap: 6px;
   }
   .expressions {
     padding-top: 8px;

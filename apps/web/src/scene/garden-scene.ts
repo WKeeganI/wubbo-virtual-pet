@@ -44,7 +44,8 @@ import {
   type MoveInput,
   type PlayerState,
 } from "../player/movement.ts";
-import { createBoat, createObjectMesh } from "./objects.ts";
+import { turnStep } from "./gait.ts";
+import { createObjectMesh } from "./objects.ts";
 import { createPlanetGround } from "./biome-ground.ts";
 import { startSpotNear } from "../player/start-spot.ts";
 import { createTouchControls } from "../player/touch-controls.ts";
@@ -490,10 +491,6 @@ export async function createGardenScene(
   const clouds = createClouds(world);
   planet.add(clouds.mesh);
   let cloudsUpdatedAt = -Infinity;
-  /** The pet's boat: out on the water only while it's rowing. */
-  const boatMesh = createBoat();
-  boatMesh.visible = false;
-  planet.add(boatMesh);
   /** When the current boat trip started (seconds into the page), so the boat rows on smoothly. */
   let rowingSince: number | null = null;
   /** When the current swim started, likewise. */
@@ -897,24 +894,6 @@ export async function createGardenScene(
         rowingFrom && lake && rowingSince !== null
           ? rowingBoat(lake, rowingFrom, elapsed - rowingSince)
           : null;
-      boatMesh.visible = boat !== null;
-      if (boat && rowingSince !== null) {
-        // A quick grow from nothing, like the pet's other things (props.ts).
-        const grow = Math.min(1, (elapsed - rowingSince) / 0.3);
-        boatMesh.scale.setScalar(Math.max(0.01, grow * (1 + Math.sin(grow * Math.PI) * 0.15)));
-        // Afloat: the lake's surface is a little above the ground.
-        raised(boat.position, 0.12, boatMesh.position);
-        standOn(boat.position, boat.facing, boatMesh.quaternion);
-        // The oars out over the water either side, sweeping together with each stroke.
-        boatMesh.children
-          .filter((child) => child.name === "oar")
-          .forEach((oar, i) => {
-            const side = i === 0 ? -1 : 1;
-            oar.rotation.set(Math.sin(elapsed * 2.2) * 0.5, 0, side * 1.15);
-            oar.position.x = side * 0.7;
-          });
-      }
-
       // Inside a building, the pet is drawn in there (on its bed, at the workbench) rather
       // than at the door, where the brain has it.
       const { activity } = state;
@@ -969,8 +948,8 @@ export async function createGardenScene(
             ? // Sat in the boat, out on the water.
               {
                 position: boat.position,
-                lift: 0.3,
-                facing: directionAt(boat.position, boat.facing),
+                lift: 0.12,
+                facing: directionAt(boat.position, boat.facing + Math.PI),
               }
             : swim
               ? {
@@ -988,7 +967,8 @@ export async function createGardenScene(
       const current = alongGround(placement.position, facing);
       const wanted = alongGround(placement.position, placement.facing);
       const angle = Math.atan2(dot(up, cross(current, wanted)), dot(current, wanted));
-      turnBy.setFromAxisAngle(toVector(up, scratch), angle * (1 - Math.exp(-dt * 10)));
+      const turn = turnStep(angle, dt);
+      turnBy.setFromAxisAngle(toVector(up, scratch), turn);
       const turned = toVector(current, new THREE.Vector3()).applyQuaternion(turnBy);
       facing = alongGround(placement.position, { x: turned.x, y: turned.y, z: turned.z });
       // Where the pet's drawn can jump (stepping in through a door, standing back from the
@@ -1001,10 +981,12 @@ export async function createGardenScene(
           : placement.position;
       raised(drawnAt, placement.lift, pet.group.position);
       orient(up, facing, pet.group.quaternion);
+      // Boardings and large corrections are changes of placement, not strides.
+      const metres = activity.kind === "moving" && jump < 0.25 ? distance(petSpot, drawnAt) : 0;
       petSpot = drawnAt;
       petAt = state.position;
       petFacing = placement.facing;
-      pet.animate(state, elapsed, dt);
+      pet.animate(state, elapsed, dt, { metres, turn });
       camp.update(state, placement.position, facing, elapsed);
       props.update(state, drawnAt, facing, elapsed);
       grass.update(

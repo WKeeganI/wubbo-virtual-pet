@@ -1,5 +1,7 @@
 import type { PetState } from "@wubbo/brain";
 import * as THREE from "three/webgpu";
+import { createBoat, SEAT, strokeAt } from "./boat.ts";
+import { playBounce, advanceGait, footAt, STANDING, waddle } from "./gait.ts";
 import { discovered, expressionAt, moodOf, sleepLetter } from "./expressions.ts";
 import { createFace } from "./pet-face.ts";
 import { createLooks } from "./looks.ts";
@@ -30,7 +32,7 @@ const BODY_RADIUS = 0.6;
 export interface PetMesh {
   readonly group: THREE.Group;
   /** Poses the blob for the pet's activity. `t` is seconds since the page loaded. */
-  animate(state: PetState, t: number, dt: number): void;
+  animate(state: PetState, t: number, dt: number, motion?: { metres: number; turn: number }): void;
   /** Starts a visitor or discovery reaction at time `t`. */
   react(kind: Reaction | null, t: number): void;
 }
@@ -40,7 +42,12 @@ export function createPetMesh(): PetMesh {
   const group = new THREE.Group();
   const body = new THREE.Group();
   const feet = new THREE.Group();
-  group.add(body, feet);
+  const rider = new THREE.Group();
+  const boat = createBoat();
+  boat.group.visible = false;
+  rider.add(body, feet);
+  group.add(rider, boat.group);
+  let gait = STANDING;
 
   const skin = new THREE.MeshStandardMaterial({ color: BODY_COLOUR, roughness: 0.55 });
   const blob = new THREE.Mesh(new THREE.SphereGeometry(BODY_RADIUS, 40, 28), skin);
@@ -51,13 +58,14 @@ export function createPetMesh(): PetMesh {
   const dress = createLooks(body, skin);
 
   const express = createFace(body, skin);
-  for (const side of [-1, 1]) {
+  const shoes = [-1, 1].map((side) => {
     const foot = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 8), skin);
     foot.scale.set(1, 0.5, 1.3);
     foot.position.set(side * 0.25, 0.05, 0.15);
     foot.castShadow = true;
     feet.add(foot);
-  }
+    return { foot, side };
+  });
 
   const pose: Pose = { hop: 0, squash: 1, lean: 0, eyesOpen: 1 };
 
@@ -70,7 +78,7 @@ export function createPetMesh(): PetMesh {
   // until needed; children of the group, so they move and turn with the pet.
   const snack = createSnack();
   snack.visible = false;
-  group.add(snack);
+  rider.add(snack);
   const heartGeometry = createHeartGeometry();
   const petTurn = new THREE.Quaternion();
   // Face the viewer even on the far side of the planet, cancelling the pet's own turn.
@@ -90,7 +98,7 @@ export function createPetMesh(): PetMesh {
       icon.quaternion.copy(petTurn.invert().multiply(camera.quaternion));
       icon.updateMatrixWorld();
     };
-    group.add(icon);
+    rider.add(icon);
     return icon;
   }
   const hearts = Array.from({ length: HEARTS }, () => {
@@ -119,8 +127,7 @@ export function createPetMesh(): PetMesh {
   function targetPose(state: PetState, t: number): Pose {
     const { activity } = state;
     if (activity.kind === "moving") {
-      const phase = Math.abs(Math.sin(t * 9));
-      return { hop: phase * 0.22, squash: 0.92 + phase * 0.14, lean: 0.12, eyesOpen: 1 };
+      return { hop: 0, squash: 1, lean: gait.weight * 0.09, eyesOpen: 1 };
     }
     if (activity.kind === "idle")
       return { hop: 0, squash: 1 + Math.sin(t * 2) * 0.02, lean: 0, eyesOpen: 1 };
@@ -134,8 +141,7 @@ export function createPetMesh(): PetMesh {
       case "nap":
         return { hop: 0, squash: 0.72 + Math.sin(t * 1.2) * 0.03, lean: 0, eyesOpen: 0 };
       case "play": {
-        const phase = Math.abs(Math.sin(t * 6));
-        return { hop: phase * 0.45, squash: 0.85 + phase * 0.25, lean: -0.1, eyesOpen: 1 };
+        return playBounce(t);
       }
       case "bathe":
         return {
@@ -186,8 +192,7 @@ export function createPetMesh(): PetMesh {
         };
       }
       case "row":
-        // Sitting in the boat, rocking with each stroke.
-        return { hop: 0, squash: 0.88, lean: Math.sin(t * 2.2) * 0.14, eyesOpen: 1 };
+        return { hop: 0, squash: 0.88, lean: 0, eyesOpen: 1 };
       default:
         return { hop: 0, squash: 1 + breathe, lean: 0, eyesOpen: 1 };
     }
@@ -199,7 +204,7 @@ export function createPetMesh(): PetMesh {
       reaction = kind ? { kind, startedAt: t } : null;
     },
 
-    animate(state, t, dt) {
+    animate(state, t, dt, motion) {
       if (reaction && t - reaction.startedAt >= REACTION_SECONDS[reaction.kind]) reaction = null;
       if (!reaction && discovered(previousToday, state.today)) {
         reaction = { kind: "discover", startedAt: t };
@@ -210,9 +215,25 @@ export function createPetMesh(): PetMesh {
       if (mood === "sleeping") reaction = null;
       const reacting = reaction ? reactionPose(reaction.kind, age) : null;
       const face = expressionAt(mood, t);
-      const target = targetPose(state, t);
       const action =
         state.activity.kind === "performing" ? state.activity.commitment.action.id : null;
+      const look = dress(state.looks);
+      const walking = !reaction && state.activity.kind === "moving";
+      gait = advanceGait(
+        gait,
+        walking && motion ? motion.metres / look.size : 0,
+        motion?.turn ?? 0,
+        dt,
+      );
+      const walk = waddle(gait);
+      const stroke = action === "row" ? strokeAt(t) : null;
+      boat.group.visible = stroke !== null;
+      rider.position.y = stroke ? SEAT : 0;
+      const target = targetPose(state, t);
+      if (stroke) {
+        boat.row(stroke);
+        target.lean = stroke.lean;
+      }
       if (!reaction && (state.activity.kind === "idle" || action === "sit")) {
         target.hop += face.skip * 0.14;
         target.squash += 0.07 * face.skip - 0.08 * face.crouch;
@@ -225,16 +246,31 @@ export function createPetMesh(): PetMesh {
       pose.lean += (goal.lean + face.lean - pose.lean) * ease;
       pose.eyesOpen += (goal.eyesOpen - pose.eyesOpen) * ease;
 
-      body.position.y = pose.hop;
+      body.position.y = pose.hop + walk.rise;
       feet.position.y = pose.hop;
-      const look = dress(state.looks);
-      const width = 1 + (1 - pose.squash) * 0.5;
+      for (const { side, foot } of shoes) {
+        const step = footAt(gait, side);
+        foot.position.set(side * 0.25, 0.055 + step.y, 0.15 + step.z);
+        foot.rotation.x = step.pitch;
+      }
+      const height = pose.squash + walk.squash;
+      const width = 1 + (1 - height) * 0.5;
       group.scale.setScalar(look.size);
-      body.scale.set(width, pose.squash * look.roundness, width);
+      body.scale.set(width, height * look.roundness, width);
       body.rotation.x = pose.lean;
-      body.rotation.z += (face.roll - body.rotation.z) * ease;
-      body.position.x = Math.sin(body.rotation.z) * 0.46;
-      express(mood, face, action, pose.eyesOpen, reacting?.blush ?? face.blush, t, ease);
+      body.rotation.z += (face.roll + walk.roll - body.rotation.z) * ease;
+      body.position.x = Math.sin(body.rotation.z) * 0.46 + walk.shift;
+      express(
+        mood,
+        face,
+        action,
+        pose.eyesOpen,
+        reacting?.blush ?? face.blush,
+        t,
+        ease,
+        walk.swing,
+        stroke,
+      );
       snores.forEach((z, i) => {
         z.visible = mood === "sleeping";
         if (!z.visible) return;
@@ -266,7 +302,7 @@ export function createPetMesh(): PetMesh {
 }
 
 /** Where the rod's tip is and where its float sits on the water, in the pet's own frame. */
-const ROD_TIP = new THREE.Vector3(0.45, 1.5, 1.45);
+const ROD_TIP = new THREE.Vector3(0.53, 1.5, 1.6);
 const FLOAT_AT = new THREE.Vector3(0.45, 0.14, 2.3);
 
 /**
@@ -275,7 +311,7 @@ const FLOAT_AT = new THREE.Vector3(0.45, 0.14, 2.3);
  */
 function createFishingRod(): { readonly group: THREE.Group; bob(t: number): void } {
   const group = new THREE.Group();
-  const grip = new THREE.Vector3(0.4, 0.45, 0.35);
+  const grip = new THREE.Vector3(0.43, 0.37, 0.56);
   const along = ROD_TIP.clone().sub(grip);
   const pole = new THREE.Mesh(
     new THREE.CylinderGeometry(0.012, 0.025, along.length(), 6),

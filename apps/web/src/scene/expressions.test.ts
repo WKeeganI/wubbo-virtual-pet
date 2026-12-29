@@ -1,6 +1,6 @@
 import { createPet, createStarterWorld, FORMS, newDay, type PetState } from "@wubbo/brain";
 import { describe, expect, it } from "vitest";
-import { previewExpressions, previewNights } from "../sim/look-preview.ts";
+import { previewPoses, previewNights } from "../sim/look-preview.ts";
 import { discovered, expressionAt, moodOf, sleepLetter } from "./expressions.ts";
 import { createPetMesh } from "./pet-mesh.ts";
 
@@ -71,9 +71,11 @@ describe("reading the pet's expression", () => {
     expect(sleepLetter(1, 0).opacity).toBe(1);
   });
 
-  it("previews all eight expressions with the same mood rules and model on every form", () => {
-    const samples = previewExpressions(pet.name);
+  it("previews movement and expressions with the same mood rules and model on every form", () => {
+    const samples = previewPoses(pet.name);
     expect(samples.map((s) => moodOf(s.state, s.reaction ?? undefined, 0.8))).toEqual([
+      "curious",
+      "curious",
       "happy",
       "curious",
       "hungry",
