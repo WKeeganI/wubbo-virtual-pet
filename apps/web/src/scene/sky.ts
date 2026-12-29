@@ -184,39 +184,13 @@ export function createSky(
   moonDisc.frustumCulled = false;
   scene.add(sunDisc, moonDisc);
   const toLight = new THREE.Vector3();
-  const grey = new THREE.Color(STORM_GREY);
-
-  const from = new THREE.Color();
-  const to = new THREE.Color();
-  const blend = (a: string, b: string, t: number, into: THREE.Color) =>
-    into.lerpColors(from.set(a), to.set(b), t);
-  const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+  const daylight = createDaylight(hemi, light);
 
   return {
     update(nowMs, focus, eye, weather) {
-      const hour = hourOfDay(nowMs);
-      const { from: a, to: b, t } = keysAround(hour);
-      blend(a.sky, b.sky, t, background);
-      fog.color.copy(background);
-      blend(a.hemiSky, b.hemiSky, t, hemi.color);
-      blend(a.hemiGround, b.hemiGround, t, hemi.groundColor);
-      hemi.intensity = lerp(a.hemiIntensity, b.hemiIntensity, t);
-      blend(a.light, b.light, t, light.color);
-      light.intensity = lerp(a.lightIntensity, b.lightIntensity, t);
-
-      // The sun crosses the sky from 06:00 (east) to 18:00 (west); the moon takes the other
-      // half of the circle. Either way the light stays above the garden so shadows work.
-      const angle = ((hour - 6) / 24) * Math.PI * 2;
-      const height = Math.abs(Math.sin(angle));
-      light.position.set(focus.x + Math.cos(angle) * 22, 6 + height * 18, focus.z + 8);
-      light.target.position.set(focus.x, 0, focus.z);
-
-      // Cloud greys the sky and dims the light (and the fog follows the sky's colour).
       const clouds = weather?.clouds ?? 0;
-      background.lerp(grey, clouds * 0.55);
+      daylight(hourOfDay(nowMs), focus, background, clouds);
       fog.color.copy(background);
-      light.intensity *= 1 - clouds * 0.5;
-      hemi.intensity *= 1 - clouds * 0.25;
 
       // The sun by day, the moon by night, out along the light's direction from the eye.
       toLight.copy(light.position).sub(light.target.position).normalize();
@@ -231,5 +205,38 @@ export function createSky(
       // The stars stay round the camera, however far out it's zoomed.
       if (eye) stars.position.copy(eye);
     },
+  };
+}
+
+/** The same sunlight and sky bounce in the garden and on the local turntable. */
+export function createDaylight(hemi: THREE.HemisphereLight, light: THREE.DirectionalLight) {
+  const grey = new THREE.Color(STORM_GREY);
+
+  const from = new THREE.Color();
+  const to = new THREE.Color();
+  const blend = (a: string, b: string, t: number, into: THREE.Color) =>
+    into.lerpColors(from.set(a), to.set(b), t);
+  const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+
+  return (hour: number, focus: THREE.Vector3, background: THREE.Color, clouds = 0) => {
+    const { from: a, to: b, t } = keysAround(hour);
+    blend(a.sky, b.sky, t, background);
+    blend(a.hemiSky, b.hemiSky, t, hemi.color);
+    blend(a.hemiGround, b.hemiGround, t, hemi.groundColor);
+    hemi.intensity = lerp(a.hemiIntensity, b.hemiIntensity, t);
+    blend(a.light, b.light, t, light.color);
+    light.intensity = lerp(a.lightIntensity, b.lightIntensity, t);
+
+    // The sun crosses the sky from 06:00 (east) to 18:00 (west); the moon takes the other
+    // half of the circle. Either way the light stays above the garden so shadows work.
+    const angle = ((hour - 6) / 24) * Math.PI * 2;
+    const height = Math.abs(Math.sin(angle));
+    light.position.set(focus.x + Math.cos(angle) * 22, 6 + height * 18, focus.z + 8);
+    light.target.position.set(focus.x, 0, focus.z);
+
+    // Cloud greys the sky and dims the light (and the fog follows the sky's colour).
+    background.lerp(grey, clouds * 0.55);
+    light.intensity *= 1 - clouds * 0.5;
+    hemi.intensity *= 1 - clouds * 0.25;
   };
 }

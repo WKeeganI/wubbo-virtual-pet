@@ -1,7 +1,7 @@
 import type { Collision } from "@wubbo/brain";
 import * as THREE from "three/webgpu";
 import { oval, star } from "./coat-parts.ts";
-import { mergedMesh, type Part } from "./paint.ts";
+import { mergedGeometry, type Part } from "./paint.ts";
 
 const sides = [-1, 1];
 const cream = "#ffefc6";
@@ -209,5 +209,5 @@ export function hybrid(name: Collision["name"]) {
       parts.push(star(0, 1.153, 0.123, 0.17));
       break;
   }
-  return mergedMesh(parts);
+  return mergedGeometry(parts);
 }

@@ -14,6 +14,7 @@ import { createSoundControl } from "../audio/sound-control.ts";
 import { previewPoses, previewNights } from "../sim/look-preview.ts";
 import { turnStep } from "./gait.ts";
 import { createPetMesh } from "./pet-mesh.ts";
+import { createDaylight } from "./sky.ts";
 import "./look-viewer.css";
 
 const palette: Record<Form, string> = {
@@ -37,11 +38,22 @@ export async function showLooks(root: HTMLElement, name: string) {
   );
   const paths = element("nav");
   paths.setAttribute("aria-label", "Forms");
-  const mix = element("label", "mix", "Mix with");
+  const mix = element("label", undefined, "Mix with");
   const partnerSelect = element("select");
   partnerSelect.append(new Option("None", ""));
   for (const kind of FORMS) partnerSelect.append(new Option(PATHS[kind].name, kind));
   mix.append(partnerSelect);
+  const lighting = element("label", undefined, "Light");
+  const lightSelect = element("select");
+  lightSelect.append(
+    new Option("Studio", ""),
+    new Option("Noon", "12"),
+    new Option("Dusk", "19.5"),
+    new Option("Night", "0"),
+  );
+  lighting.append(lightSelect);
+  const settings = element("div", "look-settings");
+  settings.append(mix, lighting);
   const stage = element("div", "turntable");
   const controls = element("section");
   const title = element("h2");
@@ -80,7 +92,7 @@ export async function showLooks(root: HTMLElement, name: string) {
   expressions.setAttribute("role", "group");
   expressions.setAttribute("aria-label", "Expressions");
   controls.append(title, detail, slider, steps, expressions);
-  root.append(header, paths, mix, stage, tools, controls);
+  root.append(header, paths, settings, stage, tools, controls);
   const scene = new THREE.Scene();
   const renderer = new THREE.WebGPURenderer({ antialias: true, alpha: true });
   await renderer.init();
@@ -89,12 +101,32 @@ export async function showLooks(root: HTMLElement, name: string) {
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 20);
   camera.position.set(0, 1.45, 5);
   let focusHeight = 1.01;
-  const light = new THREE.DirectionalLight("#fff6e7", 2.1);
-  light.position.set(-3, 5, 4);
+  const light = new THREE.DirectionalLight();
+  const ambient = new THREE.HemisphereLight();
   const rim = new THREE.DirectionalLight("#f1f6ff", 2.2);
   rim.position.set(2, 3, -3);
   const model = createPetMesh();
-  scene.add(new THREE.HemisphereLight("#ffffff", "#d4b7d8", 1.64), light, rim, model.group);
+  scene.add(ambient, light, rim, model.group);
+  const daylight = createDaylight(ambient, light);
+  function setLighting() {
+    const studio = lightSelect.value === "";
+    rim.intensity = studio ? 2.2 : 0;
+    root.classList.toggle("night", lightSelect.value === "0");
+    if (studio) {
+      ambient.color.set("#ffffff");
+      ambient.groundColor.set("#d4b7d8");
+      ambient.intensity = 1.64;
+      light.color.set("#fff6e7");
+      light.intensity = 2.1;
+      light.position.set(-3, 5, 4);
+      root.style.removeProperty("--sky");
+    } else {
+      const sky = new THREE.Color();
+      daylight(Number(lightSelect.value), model.group.position, sky);
+      root.style.setProperty("--sky", sky.getStyle());
+    }
+    dirty = true;
+  }
   const water = new THREE.Mesh(
     new THREE.CylinderGeometry(2.27, 2.23, 0.31, 64).translate(0, -0.155, 0),
     new THREE.MeshStandardMaterial({ color: "#77d2e7", roughness: 0.55 }),
@@ -123,6 +155,8 @@ export async function showLooks(root: HTMLElement, name: string) {
   let sample = samples[0];
   let state = pet;
   let dirty = true;
+  setLighting();
+  lightSelect.addEventListener("change", setLighting);
   let poseChanged = true;
   let startWalk = true;
   let elapsed = 0;

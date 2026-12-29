@@ -3,6 +3,7 @@ import * as THREE from "three/webgpu";
 import { cueAt } from "../audio/cues.ts";
 import type { Effect } from "../audio/effects.ts";
 import { createBoat, SEAT, strokeAt } from "./boat.ts";
+import { coatMaterial } from "./coat.ts";
 import { createEmote, emoteAt } from "./emotes.ts";
 import { playBounce, advanceGait, footAt, STANDING, waddle } from "./gait.ts";
 import { discovered, expressionAt, moodOf, sleepLetter } from "./expressions.ts";
@@ -57,7 +58,9 @@ export function createPetMesh(): PetMesh {
   group.add(rider, boat.group);
   let gait = STANDING;
 
-  const skin = new THREE.MeshStandardMaterial({ color: BODY_COLOUR, roughness: 0.55 });
+  const skin = coatMaterial();
+  skin.color.set(BODY_COLOUR);
+  skin.roughness = 0.55;
   const blob = new THREE.Mesh(new THREE.SphereGeometry(BODY_RADIUS, 40, 28), skin);
   blob.scale.set(1.05, 0.88, 1);
   blob.position.y = BODY_RADIUS * 0.88;

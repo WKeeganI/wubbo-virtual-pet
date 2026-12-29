@@ -24,10 +24,14 @@ export function painted(geometry: THREE.BufferGeometry, colour: string): THREE.B
   return loose;
 }
 
+export function mergedGeometry(parts: readonly Part[]) {
+  return mergeGeometries(parts.map(({ geometry, colour }) => painted(geometry, colour)));
+}
+
 /** Parts merged into one mesh, coloured by their vertices. */
 export function mergedMesh(parts: readonly Part[], roughness = 0.8): THREE.Mesh {
   return new THREE.Mesh(
-    mergeGeometries(parts.map(({ geometry, colour }) => painted(geometry, colour))),
+    mergedGeometry(parts),
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness }),
   );
 }

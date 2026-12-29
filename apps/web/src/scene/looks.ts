@@ -8,9 +8,10 @@ import {
   type Looks,
 } from "@wubbo/brain";
 import * as THREE from "three/webgpu";
+import { coatMaterial } from "./coat.ts";
 import { oval, star } from "./coat-parts.ts";
 import { hybrid } from "./hybrids.ts";
-import { mergedMesh, type Part } from "./paint.ts";
+import { mergedGeometry, type Part } from "./paint.ts";
 
 const mint = new THREE.Color("#7fd6c2");
 const coats: Record<Form, string> = {
@@ -78,7 +79,7 @@ function feature(kind: Form) {
       parts.push(star(0, 0.84, 0.49, 0.08));
       break;
   }
-  return mergedMesh(parts);
+  return mergedGeometry(parts);
 }
 
 /** Larger silhouettes for mature forms. Keep the centre clear for the original face. */
@@ -214,7 +215,7 @@ function grown(form: Form) {
       );
       break;
   }
-  return mergedMesh(parts);
+  return mergedGeometry(parts);
 }
 
 /** Expose the visible traits separately so changes to the simulation can be tested without a GPU. */
@@ -248,18 +249,19 @@ function fluffLayer() {
     const r = 0.065 + 0.022 * (1 + Math.sin(13.3 * i));
     parts.push(oval(ice, 0.597 * Math.sin(a), 0.534 + 0.485 * Math.cos(a), 0, r, r, r));
   }
-  return mergedMesh(parts);
+  return mergedGeometry(parts);
 }
 
 /** One shared coat for the body and feet. Build each accessory once, on first use. */
-export function createLooks(body: THREE.Group, skin: THREE.MeshStandardMaterial) {
+export function createLooks(body: THREE.Group, skin: THREE.MeshStandardNodeMaterial) {
   const layer = new THREE.Group();
+  const paintedCoat = coatMaterial(true);
   body.add(layer);
   const meshes = new Map<string, THREE.Mesh>();
-  function show(id: string, build: () => THREE.Mesh) {
+  function show(id: string, build: () => THREE.BufferGeometry) {
     let mesh = meshes.get(id);
     if (!mesh) {
-      mesh = build();
+      mesh = new THREE.Mesh(build(), paintedCoat);
       meshes.set(id, mesh);
       mesh.castShadow = true;
       layer.add(mesh);

@@ -16,7 +16,7 @@ function arc(width: number, height: number, thickness: number) {
 }
 
 /** The face and paws share the body's squash, tilt and growth on every evolution path. */
-export function createFace(body: THREE.Group, skin: THREE.MeshStandardMaterial) {
+export function createFace(body: THREE.Group, skin: THREE.Material) {
   const ink = new THREE.MeshBasicMaterial({ color: "#1f2937" });
   const shine = new THREE.MeshBasicMaterial({ color: "#ffffff" });
   const cheeks = new THREE.MeshBasicMaterial({ color: "#ff9fb2", transparent: true, opacity: 0.8 });

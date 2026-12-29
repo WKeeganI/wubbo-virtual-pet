@@ -7,16 +7,17 @@ import {
   FORMS,
   NEWBORN_LOOKS,
 } from "@wubbo/brain";
-import { Box3, Group, Mesh, MeshStandardMaterial } from "three/webgpu";
+import { Box3, Group, Mesh } from "three/webgpu";
 import { describe, expect, it } from "vitest";
 import { previewNights } from "../sim/look-preview.ts";
+import { coatMaterial } from "./coat.ts";
 import { appearance, createLooks } from "./looks.ts";
 import { createPetMesh } from "./pet-mesh.ts";
 
 describe("Wubbo's model", () => {
   it("uses the big Waterlily fins in place of the small pair until the mix fades", () => {
     const body = new Group();
-    const dress = createLooks(body, new MeshStandardMaterial());
+    const dress = createLooks(body, coatMaterial());
     const mixed = previewNights("bloom", "tide").at(-1);
     if (!mixed) throw new Error("Missing Waterlily");
     const original = { ...mixed, recentHabits: [] };
