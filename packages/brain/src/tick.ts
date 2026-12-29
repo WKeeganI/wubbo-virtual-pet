@@ -167,6 +167,9 @@ export function tick(state: PetState, input: TickInput): TickResult {
             key: actionKey(commitment.objectId, action.id),
             tags: action.tags,
             durationSeconds: action.durationSeconds,
+            ...(input.world.biomes && !action.ride && !tuning.sleepActionIds.includes(action.id)
+              ? { biome: biomeOf(input.world, commitment.target) }
+              : {}),
             feeling: sameAction ? feelingAbout(decision, tuning) : 0,
           });
         } else {

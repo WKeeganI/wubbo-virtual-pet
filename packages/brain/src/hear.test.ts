@@ -31,6 +31,35 @@ function heard(who: PetState, said: Said, variant = 0): Extract<HearResult, { ok
   return result;
 }
 
+describe("appearance wishes", () => {
+  const wish = { shape: "look-great", words: ["feature-butterfly-wings"] };
+  it("forms an opinion and remembers the idea without changing its looks or choices", () => {
+    const curious = pet({ curious: 1, playful: 1 });
+    const result = heard(curious, wish);
+    expect(result.reply).toContain("butterfly wings");
+    expect(result.state.today.heard.wishes).toEqual([
+      expect.objectContaining({ about: "butterfly wings", opinion: "loves" }),
+    ]);
+    expect(result.state.looks).toEqual(curious.looks);
+    expect(result.state.nudges).toEqual([]);
+    expect(heard(pet({ lazy: 1 }), wish).event).toMatchObject({ opinion: "notKeen" });
+  });
+
+  it("distinguishes a supported feature from one already growing or fully grown", () => {
+    const fins = { shape: "look-great", words: ["feature-fin-ears"] };
+    const base = pet();
+    const withFins = (stage: number) =>
+      heard({ ...base, looks: { ...base.looks, features: [{ kind: "tide", stage }] } }, fins);
+    expect(heard(base, fins).reply).toContain("hasn't earned");
+    expect(
+      heard({ ...base, looks: { ...base.looks, pastFeatures: ["tide"] } }, fins).reply,
+    ).toContain("used to have fin ears");
+    expect(withFins(1).reply).toContain("already growing fin ears");
+    expect(withFins(4).reply).toContain("already has fin ears");
+    expect(withFins(1).state.today.heard.wishes).toEqual([]);
+  });
+});
+
 describe("what the pet thinks of a suggestion", () => {
   it("a playful pet loves the idea of building a snowman; a lazy one isn't keen on a run", () => {
     expect(opinionOf(pet({ playful: 1 }), word("build-a-snowman"), world)).toBe("loves");

@@ -1,0 +1,124 @@
+#world.look-viewer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  overflow: auto;
+  padding: clamp(16px, 4vh, 48px) 16px;
+  text-align: center;
+  background: radial-gradient(
+    ellipse at 50% 46%,
+    #fffdf7 5%,
+    color-mix(in srgb, var(--tint) 29%, white) 87%
+  );
+  color: #223846;
+}
+.look-viewer header small,
+.turn-hint {
+  font-weight: 650;
+  color: #496471;
+}
+.look-viewer header small {
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  font-size: 0.7rem;
+}
+.look-viewer h1 {
+  margin: 4px 0 18px;
+  font-size: clamp(1.5rem, 4vw, 2.45rem);
+  letter-spacing: -0.045em;
+}
+.look-viewer nav {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+}
+.look-viewer nav button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-weight: 600;
+  padding: 10px 14px;
+  font-size: 0.93rem;
+}
+.look-viewer nav button:before {
+  content: "";
+  width: 11px;
+  height: 11px;
+  background: var(--dot);
+  border-radius: 50%;
+}
+.look-viewer nav button[aria-pressed="true"] {
+  background: #213744;
+  color: white;
+}
+.turntable {
+  flex: 1;
+  min-height: 230px;
+  width: 100%;
+  position: relative;
+  touch-action: none;
+  cursor: grab;
+}
+.turntable:active {
+  cursor: grabbing;
+}
+.turntable:before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: calc(46% + var(--ground));
+  transform: translateX(-50%);
+  width: min(70%, 39vh);
+  height: 8%;
+  background: radial-gradient(ellipse, #2c534833, transparent 69%);
+}
+.turntable canvas {
+  position: absolute;
+  inset: 0;
+}
+.look-viewer section {
+  margin-top: 16px;
+  padding: 18px 24px 12px;
+  width: min(100%, 510px);
+  background: #ffffffd9;
+  box-shadow: 0 10px 34px #2335530e;
+  border-radius: 24px;
+}
+.look-viewer h2 {
+  margin: 0;
+  font-size: 1.23rem;
+}
+.look-viewer p {
+  margin: 6px auto 14px;
+  max-width: 360px;
+  font-size: 0.96rem;
+  color: #435961;
+  min-height: 2.6em;
+  line-height: 1.35;
+}
+.look-viewer input {
+  width: 100%;
+  margin: 0;
+  accent-color: #235f62;
+}
+.stages {
+  display: flex;
+  justify-content: space-between;
+}
+.stages button {
+  padding: 8px 0;
+  font-weight: 600;
+  font-size: 0.87rem;
+  background: transparent;
+  box-shadow: none;
+  color: #295760;
+}
+@media (max-width: 650px) {
+  .look-viewer nav {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .look-viewer nav button {
+    padding: 8px 9px;
+  }
+}

@@ -69,6 +69,8 @@ export interface Today {
    */
   readonly previousDay: number;
   readonly activities: readonly ActivityTally[];
+  /** Completed activities only, so a long action split over many ticks counts once. */
+  readonly biomeSeconds: Readonly<Partial<Record<Biome, number>>>;
   readonly lowNeeds: readonly NeedMoment[];
   readonly emptyNeeds: readonly NeedMoment[];
   readonly visitors: Readonly<Record<InteractionKind, number>>;
@@ -93,6 +95,7 @@ export function newDay(startedMs: number | null, previousDay = 0): Today {
     startedMs,
     previousDay,
     activities: [],
+    biomeSeconds: {},
     lowNeeds: [],
     emptyNeeds: [],
     visitors: { feed: 0, pet: 0, throwBall: 0 },
@@ -155,6 +158,12 @@ export function tally(today: Today, event: BrainEvent): Today {
       };
       return {
         ...today,
+        biomeSeconds: event.biome
+          ? {
+              ...today.biomeSeconds,
+              [event.biome]: (today.biomeSeconds[event.biome] ?? 0) + event.durationSeconds,
+            }
+          : today.biomeSeconds,
         activities: existing
           ? today.activities.map((a) => (a.key === event.key ? updated : a))
           : [...today.activities, updated],
@@ -228,6 +237,8 @@ export function tally(today: Today, event: BrainEvent): Today {
  * The facts of one day, gathered by code and written up by `writeDigest`.
  */
 export interface DigestFacts {
+  /** Visible changes and what caused them, recorded at bedtime. */
+  readonly changes: readonly string[];
   /** Which day of its life this was: 1 is the day it was born. A day lasts until dawn. */
   readonly day: number;
   /** From waking (or the last digest) until falling asleep, on the pet's clock. */
@@ -288,6 +299,7 @@ export type Milestone =
 
 /** What the night adds to the day's facts: its life so far, before today, and after. */
 export interface DigestContext {
+  readonly changes?: readonly string[];
   /** Lifetime totals before today. */
   readonly lifetime: Lifetime;
   /** How much it liked each activity before tonight, and after. */
@@ -447,6 +459,7 @@ export function buildDigest(
     // The walk, and the biggest activity milestone: one of each a day at most.
     spotted: today.spotted,
     granted: today.granted,
+    changes: context.changes ?? [],
     mostWanted: mostAsked(today.heard.wishes.filter((w) => !w.remove)),
     leastWanted: mostAsked(today.heard.wishes.filter((w) => w.remove)),
     kindWords: today.heard.kindWords,

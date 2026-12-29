@@ -1,4 +1,5 @@
 import type { Biome } from "./biomes.ts";
+import type { Form } from "./evolution.ts";
 import { WORD_LIST } from "./words-data.ts";
 import type { ActionTag } from "./world.ts";
 
@@ -11,9 +12,9 @@ import type { ActionTag } from "./world.ts";
 
 /**
  * Which gaps a word fits: things to do, things to have, things already here (only for "doesn't
- * like"), places, kind words and things to ask about.
+ * like"), places, kind words, things to ask about and features to grow.
  */
-export type WordKind = "activity" | "thing" | "here" | "place" | "compliment" | "topic";
+export type WordKind = "activity" | "thing" | "here" | "place" | "compliment" | "topic" | "feature";
 
 export interface Word {
   /** Stable id, sent instead of the text: "build-a-snowman". */
@@ -31,6 +32,8 @@ export interface Word {
    * one day: "swim". A wish is granted when the world offers this activity in the requested place.
    */
   readonly activity?: string | undefined;
+  /** Once an update supplies the growth rule and art, link the feature to that path. */
+  readonly feature?: Form | undefined;
 }
 
 /** A gap in a sentence shape, and the kinds of word that fit it. */
@@ -64,6 +67,11 @@ export const SHAPES: readonly Shape[] = [
       "in",
       { kinds: ["place"], hint: "somewhere" },
     ],
+  },
+  {
+    id: "look-great",
+    purpose: "wish",
+    parts: ["You'd look great with", { kinds: ["feature"], hint: "a feature" }],
   },
   {
     id: "doesnt-like",

@@ -40,6 +40,29 @@ function without(value: object, ...keys: string[]): Record<string, unknown> {
 const viaJson = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
 
 describe("brain schemas", () => {
+  it("opens old saves as the original blob and validates every new feature", () => {
+    const pet = createPet({ name: "Wubbo" });
+    const saved = { ...without(pet, "looks"), today: without(pet.today, "biomeSeconds") };
+    expect(petStateSchema.parse(saved)).toEqual(pet);
+    const feature = { kind: "sun", stage: 2 };
+    const evolved = {
+      ...pet,
+      looks: { ...pet.looks, form: "sun", growth: { sun: 8 }, features: [feature] },
+    };
+    expect(petStateSchema.parse(viaJson(evolved))).toEqual(evolved);
+    for (const invalid of [
+      { growth: { sun: 99 } },
+      { form: "unknown" },
+      { features: [feature, feature] },
+      { pastFeatures: ["sun"] },
+      { pastFeatures: ["bloom", "bloom"] },
+    ]) {
+      expect(
+        petStateSchema.safeParse({ ...pet, looks: { ...evolved.looks, ...invalid } }).success,
+      ).toBe(false);
+    }
+  });
+
   it("accept every pet state from a simulated day, after a trip through JSON", () => {
     const states = statesFromADay();
     expect(new Set(states.map((s) => s.activity.kind))).toEqual(

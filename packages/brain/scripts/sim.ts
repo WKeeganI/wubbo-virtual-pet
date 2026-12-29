@@ -25,7 +25,8 @@ import {
 
 const { values } = parseArgs({
   options: {
-    hours: { type: "string", default: "24" },
+    hours: { type: "string" },
+    days: { type: "string" },
     seed: { type: "string", default: "42" },
     name: { type: "string", default: "Wubbo" },
     personality: { type: "string", default: "" },
@@ -46,7 +47,10 @@ function parsePersonality(text: string): Partial<Personality> {
   return traits;
 }
 
-const hours = Number(values.hours);
+if (values.days !== undefined && values.hours !== undefined)
+  throw new Error("Choose --days or --hours");
+const hours = values.days === undefined ? Number(values.hours ?? 24) : Number(values.days) * 24;
+if (!Number.isFinite(hours) || hours <= 0) throw new Error("Choose a positive simulation length");
 const seed = Number(values.seed);
 const startMs = Number(values["start-hour"]) * 3600 * 1000;
 const pet = createPet({ name: values.name, personality: parsePersonality(values.personality) });
@@ -102,6 +106,7 @@ for (const event of result.events) {
     : "no favourite yet";
   const kept = highlights.map(describeMoment).join("; ") || "nothing memorable";
   console.log(`  ${formatSimTime(event.atMs)}  ${liked}  ·  ${kept}`);
+  if (event.digest.changes.length) console.log("    " + event.digest.changes.join(" "));
 }
 
 console.log("\nTime spent");
@@ -120,6 +125,7 @@ console.log(
 );
 console.log(`Final: ${needRow(result.state.needs)}`);
 
+console.log("Looks", result.state.looks);
 const { likes } = result.state.memory;
 console.log(
   `Likes: ${likes.length > 0 ? likes.map((l) => `${l.label} ${l.like.toFixed(2)}`).join(", ") : "none yet"}`,

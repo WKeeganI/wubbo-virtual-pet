@@ -30,6 +30,16 @@ describe("the browser simulation", () => {
     expect(sim.wishBoard.open.map((w) => w.count)).toEqual([2]);
   });
 
+  it("previews appearance wishes privately and counts only new looks", () => {
+    const sim = newSim();
+    const wish = { shape: "look-great", words: ["feature-a-striped-tail"] };
+    sim.say(wish);
+    sim.say(wish);
+    sim.say({ shape: "look-great", words: ["feature-fin-ears"] });
+    expect(sim.wishBoard.looks).toEqual([expect.objectContaining({ request: wish, count: 1 })]);
+    expect(newSim().wishBoard.looks).toEqual([]);
+  });
+
   it("runs in real time by default", () => {
     const sim = newSim();
     sim.advance(2);

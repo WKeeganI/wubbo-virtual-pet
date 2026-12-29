@@ -1,4 +1,5 @@
 import { addDay, buildDigest, dayNumber, newDay, tally } from "./digest.ts";
+import { evolve } from "./evolution.ts";
 import type { BrainEvent } from "./events.ts";
 import { consolidate, momentFor, remember } from "./memory.ts";
 import type { PetState } from "./pet.ts";
@@ -72,7 +73,10 @@ function endDay(
   tuning: Tuning,
 ): { readonly state: PetState; readonly event: BrainEvent } {
   const night = consolidate(state.memory, tuning);
+  const lifetime = addDay(state.lifetime, state.today);
+  const { looks, changes } = evolve(state.looks, state.today, lifetime.activities.row?.count ?? 0);
   const digest = buildDigest(state.today, atMs, night, tuning, {
+    changes,
     lifetime: state.lifetime,
     likesBefore: state.memory.likes,
     likesAfter: night.memory.likes,
@@ -83,7 +87,8 @@ function endDay(
       ...state,
       memory: night.memory,
       today: newDay(atMs, digest.day),
-      lifetime: addDay(state.lifetime, state.today),
+      lifetime,
+      looks,
     },
     event: { type: "dayEnded", atMs, reason, digest },
   };

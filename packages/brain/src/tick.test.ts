@@ -93,11 +93,16 @@ describe("the tick loop", () => {
     const chatting = petPerforming(birds.id, "chat", 600, { hunger: 1 });
     const halfway = tick(chatting, { world, dtSeconds: 300, nowMs: 0, rng: createRng(1) });
     expect(halfway.state.activity.kind).toBe("performing");
+    expect(halfway.state.today.biomeSeconds).toEqual({});
     expect(typesOf(halfway.events)).not.toContain("decided");
 
     const done = tick(halfway.state, { world, dtSeconds: 300, nowMs: 300_000, rng: createRng(1) });
     expect(typesOf(done.events)).toContain("finished");
     expect(done.state.activity.kind).toBe("idle");
+    // The fixture starts partway through a chat. Tally its whole duration once on completion.
+    expect(Object.values(done.state.today.biomeSeconds)).toEqual([
+      findAction(birds.id, "chat").durationSeconds,
+    ]);
   });
 
   it("an action's effects are spread evenly over its duration", () => {

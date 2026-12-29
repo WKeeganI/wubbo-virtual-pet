@@ -1,3 +1,4 @@
+import { featureStatus, PATHS } from "./evolution.ts";
 import { EXPLORABLE_BIOMES } from "./biomes.ts";
 import { distance, type Point } from "./planet.ts";
 import { biomeMapOf, biomeOf } from "./weather.ts";
@@ -72,6 +73,8 @@ function offered(
   place: Word | undefined,
   originalOnly: boolean,
 ): boolean {
+  // A feature becomes available in an update. The pet still has to earn it.
+  if (word.kind === "feature") return !originalOnly && word.feature !== undefined;
   if (!word.activity) return false;
   const id = activityOf(word.activity);
   const objects = world.objects.filter(
@@ -232,6 +235,16 @@ export function replyTo(
   switch (sentence.shape.purpose) {
     case "wish": {
       const opinion = opinionOf(state, first, world, second);
+      if (first.feature) {
+        const status = featureStatus(state.looks, first.feature);
+        const replies = {
+          past: `${name} used to have ${first.text}!`,
+          grown: `${name} already has ${first.text}!`,
+          growing: `${name} is already growing ${first.text}!`,
+          unearned: `${capital(first.text)}? That comes from ${PATHS[first.feature].habit}. ${name} hasn't earned it yet.`,
+        };
+        return { reply: replies[status], opinion };
+      }
       if (sentence.shape.id === "should" && canDo(first, world)) {
         return { reply: fill(choose(CAN_DO_LINES[opinion], variant), name, first.text), opinion };
       }

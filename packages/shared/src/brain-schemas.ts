@@ -1,5 +1,11 @@
 import {
   ACTION_TAGS,
+  FORMS,
+  FEATURE_LIMIT,
+  GROWTH_NIGHTS,
+  MAX_TRAIT,
+  NEWBORN_LOOKS,
+  type Looks,
   BIOMES,
   NEED_NAMES,
   TRAIT_NAMES,
@@ -276,6 +282,7 @@ const visitorsSchema = z.strictObject({
 
 const todaySchema: z.ZodType<Today> = z.strictObject({
   startedMs: z.number().nullable(),
+  biomeSeconds: z.partialRecord(biomeSchema, z.number().nonnegative()).default({}),
   previousDay: z.number().default(0), // added 10 Dec 2026; 0 lets the next digest through
   activities: z
     .array(
@@ -303,6 +310,7 @@ const todaySchema: z.ZodType<Today> = z.strictObject({
 
 /** The facts of one day, as the brain gathered them for the Daily Digest. */
 export const digestFactsSchema: z.ZodType<DigestFacts> = z.strictObject({
+  changes: z.array(z.string()).default([]),
   day: z.number().default(0), // added with day and night; 0 means unknown
   fromMs: z.number(),
   toMs: z.number(),
@@ -349,7 +357,30 @@ export const digestFactsSchema: z.ZodType<DigestFacts> = z.strictObject({
   granted: z.array(z.strictObject({ about: z.string(), count: z.number() })).default([]),
 });
 
+const trait = z.int().min(0).max(MAX_TRAIT);
+const looksSchema: z.ZodType<Looks> = z
+  .strictObject({
+    form: z.enum(FORMS).nullable(),
+    nights: z.int().nonnegative(),
+    growth: z.partialRecord(z.enum(FORMS), trait),
+    desertSeconds: z.number().nonnegative(),
+    pastFeatures: z.array(z.enum(FORMS)).max(FORMS.length).default([]),
+    features: z
+      .array(
+        z.strictObject({
+          kind: z.enum(FORMS),
+          stage: z.int().min(1).max(GROWTH_NIGHTS),
+        }),
+      )
+      .max(FEATURE_LIMIT),
+  })
+  .refine(({ features, pastFeatures }) => {
+    const earned = [...pastFeatures, ...features.map((part) => part.kind)];
+    return new Set(earned).size === earned.length;
+  });
+
 export const petStateSchema: z.ZodType<PetState> = z.strictObject({
+  looks: looksSchema.default(NEWBORN_LOOKS),
   name: z.string(),
   personality: personalitySchema,
   needs: needsSchema,
@@ -370,6 +401,7 @@ export const petStateSchema: z.ZodType<PetState> = z.strictObject({
   today: todaySchema.default({
     startedMs: null,
     previousDay: 0,
+    biomeSeconds: {},
     activities: [],
     lowNeeds: [],
     emptyNeeds: [],

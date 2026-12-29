@@ -1,4 +1,4 @@
-import { checkSaid, sentenceText, type Sentence } from "@wubbo/brain";
+import { checkSaid, sentenceText, WORDS, type Sentence } from "@wubbo/brain";
 import { grantUpdate, WISH_VIEWS, type WishBoard } from "@wubbo/shared";
 import { element } from "./element.ts";
 
@@ -15,24 +15,36 @@ export function createWishBoard(
 ) {
   const root = element("section", "wish-board");
   const tabs = element("div", "wish-choices");
-  const wanted = element("button", undefined, "Most wanted");
-  const granted = element("button", undefined, "Granted");
-  tabs.append(wanted, granted);
+  const choices = [
+    ["open", "Most wanted"],
+    ["looks", "Looks"],
+    ["granted", "Granted"],
+  ] as const;
+  let selected: keyof WishBoard = "open";
+  const buttons = choices.map(([key, label]) => {
+    const button = element("button", undefined, label);
+    button.addEventListener("click", () => {
+      selected = key;
+      draw();
+    });
+    tabs.append(button);
+    return { key, button };
+  });
   const content = element("div");
   content.setAttribute("aria-live", "polite");
   root.append(tabs, content);
   let generation = 0;
-  let history = false;
   let board: WishBoard | null = null;
   let petName = "";
 
   function draw() {
-    wanted.setAttribute("aria-pressed", String(!history));
-    granted.setAttribute("aria-pressed", String(history));
+    for (const { key, button } of buttons)
+      button.setAttribute("aria-pressed", String(selected === key));
     if (!board) return;
     const list = element("ol", "wish-list");
-    const entries = history ? board.granted : board.open;
-    if (!entries.length) {
+    const entries = board[selected];
+    const history = selected === "granted";
+    if (!entries.length && selected !== "looks") {
       content.replaceChildren(
         element(
           "p",
@@ -47,9 +59,11 @@ export function createWishBoard(
     const intro = element(
       "p",
       "wish-intro",
-      history
-        ? `What visitors helped bring to ${petName}’s world, newest first.`
-        : `What visitors want for ${petName}. Each wish counts once per visitor a day.`,
+      selected === "looks"
+        ? `Pick a feature for a future update. ${petName} still has to earn it through everyday habits.`
+        : history
+          ? `What visitors helped bring to ${petName}’s world, newest first.`
+          : `What visitors want for ${petName}. Each wish counts once per visitor a day.`,
     );
     for (const [index, wish] of entries.entries()) {
       const item = element("li");
@@ -81,23 +95,35 @@ export function createWishBoard(
       }
       list.append(item);
     }
-    content.replaceChildren(intro, list);
+    content.replaceChildren(intro);
+    if (entries.length) {
+      if (selected === "looks") content.append(element("h3", undefined, "Visitor wishes"));
+      content.append(list);
+    }
+    if (selected === "looks") {
+      // Unrequested ideas stay on this device until the visitor confirms the sentence.
+      const requested = new Set(board.looks.map((wish) => wish.request.words[0]));
+      const ideas = element("div", "wish-ideas");
+      for (const word of WORDS) {
+        if (word.kind !== "feature" || word.feature || requested.has(word.id)) continue;
+        const sentence = checkSaid({ shape: "look-great", words: [word.id] });
+        if ("error" in sentence) continue;
+        const button = element("button", "say-word", `${word.emoji ?? "✨"} ${word.text}`);
+        button.addEventListener("click", () => {
+          choose(sentence);
+        });
+        ideas.append(button);
+      }
+      if (ideas.childElementCount)
+        content.append(element("h3", undefined, "Suggest a new look"), ideas);
+    }
   }
 
-  wanted.addEventListener("click", () => {
-    history = false;
-    draw();
-  });
-  granted.addEventListener("click", () => {
-    history = true;
-    draw();
-  });
-
-  function load(name: string) {
+  function load(name: string, tab: keyof WishBoard = "open") {
     petName = name;
     const request = ++generation;
     board = null;
-    history = false;
+    selected = tab;
     draw();
     content.replaceChildren(element("p", "wish-empty", "Loading wishes…"));
     void fetchWishes().then(
@@ -110,7 +136,7 @@ export function createWishBoard(
         if (request !== generation) return;
         const retry = element("button", undefined, "Try again");
         retry.addEventListener("click", () => {
-          load(name);
+          load(name, selected);
         });
         content.replaceChildren(element("p", "wish-empty", "Couldn’t load the wish board."), retry);
       },

@@ -33,11 +33,41 @@ describe("the public wish board", () => {
       lastAskedAt: 0,
       grantedAt: 1,
     };
-    const board = buildWishBoard([...wishes, grant], pet, world);
+    const idea = { ...grant, shape: "look-great", words: ["feature-whiskers"], grantedAt: null };
+    const board = buildWishBoard([...wishes, grant, idea], pet, world);
+    expect(board.looks.map((w) => w.about)).toEqual(["whiskers"]);
     expect(board.open).toHaveLength(10);
     expect(board.open[0]?.about).toBe("a treehouse in the sky");
     expect(board.open[9]?.about).toBe("a treehouse in the forest");
     expect(board.granted.map((g) => g.about)).toEqual(["build a sandcastle"]);
+  });
+
+  it("reports feature growth in the grant history without claiming it was an activity", () => {
+    const row = {
+      shape: "look-great",
+      words: ["feature-sun-freckles"],
+      count: 5,
+      lastAskedAt: 1,
+      grantedAt: 2,
+    };
+    const update = (stage: number) => {
+      const [grant] = buildWishBoard(
+        [row],
+        { ...pet, looks: { ...pet.looks, features: [{ kind: "sun", stage }] } },
+        world,
+      ).granted;
+      if (!grant) throw new Error("Missing feature grant");
+      return grantUpdate(grant, pet.name);
+    };
+    expect(update(1)).toBe("Wubbo is growing sun freckles!");
+    expect(update(4)).toBe("Wubbo has sun freckles now!");
+    const [past] = buildWishBoard(
+      [row],
+      { ...pet, looks: { ...pet.looks, pastFeatures: ["sun"] } },
+      world,
+    ).granted;
+    if (!past) throw new Error("Missing past grant");
+    expect(grantUpdate(past, pet.name)).toBe("Wubbo once had sun freckles.");
   });
 
   it("combines earlier rides with today's and uses the pet's learned taste for trains", () => {
@@ -68,7 +98,7 @@ describe("the public wish board", () => {
       },
     };
     const [ride] = buildWishBoard([grant], state, world).granted;
-    if (!ride) throw new Error("Missing railway grant");
+    if (!ride || !("times" in ride)) throw new Error("Missing railway grant");
     expect(ride.times).toBe(11);
     expect(grantUpdate(ride, pet.name)).toBe("Wubbo tried riding the train and loves it.");
   });

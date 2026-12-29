@@ -1,4 +1,5 @@
 import type { Biome } from "./biomes.ts";
+import type { Form } from "./evolution.ts";
 import type { Word, WordKind } from "./words.ts";
 import type { ActionTag } from "./world.ts";
 
@@ -480,7 +481,39 @@ const TOPICS: readonly Word[] = [
   topic("company", ["social"], "🐦"),
 ];
 
+// Keep these ids stable when a wish ships. Adding a path grants the wish on startup.
+// Features have no action id, so a suggestion can never turn into an activity nudge.
+function feature(text: string, emoji: string, tags: readonly ActionTag[], path?: Form): Word {
+  return { kind: "feature", id: "feature-" + slug(text), text, emoji, tags, feature: path };
+}
+
+const FEATURES: readonly Word[] = [
+  feature("butterfly wings", "🦋", ["play", "explore"]),
+  feature("a striped tail", "🐯", ["play"]),
+  feature("a fluffy mane", "🦁", ["rest"]),
+  feature("glowing spots", "✨", ["explore"]),
+  feature("a heart marking", "💗", ["social"]),
+  feature("fox ears", "🦊", ["explore"]),
+  feature("a curly tail", "🌀", ["play"]),
+  feature("a snowy belly", "❄️", ["clean", "rest"]),
+  feature("a rainbow tuft", "🌈", ["play"]),
+  feature("a mushroom cap", "🍄", ["explore"]),
+  feature("a cherry blossom", "🌸", ["social"]),
+  feature("little antlers", "🦌", ["explore"]),
+  feature("whiskers", "🐱", ["social"]),
+  feature("a silky coat", "🫧", ["clean"]),
+  feature("a cinnamon swirl", "🍥", ["food"]),
+  feature("a moon marking", "🌙", ["rest"]),
+  feature("fin ears", "🐟", ["play", "clean"], "tide"),
+  feature("a leaf sprout", "🌱", ["explore"], "bloom"),
+  feature("sun freckles", "☀️", ["explore"], "sun"),
+  feature("frost tufts", "🌨️", ["play"], "frost"),
+  feature("a puff tail", "☁️", ["rest"], "cloud"),
+  feature("a star marking", "⭐", ["explore"], "comet"),
+];
+
 export const WORD_LIST: readonly Word[] = [
+  ...FEATURES,
   ...ACTIVITIES,
   ...THINGS,
   ...HERE,

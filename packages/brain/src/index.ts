@@ -11,6 +11,7 @@ export * from "./words.ts";
 export * from "./digest-story.ts";
 export * from "./digest.ts";
 export type * from "./events.ts";
+export * from "./evolution.ts";
 export * from "./interactions.ts";
 export * from "./memory.ts";
 export * from "./needs.ts";

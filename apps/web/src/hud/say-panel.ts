@@ -90,7 +90,7 @@ export function createSayPanel(
     heading.textContent = show ? "Wish board" : "Say something";
     toggle.textContent = show ? "← Back" : "⭐ Wish board";
     panel.scrollTop = 0;
-    if (show) board.load(petName);
+    if (show) board.load(petName, shape.id === "look-great" ? "looks" : "open");
     else board.cancel();
   }
 

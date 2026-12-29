@@ -29,6 +29,8 @@ export type BrainEvent =
       readonly key: string;
       readonly tags: readonly ActionTag[];
       readonly durationSeconds: number;
+      /** Where it spent this activity, excluding overnight sleep and train rides. */
+      readonly biome?: Biome;
       /** How it felt, -1 to 1 (see `feelingAbout`). */
       readonly feeling: number;
     }

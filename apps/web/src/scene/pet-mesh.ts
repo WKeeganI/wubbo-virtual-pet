@@ -1,5 +1,6 @@
 import type { PetState } from "@wubbo/brain";
 import * as THREE from "three/webgpu";
+import { createLooks } from "./looks.ts";
 import { HEARTS, heartAt, reactionPose, snackAt, type Reaction } from "./reactions.ts";
 
 /** How the blob should look right now. Every field eases towards its target each frame. */
@@ -26,11 +27,12 @@ export interface PetMesh {
   react(kind: Reaction, t: number): void;
 }
 
-/** A placeholder wubbo: a soft round blob with eyes, cheeks and little feet. */
+/** The original blob and face stay under every coat. */
 export function createPetMesh(): PetMesh {
   const group = new THREE.Group();
   const body = new THREE.Group();
-  group.add(body);
+  const feet = new THREE.Group();
+  group.add(body, feet);
 
   const skin = new THREE.MeshStandardMaterial({ color: BODY_COLOUR, roughness: 0.55 });
   const blob = new THREE.Mesh(new THREE.SphereGeometry(BODY_RADIUS, 40, 28), skin);
@@ -38,6 +40,7 @@ export function createPetMesh(): PetMesh {
   blob.position.y = BODY_RADIUS * 0.88;
   blob.castShadow = true;
   body.add(blob);
+  const dress = createLooks(body, skin);
 
   const eyeMaterial = new THREE.MeshBasicMaterial({ color: "#1f2937" });
   const shine = new THREE.MeshBasicMaterial({ color: "#ffffff" });
@@ -54,12 +57,12 @@ export function createPetMesh(): PetMesh {
     const glint = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 6), shine);
     glint.position.set(0.02, 0.03, 0.06);
     eye.add(glint);
-    eye.position.set(side * 0.2, 0.62, 0.5);
+    eye.position.set(side * 0.2, 0.62, 0.546);
     eyes.push(eye);
     body.add(eye);
 
     const cheek = new THREE.Mesh(new THREE.CircleGeometry(0.07, 16), cheekMaterial);
-    cheek.position.set(side * 0.33, 0.5, 0.48);
+    cheek.position.set(side * 0.33, 0.5, 0.518);
     cheek.rotation.y = side * 0.55;
     body.add(cheek);
 
@@ -67,7 +70,7 @@ export function createPetMesh(): PetMesh {
     foot.scale.set(1, 0.5, 1.3);
     foot.position.set(side * 0.25, 0.05, 0.15);
     foot.castShadow = true;
-    group.add(foot);
+    feet.add(foot);
   }
 
   const pose: Pose = { hop: 0, squash: 1, lean: 0, eyesOpen: 1 };
@@ -200,7 +203,11 @@ export function createPetMesh(): PetMesh {
       pose.eyesOpen += (target.eyesOpen - pose.eyesOpen) * ease;
 
       body.position.y = pose.hop;
-      body.scale.set(1 + (1 - pose.squash) * 0.5, pose.squash, 1 + (1 - pose.squash) * 0.5);
+      feet.position.y = pose.hop;
+      const look = dress(state.looks);
+      const width = 1 + (1 - pose.squash) * 0.5;
+      group.scale.setScalar(look.size);
+      body.scale.set(width, pose.squash * look.roundness, width);
       body.rotation.x = pose.lean;
       for (const eye of eyes) eye.scale.y = Math.max(0.08, pose.eyesOpen);
       cheekMaterial.opacity = CHEEK_OPACITY + (1 - CHEEK_OPACITY) * (reacting?.blush ?? 0);

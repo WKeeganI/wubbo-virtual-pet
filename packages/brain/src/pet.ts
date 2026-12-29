@@ -2,6 +2,7 @@ import type { Biome } from "./biomes.ts";
 import type { RecentAction } from "./boredom.ts";
 import { NEWBORN_DISCOVERIES, type Discoveries } from "./discovery.ts";
 import { newDay, type Today } from "./digest.ts";
+import { NEWBORN_LOOKS, type Looks } from "./evolution.ts";
 import { EMPTY_MEMORY, type Memory } from "./memory.ts";
 import { needsFrom, type Needs } from "./needs.ts";
 import { createPersonality, type Personality } from "./personality.ts";
@@ -41,6 +42,7 @@ export type Activity =
 /** Everything about one pet. Plain data, so it can be saved, sent and compared. */
 export interface PetState {
   readonly name: string;
+  readonly looks: Looks;
   readonly personality: Personality;
   readonly needs: Needs;
   readonly position: Point;
@@ -119,6 +121,7 @@ const STARTING_NEED = 80;
 export function createPet(options: CreatePetOptions): PetState {
   return {
     name: options.name,
+    looks: NEWBORN_LOOKS,
     personality: createPersonality(options.personality),
     needs: needsFrom((need) => options.needs?.[need] ?? STARTING_NEED),
     // A newborn starts in the clearing at home, in the middle of the garden.

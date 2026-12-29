@@ -167,6 +167,9 @@ export function digestStory(facts: DigestFacts, petName: string): DigestStory {
   const { day } = facts;
   const notable: DigestLine[] = [];
 
+  if (facts.changes.length) {
+    notable.push({ emoji: "🌱", text: facts.changes.join(" ") });
+  }
   if (isDayMilestone(day)) {
     notable.push({
       emoji: "🎂",

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BIOMES } from "./biomes.ts";
+import { FORMS } from "./evolution.ts";
 import { activitiesOf } from "./hear.ts";
 import { createStarterWorld } from "./starter-world.ts";
 import { ACTION_TAGS } from "./world.ts";
@@ -24,6 +25,18 @@ describe("the word list", () => {
       for (const tag of word.tags) expect(ACTION_TAGS).toContain(tag);
       if (word.biome) expect(BIOMES).toContain(word.biome);
     }
+  });
+
+  it("links every earnable feature to exactly one word and keeps new ideas separate", () => {
+    const features = WORDS.filter((w) => w.kind === "feature");
+    expect(
+      features
+        .filter((w) => w.feature)
+        .map((w) => w.feature)
+        .sort(),
+    ).toEqual([...FORMS].sort());
+    expect(features.every((w) => w.activity === undefined)).toBe(true);
+    expect(searchWords("wings", ["feature"]).map((w) => w.id)).toContain("feature-butterfly-wings");
   });
 
   it("never hard-codes the pet's name: the pet's own name goes in its sentences", () => {
@@ -59,6 +72,9 @@ describe("building a sentence", () => {
       "There should be a castle in the deep forest.",
     );
     expect(said("doesnt-like", ["here-the-rain"])).toBe("Pebble doesn't like the rain.");
+    expect(said("look-great", ["feature-butterfly-wings"])).toBe(
+      "You'd look great with butterfly wings.",
+    );
     expect(said("compliment", ["compliment-fluffy"])).toBe("You're fluffy!");
     expect(said("favourite", ["topic-food"])).toBe("What's your favourite food?");
   });

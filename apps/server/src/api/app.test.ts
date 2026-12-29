@@ -162,6 +162,10 @@ describe("API", () => {
   it("POST /say refuses words that aren't from the list, or don't fit", async () => {
     const { app } = setUp();
     for (const body of [
+      { shape: "look-great", words: ["type anything here"] },
+      { shape: "look-great", words: ["go-swimming"] },
+      { shape: "look-great", words: ["feature-fox-ears", "feature-whiskers"] },
+      { shape: "should", words: ["feature-fox-ears"] },
       { shape: "should", words: ["eat-the-moon"] },
       { shape: "should", words: ["compliment-cute"] },
       { shape: "shout", words: [] },
@@ -172,6 +176,41 @@ describe("API", () => {
       expect(response.status).toBe(400);
       errorResponseSchema.parse(await response.json());
     }
+  });
+
+  it("counts a new look once per visitor and lists it on both boards without changing the pet", async () => {
+    const { app, store, loop } = setUp();
+    const before = loop.snapshot().pet.looks;
+    const wish = { shape: "look-great", words: ["feature-fox-ears"] };
+    for (const idea of [wish, wish, { shape: "look-great", words: ["feature-fin-ears"] }]) {
+      const response = await app.request("/api/v1/say", post(idea));
+      expect(response.status).toBe(200);
+    }
+    const board = wishBoardSchema.parse(await (await app.request("/api/v1/wishes")).json());
+    expect(board.looks).toEqual(board.open);
+    expect(board.looks).toEqual([
+      expect.objectContaining({ request: wish, count: 1, about: "fox ears", emoji: "🦊" }),
+    ]);
+    expect(store.topWishes(1, 10)).toHaveLength(1);
+    expect(loop.snapshot().pet.looks).toEqual(before);
+    expect(
+      loop.mailbag(5).some((letter) => letter.sentence === "You'd look great with fox ears."),
+    ).toBe(true);
+  });
+
+  it("grants a saved appearance wish once when an update adds the rule, before the pet earns it", async () => {
+    const { app, loop, store } = setUp();
+    const { world } = loop.snapshot();
+    const fins = { shape: "look-great", words: ["feature-fin-ears"] };
+    const wings = { shape: "look-great", words: ["feature-butterfly-wings"] };
+    for (const wish of [fins, wings, fins]) store.countWish(1, wish, BORN);
+    expect(store.dropStandingWishes(1, world)).toBe(0);
+    expect(store.grantWishes(1, world, BORN + 1)).toEqual([{ about: "fin ears", count: 2 }]);
+    expect(store.grantWishes(1, world, BORN + 2)).toEqual([]);
+    const board = wishBoardSchema.parse(await (await app.request("/api/v1/wishes")).json());
+    expect(board.looks.map((w) => w.request)).toEqual([wings]);
+    expect(board.granted[0]).toMatchObject({ about: "fin ears", count: 2, feature: "unearned" });
+    expect(loop.mailbag(1)[0]?.reply).toContain("hasn’t earned");
   });
 
   it("ranks open wishes by location and count, leaving other mail and old words off the board", async () => {
@@ -185,7 +224,7 @@ describe("API", () => {
     await app.request("/api/v1/say", post({ shape: "doesnt-like", words: ["here-the-rain"] }));
     const castle = (place: string) => ({ shape: "there-should-be", words: ["a-castle", place] });
     await app.request("/api/v1/say", post(castle("place-the-forest")));
-    expect(await board()).toEqual({ open: [], granted: [] });
+    expect(await board()).toEqual({ open: [], looks: [], granted: [] });
     await app.request("/api/v1/say", post({ shape: "should", words: ["build-a-snowman"] }));
     const wish = castle("place-the-desert");
     for (const address of ["203.0.113.1", "203.0.113.1", "203.0.113.2"]) {
@@ -243,7 +282,8 @@ describe("API", () => {
       now: () => BORN + 24 * 3_600_000,
       log: () => undefined,
     });
-    expect(loop.wishBoard().granted[0]?.times).toBeGreaterThan(0);
+    const visit = loop.wishBoard().granted[0];
+    expect(visit && "times" in visit ? visit.times : 0).toBeGreaterThan(0);
     expect(loop.mailbag(1)[0]?.reply).toContain("tried exploring the castle");
     expect(store.grantWishes(live.id, stored.world, BORN + 24 * 3_600_000)).toEqual([]);
   });

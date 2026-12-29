@@ -205,6 +205,13 @@ async function main() {
   if (!worldElement || !hudElement) throw new Error("index.html is missing #world or #hud");
 
   const params = new URLSearchParams(window.location.search);
+  if (params.has("local") && params.has("looks")) {
+    hudElement.hidden = true;
+    const { showLooks } = await import("./scene/look-viewer.ts");
+    await showLooks(worldElement, DEFAULT_NAME);
+    notice.done();
+    return;
+  }
   // The HUD is built before the scene exists, so its buttons call through these, which are
   // filled in once the scene is ready.
   let findPet: () => void = () => undefined;

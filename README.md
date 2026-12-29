@@ -2,13 +2,37 @@
 
 [![CI](https://github.com/WKeeganI/wubbo-virtual-pet/actions/workflows/ci.yml/badge.svg)](https://github.com/WKeeganI/wubbo-virtual-pet/actions/workflows/ci.yml)
 
-An autonomous virtual pet that lives on a website, 24/7. A wubbo has needs (hunger, energy, fun, social, hygiene), a personality, gets bored of doing the same thing, and remembers what happened to it. It decides what to do on its own. Visitors can suggest things for it, it makes up its own mind about them, and the most-wanted ones get built in updates. Once a day you can catch up on everything it got up to in its **Daily Digest**.
+[![Wubbo chasing a ball, fishing from the bank and rowing across the lake](docs/images/wubbo.gif)](https://wubbo.dev)
 
-> **Status:** early development. The pet lives 24/7 on a small server that saves it to SQLite, and you watch it live in 3D in the browser (placeholder art), on its own planet (100 m from its centre to the ground, about 628 m round) that you can walk all the way round: a small town where it was born, two lakes with beaches, forest, a desert on the far side and snow at the poles. It has a personality, gets bored, remembers its days, grows a favourite thing, has no home and roams the planet, eating wild berries, washing in springs and chatting with the birds in whatever biome it's in (or spawning its own bowl, ball and tub wherever it is), hides in the long grass, looks round any building in town, fishes, swims out into the lakes, spawns its own little boat to row on either lake, camps out wherever it is when it gets dark (a sleeping bag and a campfire; it has its own day and night), and gets a Daily Digest each night that tells the story of its day. It has weather too: a sun and moon that cross the sky, clouds that gather and drift, rain over the town, forest and lake, snow in the snow and a dry desert, and the weather changes what it does: in the rain it shelters under a bird tree or in a nearby cottage, or opens its umbrella out in the open (and camps under it on a wet night), splashes in puddles if it's playful, and plays in the snow when it's snowing. When it's indoors, a marker floats over the roof; walk in through the door to find it having a look round. Feed it or pat it and it reacts (a pat wakes it from a nap; asleep for the night, it's left be). Say something to it with the sentence builder and it replies. Every visit starts out in space, looking down at the whole little planet with a pin over the pet; press Visit and you swoop down into first person, a few steps from it, a little map in the corner shows the ground around you and points the way to it, Find (or F) takes you back to it, and Fly (or G) lets you fly about. WASD and the arrow keys (or the mouse) on a computer; on a phone, slide on the left to walk, drag on the right to look, and tap to jump. It explores the whole planet, biome by biome, drawn by wanderlust to the places it's missed. Wubbo sometimes takes the train to a biome he misses. When the train stops, walk up to the platform to ride along. Wubbo sits in the first carriage and you sit in the second.
+**[Visit Wubbo live](https://wubbo.dev)** · [How it works](#how-it-works) · [Run locally](#development)
+
+Wubbo lives on a tiny planet, even when nobody’s watching. You might find him building a sandcastle, sheltering from the rain or waiting for the train. He chooses what to do next, remembers the highlights and writes his **Daily Digest** when he goes to sleep.
+
+One Raspberry Pi runs his world around the clock. Everyone who visits sees the same Wubbo.
+
+## How Wubbo grows
+
+A swim gives his coat a little more shine. A dozen boat trips can earn him fin ears. Keep coming back to the lake and those small changes could add up to a whole new form.
+
+![Six previews of the same mint-green blob growing into Tide, Bloom, Sun, Frost, Cloud and Comet](docs/images/evolution.gif)
+
+_Evolution preview, from left to right — Tide, Bloom, Sun, Frost, Cloud and Comet._ These are possible futures for one pet. His habits decide which one he grows into. The Daily Digest explains what changed and why.
+
+## Visiting the planet
+
+Press **Visit Wubbo** to swoop down from space. Walk around the town, follow the shoreline of either lake or cross the forest to the desert. The two poles are snowy. A little map points towards Wubbo, and a marker over a roof means he’s inside.
+
+- **On a computer**, use WASD to walk, the mouse or arrow keys to look around and Space to jump. Press F to find Wubbo or G to fly.
+- **On a phone**, slide on the left to walk, drag on the right to look and tap to jump.
+- **At a station**, board when the train stops. Wubbo sometimes catches it to a biome he misses. He rides in the first carriage and you ride in the second.
+
+You can feed him, give him a pat or use the sentence builder to talk to him. A pat can wake him from a nap. Once he’s tucked in for the night, let him sleep.
 
 ## The wish board
 
 Open **Say something → Wish board**. **Most wanted** shows the ten most requested ideas and what Wubbo thinks of them. **Wish too** fills in the sentence for you. You can change it before pressing **Send**. Each visitor counts once per wish per day. Only word IDs from the list leave your browser.
+
+Choose **Looks** to suggest a feature like butterfly wings or whiskers, or support someone else's idea. Wubbo gives his opinion and the votes help me pick what to build next. Once an update adds the feature, **Granted** follows its progress. Wubbo still earns it through his habits. He can wear two small features at a time and keeps his main form as new features grow in.
 
 Place matters. The castle in the forest leaves a wish for a castle in the desert open. When an update adds what visitors asked for, the wish moves to **Granted** and the news appears in the mailbag. Wubbo decides when to try it. The board shows his experience with that activity across all locations, and his Daily Digest tells the story of discoveries and firsts.
 
@@ -16,7 +40,7 @@ Place matters. The castle in the forest leaves a wish for a castle in the desert
 
 - **The brain decides.** Every tick, each possible action gets a utility score from the pet's needs, personality, what it has learned to enjoy, how bored it is of it, and how much it longs to see somewhere new. The best one wins, and every decision keeps its score breakdown, so the simulator can show why ("hunger was 31; bored of sitting").
 - **It remembers.** Moments that felt like something (a game when bored, a pat, going hungry) go into short-term memory. When it sleeps it keeps the few that stood out and nudges how much it likes each thing it did, so over a week it grows a favourite. A playful wubbo comes to love the ball; a sociable one, the birds.
-- **Visitors shape it, code decides.** Visitors build sentences from a list of a few hundred searchable words ("Wubbo, you should build a snowman", "There should be a castle in the deep forest", "Wubbo doesn't like the rain", "You're fluffy!", "What's your favourite food?"). Only word ids are ever sent, never typed text, so nothing personal is collected. The pet forms its own opinion from its personality and what it has come to like and replies in character; the most-wanted things get built in updates. Wishes are kept as one row each with a count (a visitor counts once a day), with daily limits per visitor, so the database stays small however much people ask.
+- **Visitors shape it, code decides.** Visitors build sentences from a list of a few hundred searchable words ("Wubbo, you should build a snowman", "There should be a castle in the deep forest", "You'd look great with butterfly wings", "Wubbo doesn't like the rain", "You're fluffy!", "What's your favourite food?"). Only word ids are ever sent, never typed text, so nothing personal is collected. The pet forms its own opinion from its personality and what it has come to like and replies in character; the most-wanted things get built in updates. Wishes are kept as one row each with a count (a visitor counts once a day), with daily limits per visitor, so the database stays small however much people ask.
 - **A Daily Digest of its day.** Once a day each pet gets its own digest ("Wubbo's Daily Digest"), written by code from the day's facts: what it ate, how it slept, where it went, what it played. The digest only reports, it never changes what the pet does.
 - **The brain is pure.** No clock, no randomness and no I/O inside it: time and a seeded random number generator are passed in. The same seed and inputs always give the same pet, which makes it easy to test and replay.
 - **The server keeps it alive.** It ticks the brain once a second, saves the pet (including where its random number generator is up to, so a restart carries on exactly where it stopped), catches up on time it was switched off, and streams every change to the browser with Server-Sent Events.
@@ -53,7 +77,9 @@ pnpm format:check  # Prettier (pnpm format to fix)
 pnpm typecheck     # TypeScript
 ```
 
-The pet is saved in `data/wubbo.db`. To give it a personality, copy `wubbo.config.example.yaml` to `wubbo.config.yaml` and edit it. Add `?local` to the garden's address to run a throwaway pet in the browser instead, with a speed control (`?local&seed=42&hour=21` picks the random seed and starts at 9pm, handy for seeing night; add `&day=12` to start later on, after the first fair day, when the weather has come in,, `&biome=snow` to start in a biome, and `&personality=playful=0.5,lazy=-0.2` to give it a personality).
+To compare all six forms, open the [local evolution preview](http://localhost:5173/?local&looks) with the dev server running. Drag to turn Wubbo and use the slider to step through an example routine. Run `pnpm brain:sim --days 60 --seed 42 --quiet` to see how a simulated life actually turns out.
+
+The pet is saved in `data/wubbo.db`. To give it a personality, copy `wubbo.config.example.yaml` to `wubbo.config.yaml` and edit it. Add `?local` to the garden's address to run a throwaway pet in the browser instead, with a speed control (`?local&seed=42&hour=21` picks the random seed and starts at 9pm, handy for seeing night; add `&day=12` to start later on, after the first fair day, when the weather has come in, `&biome=snow` to start in a biome, and `&personality=playful=0.5,lazy=-0.2` to give it a personality).
 
 ### Running it on a Raspberry Pi
 
@@ -76,7 +102,7 @@ The pet lives in `~/wubbo/data` (`wubbo.db`, plus `wubbo.config.yaml` if you add
 | `GET /api/v1/feed?limit=20` | Recent log lines                                                      |
 | `GET /api/v1/memories`      | Favourite thing, likes and long-term memories                         |
 | `GET /api/v1/digests`       | Recent Daily Digests (`?limit=7`)                                     |
-| `GET /api/v1/wishes`        | Most wanted ideas and granted wishes with the pet's current opinion   |
+| `GET /api/v1/wishes`        | Top ten ideas, all open appearance wishes and the history of grants   |
 | `GET /api/v1/mailbag`       | Recent sentences, replies and granted wishes                          |
 | `POST /api/v1/say`          | Sentence shape and word IDs from the builder, rate-limited            |
 | `GET /api/v1/stream`        | Live updates (Server-Sent Events): a snapshot, then ticks and changes |

@@ -45,6 +45,22 @@ describe("the wish list", () => {
     expect(text).toMatch(/Pebble doesn't like the rain\s+9\s+30 h ago/);
   });
 
+  it("includes feature requests and the pet's opinion in the private ranking", () => {
+    const rows = [
+      {
+        shape: "look-great",
+        words: ["feature-a-striped-tail"],
+        count: 7,
+        lastAskedAt: NOW,
+        grantedAt: null,
+      },
+    ];
+    const pet = createPet({ name: "Wubbo", personality: { playful: 1 } });
+    expect(formatWishes(rows, pet, world, NOW)).toMatch(
+      /You'd look great with a striped tail\s+7\s+0 min ago\s+loves it/,
+    );
+  });
+
   it("marks wishes that have come true", () => {
     const text = formatWishes(
       [{ shape: "should", words: ["fly-a-kite"], count: 3, lastAskedAt: NOW, grantedAt: NOW }],

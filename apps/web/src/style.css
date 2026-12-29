@@ -763,8 +763,26 @@ canvas.looking {
   background: #ecf4f3;
 }
 
+.wish-board h3 {
+  margin: 14px 0 8px;
+  font-size: 0.92rem;
+}
+
+.wish-ideas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wish-ideas button {
+  padding: 8px 11px;
+  background: #f3f8ff;
+  box-shadow: inset 0 0 0 1px #d6e6f2;
+}
+
 .wish-choices button {
-  flex: 1;
+  flex: 1 0 auto;
+  padding-inline: 6px;
   background: transparent;
   box-shadow: none;
   color: #365550;
@@ -864,6 +882,10 @@ canvas.looking {
 }
 
 @media (max-width: 450px) {
+  .wish-choices button {
+    font-size: 0.82rem;
+    padding-inline: 3px;
+  }
   .wish-list li {
     gap: 7px;
     padding-inline: 0;

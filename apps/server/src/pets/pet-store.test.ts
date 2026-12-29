@@ -38,6 +38,7 @@ const ended = (toMs: number, day = 1, fromMs = 0): BrainEvent => ({
     topQuestion: null,
     spotted: [],
     granted: [],
+    changes: [],
   },
 });
 
@@ -48,6 +49,24 @@ function freshStore() {
 }
 
 describe("pet store", () => {
+  it("saves the current form, earlier traits and a partly grown feature across restarts", () => {
+    const store = freshStore();
+    const pet = store.create(
+      createNewPet({ name: "Wubbo", seed: 42, personality: {}, nowMs: NOW }),
+      NOW,
+    );
+    const looks = {
+      ...pet.state.looks,
+      nights: 18,
+      growth: { tide: 7, sun: 4 },
+      form: "tide",
+      features: [{ kind: "sun", stage: 2 }],
+      pastFeatures: ["bloom"],
+    } as const;
+    store.save({ ...pet, state: { ...pet.state, looks } }, [], NOW + 1000);
+    expect(store.loadFirst()?.state.looks).toEqual(looks);
+  });
+
   it("has no pet until one is created", () => {
     expect(freshStore().loadFirst()).toBeNull();
   });
@@ -214,6 +233,7 @@ describe("Daily Digests", () => {
         topQuestion: null,
         spotted: [],
         granted: [],
+        changes: [],
       },
     };
     store.save(pet, [dayEnded], NOW);
