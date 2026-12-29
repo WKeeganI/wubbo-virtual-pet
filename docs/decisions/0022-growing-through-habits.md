@@ -17,6 +17,12 @@ From the fourteenth night, a path can transform Wubbo if it has shaped him at le
 
 The save holds the form, growth, features and counters alongside the rest of the pet. Older saves open as the original blob. Past boat trips still count because the pet already remembers them. We start measuring time in the desert with this update.
 
+## When forms collide
+
+After the first transformation, keep the last ten daily winners in the save. Days without a qualifying habit leave that list alone. A different path that wins at least six times gives Wubbo a hybrid form. Six is a strict majority, so two partners cannot qualify together. When the partner falls below six wins, the original silhouette returns. The digest records both changes. A rolling history lets long-lived pets change even after their lifetime growth counters reach ten.
+
+The pair determines the silhouette, with the original path contributing most of the coat colour. Small earned features stay separate. The hybrid is derived from the saved history so it needs no second form field. Pets saved before this update start with an empty history and keep their existing form.
+
 ## Adding activities
 
 For each new activity, decide what trace it leaves on Wubbo. Add its action ID and weight to the appropriate path in `packages/brain/src/evolution.ts`, or give it a new path. A weight of 0.5 means doing it twice in one day earns one point towards that habit. Test the action and the explanation in the digest.

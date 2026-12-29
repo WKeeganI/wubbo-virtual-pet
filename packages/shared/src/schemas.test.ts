@@ -50,7 +50,12 @@ describe("brain schemas", () => {
       looks: { ...pet.looks, form: "sun", growth: { sun: 8 }, features: [feature] },
     };
     expect(petStateSchema.parse(viaJson(evolved))).toEqual(evolved);
+    const old = { ...evolved, looks: without(evolved.looks, "recentHabits") };
+    expect(petStateSchema.parse(old)).toEqual(evolved);
     for (const invalid of [
+      { recentHabits: ["unknown"] },
+      { recentHabits: Array<string>(11).fill("tide") },
+      { form: null, recentHabits: ["sun"] },
       { growth: { sun: 99 } },
       { form: "unknown" },
       { features: [feature, feature] },

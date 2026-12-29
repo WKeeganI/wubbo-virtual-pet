@@ -57,8 +57,9 @@ describe("pet store", () => {
     );
     const looks = {
       ...pet.state.looks,
-      nights: 18,
-      growth: { tide: 7, sun: 4 },
+      nights: 20,
+      growth: { tide: 7, sun: 6 },
+      recentHabits: ["sun", "sun", "sun", "sun", "sun", "sun"],
       form: "tide",
       features: [{ kind: "sun", stage: 2 }],
       pastFeatures: ["bloom"],

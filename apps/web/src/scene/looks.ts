@@ -1,4 +1,5 @@
 import {
+  collisionOf,
   FORMS,
   NEWBORN_LOOKS,
   GROWTH_NIGHTS,
@@ -7,6 +8,8 @@ import {
   type Looks,
 } from "@wubbo/brain";
 import * as THREE from "three/webgpu";
+import { oval, star } from "./coat-parts.ts";
+import { hybrid } from "./hybrids.ts";
 import { mergedMesh, type Part } from "./paint.ts";
 
 const mint = new THREE.Color("#7fd6c2");
@@ -18,45 +21,6 @@ const coats: Record<Form, string> = {
   cloud: "#ecb6d3",
   comet: "#a796ed",
 };
-
-/** A soft oval in the blob's local frame, front facing +z. */
-function oval(
-  colour: string,
-  x: number,
-  y: number,
-  z: number,
-  w: number,
-  h: number,
-  d: number,
-  angle = 0,
-): Part {
-  return {
-    colour,
-    geometry: new THREE.SphereGeometry(1, 16, 12).scale(w, h, d).rotateZ(angle).translate(x, y, z),
-  };
-}
-
-function star(x: number, y: number, z: number, r: number): Part {
-  const shape = new THREE.Shape();
-  for (let i = 0; i < 10; i++) {
-    const a = (i * Math.PI) / 5;
-    const length = i % 2 === 0 ? r : 0.49 * r;
-    const px = Math.sin(a) * length;
-    const py = Math.cos(a) * length;
-    if (i === 0) shape.moveTo(px, py);
-    else shape.lineTo(px, py);
-  }
-  shape.closePath();
-  return {
-    colour: "#ffe888",
-    geometry: new THREE.ExtrudeGeometry(shape, {
-      depth: r * 0.16,
-      bevelThickness: r * 0.09,
-      bevelSize: r * 0.07,
-      bevelSegments: 3,
-    }).translate(x, y, z),
-  };
-}
 
 const sides = [-1, 1];
 const cream = "#fff3d4";
@@ -262,7 +226,13 @@ export function appearance(looks: Looks) {
     colour.lerp(new THREE.Color(coats[key]), strength(key) * 0.55);
   }
   if (form) colour.lerp(new THREE.Color(coats[form]), 0.83);
+  const collision = collisionOf(looks);
+  if (collision) {
+    const [a, b] = collision.pair;
+    colour.lerp(new THREE.Color(coats[a === form ? b : a]), 0.32);
+  }
   return {
+    collision,
     colour,
     size: 1 + 0.09 * strength("comet") + (form ? 0.055 : 0),
     roundness: 1 + 0.11 * strength("cloud"),
@@ -317,7 +287,10 @@ export function createLooks(body: THREE.Group, skin: THREE.MeshStandardMaterial)
       fluff.scale.setScalar(scale);
       fluff.position.y = 0.53 * (1 - scale);
     }
+    const mix = style.collision;
     for (const { kind, stage } of looks.features) {
+      // A Tide hybrid already has full-size fin ears. Keep the earned pair for later.
+      if (kind === "tide" && mix?.pair.some((path) => path === kind)) continue;
       const part = show(kind, () => feature(kind));
       const amount = stage / GROWTH_NIGHTS;
       // Sink new features into the coat so the points of attachment stay put.
@@ -331,7 +304,8 @@ export function createLooks(body: THREE.Group, skin: THREE.MeshStandardMaterial)
       }
     }
     const form = looks.form;
-    if (form) show("form-" + form, () => grown(form));
+    if (mix) show("hybrid-" + mix.name, () => hybrid(mix.name));
+    else if (form) show("form-" + form, () => grown(form));
     return style;
   };
 }

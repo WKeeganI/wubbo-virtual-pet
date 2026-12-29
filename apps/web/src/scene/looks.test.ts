@@ -1,11 +1,78 @@
-import { createPet, createStarterWorld, FIRST_EVOLUTION, FORMS, NEWBORN_LOOKS } from "@wubbo/brain";
-import { Box3, Mesh } from "three/webgpu";
+import {
+  COLLISIONS,
+  COLLISION_WINS,
+  createPet,
+  createStarterWorld,
+  FIRST_EVOLUTION,
+  FORMS,
+  NEWBORN_LOOKS,
+} from "@wubbo/brain";
+import { Box3, Group, Mesh, MeshStandardMaterial } from "three/webgpu";
 import { describe, expect, it } from "vitest";
 import { previewNights } from "../sim/look-preview.ts";
-import { appearance } from "./looks.ts";
+import { appearance, createLooks } from "./looks.ts";
 import { createPetMesh } from "./pet-mesh.ts";
 
 describe("Wubbo's model", () => {
+  it("uses the big Waterlily fins in place of the small pair until the mix fades", () => {
+    const body = new Group();
+    const dress = createLooks(body, new MeshStandardMaterial());
+    const mixed = previewNights("bloom", "tide").at(-1);
+    if (!mixed) throw new Error("Missing Waterlily");
+    const original = { ...mixed, recentHabits: [] };
+    const visible = () => {
+      const parts: string[] = [];
+      body.traverseVisible((part) => {
+        if (part instanceof Mesh) parts.push(part.uuid);
+      });
+      return parts;
+    };
+    dress(original);
+    const before = visible();
+    dress(mixed);
+    const during = visible();
+    expect(during.length).toBe(before.length - 1);
+    dress(original);
+    expect(visible()).toEqual(before);
+  });
+
+  it("earns all fifteen hybrids in either order and keeps the original coat recognisable", () => {
+    const model = createPetMesh();
+    const pet = createPet({ name: "Wubbo" });
+    const pairs = new Set<string>();
+    for (const first of FORMS) {
+      for (const second of FORMS) {
+        if (first === second) continue;
+        const nights = previewNights(first, second);
+        expect(nights).toHaveLength(FIRST_EVOLUTION + COLLISION_WINS + 1);
+        const almost = nights.at(-2);
+        const mixed = nights.at(-1);
+        const reverse = previewNights(second, first).at(-1);
+        if (!mixed || !almost || !reverse) throw new Error("Missing preview nights");
+        expect(appearance(almost).collision).toBeNull();
+        const { collision, colour } = appearance(mixed);
+        if (!collision) throw new Error("Missing mix " + first + " + " + second);
+        expect(mixed.form).toBe(first);
+        expect(collision.pair).toContain(first);
+        expect(collision.pair).toContain(second);
+        expect(appearance(reverse).collision).toBe(collision);
+        expect(appearance(reverse).colour.getHex()).not.toBe(colour.getHex());
+        pairs.add(collision.name);
+        model.animate({ ...pet, looks: mixed }, 0.8, 1);
+        model.group.updateMatrixWorld(true);
+        const box = new Box3();
+        model.group.traverseVisible((part) => {
+          if (part instanceof Mesh) box.expandByObject(part, true);
+        });
+        expect(box.max.y).toBeGreaterThan(1);
+        expect(box.max.y).toBeLessThan(1.9);
+        expect(box.max.x).toBeLessThan(1.5);
+      }
+    }
+    expect(pairs.size).toBe((FORMS.length * (FORMS.length - 1)) / 2);
+    expect(COLLISIONS).toHaveLength(pairs.size);
+  });
+
   it("starts mint green and has a distinct mature coat for every path", () => {
     expect(appearance(NEWBORN_LOOKS).colour.getHexString()).toBe("7fd6c2");
     const colours = new Set<string>();

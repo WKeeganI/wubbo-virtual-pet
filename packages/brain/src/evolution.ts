@@ -9,9 +9,13 @@ export const GROWTH_NIGHTS = 4;
 export const MAX_TRAIT = 10;
 export const FIRST_EVOLUTION = 14;
 const MIN_WINS = 6;
+export const HABIT_WINDOW = 10;
+export const COLLISION_WINS = 6;
 
 export interface Looks {
   readonly form: Form | null;
+  /** Strongest qualifying habits since the first evolution, oldest first. */
+  readonly recentHabits: readonly Form[];
   readonly nights: number;
   /** How often each habit shaped the pet. New paths start at zero even in older saves. */
   readonly growth: Readonly<Partial<Record<Form, number>>>;
@@ -30,12 +34,49 @@ export function featureStatus(looks: Looks, feature: Form) {
 
 export const NEWBORN_LOOKS: Looks = {
   form: null,
+  recentHabits: [],
   nights: 0,
   growth: {},
   features: [],
   pastFeatures: [],
   desertSeconds: 0,
 };
+
+/** Both orders share a silhouette. The first form still sets the base coat. */
+// 'satisfies' checks each pair against Form while 'as const' keeps the names as literal types.
+export const COLLISIONS = [
+  { pair: ["tide", "bloom"], name: "Waterlily", result: "a lily crown and leafy fins" },
+  { pair: ["tide", "sun"], name: "Lagoon", result: "coral fins and a golden sun crest" },
+  { pair: ["tide", "frost"], name: "Glacier", result: "icy fins and crystal horns" },
+  { pair: ["tide", "cloud"], name: "Seafoam", result: "a frothy collar and wave fins" },
+  { pair: ["tide", "comet"], name: "Starfish", result: "starry fins and a comet tail" },
+  { pair: ["bloom", "sun"], name: "Sunflower", result: "a sunflower mane and green leaves" },
+  { pair: ["bloom", "frost"], name: "Snowdrop", result: "a snowy flower and crystal leaves" },
+  { pair: ["bloom", "cloud"], name: "Clover", result: "floppy ears and a clover crown" },
+  { pair: ["bloom", "comet"], name: "Starbloom", result: "a star flower and leafy wings" },
+  { pair: ["sun", "frost"], name: "Solstice", result: "a sunset mane and ice horns" },
+  { pair: ["sun", "cloud"], name: "Honey", result: "a fluffy golden mane and soft ears" },
+  { pair: ["sun", "comet"], name: "Solar Flare", result: "fiery wings and a star-tipped tail" },
+  { pair: ["frost", "cloud"], name: "Flurry", result: "a snowy collar and frosted ears" },
+  { pair: ["frost", "comet"], name: "Aurora", result: "crystal wings and a shimmering star tail" },
+  { pair: ["cloud", "comet"], name: "Nebula", result: "cloud-puff wings and a star crown" },
+] as const satisfies readonly { pair: readonly [Form, Form]; name: string; result: string }[];
+
+export type Collision = (typeof COLLISIONS)[number];
+
+/** A strict majority means only one other habit can qualify, even in a full window. */
+export function collisionOf({ form, recentHabits }: Looks): Collision | null {
+  if (!form || recentHabits.length < COLLISION_WINS) return null;
+  const partner = FORMS.find(
+    (kind) => kind !== form && recentHabits.filter((h) => h === kind).length >= COLLISION_WINS,
+  );
+  if (!partner) return null;
+  return (
+    COLLISIONS.find(
+      ({ pair: [a, b] }) => (a === form && b === partner) || (b === form && a === partner),
+    ) ?? null
+  );
+}
 
 interface Path {
   readonly name: string;
@@ -185,6 +226,30 @@ export function evolve(before: Looks, today: Today, boatTrips: number) {
       );
     }
   }
-  const looks: Looks = { form, nights, growth, features, pastFeatures, desertSeconds };
+  const recentHabits =
+    before.form && habit
+      ? [...before.recentHabits, habit].slice(-HABIT_WINDOW)
+      : before.recentHabits;
+  const looks: Looks = {
+    form,
+    nights,
+    growth,
+    features,
+    pastFeatures,
+    desertSeconds,
+    recentHabits,
+  };
+  const previous = collisionOf(before);
+  const current = collisionOf(looks);
+  if (current !== previous && form && habit) {
+    if (current)
+      changes.unshift(
+        `After ${PATHS[habit].habit}, ${PATHS[form].name} and ${PATHS[habit].name} combined into ${current.name} with ${current.result}!`,
+      );
+    else if (previous)
+      changes.unshift(
+        `With a shift towards ${PATHS[habit].habit}, ${previous.name} faded and the ${PATHS[form].name} form returned.`,
+      );
+  }
   return { looks, changes };
 }

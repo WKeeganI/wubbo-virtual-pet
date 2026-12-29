@@ -18,6 +18,10 @@ A swim gives his coat a little more shine. A dozen boat trips can earn him fin e
 
 _Evolution preview, from left to right — Tide, Bloom, Sun, Frost, Cloud and Comet._ These are possible futures for one pet. His habits decide which one he grows into. The Daily Digest explains what changed and why.
 
+**When forms collide**, Wubbo keeps his first form and can grow into one of 15 hybrids. A Bloom who takes to the lake can become Waterlily, with leafy fins and a pink lily crown. A Frost who loves travelling can become Aurora, with crystal wings and a star tail.
+
+After his first evolution, Wubbo remembers the strongest habit from each of his last ten active days. If a different habit leads on six of them, the two forms combine. Days without a strong habit don't count. When the mix fades, his original form shows again. Try **Mix with** in the local evolution preview to see each pairing.
+
 ## Visiting the planet
 
 Press **Visit Wubbo** to swoop down from space. Walk around the town, follow the shoreline of either lake or cross the forest to the desert. The two poles are snowy. A little map points towards Wubbo, and a marker over a roof means he’s inside.

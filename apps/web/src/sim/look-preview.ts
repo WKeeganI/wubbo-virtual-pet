@@ -1,6 +1,7 @@
 import {
   createPet,
   createStarterWorld,
+  COLLISION_WINS,
   evolve,
   FIRST_EVOLUTION,
   NEWBORN_LOOKS,
@@ -38,14 +39,20 @@ function routine(path: Form): Today {
   }
 }
 
-export function previewNights(path: Form): Looks[] {
+export function previewNights(path: Form, partner?: Form): Looks[] {
   const days = [NEWBORN_LOOKS];
-  const today = routine(path);
   let looks = NEWBORN_LOOKS;
-  for (let i = 1; i <= FIRST_EVOLUTION; i++) {
-    looks = evolve(looks, today, path === "tide" ? 4 * i : 0).looks;
-    days.push(looks);
+  let trips = 0;
+  function spendNights(kind: Form, count: number) {
+    const today = routine(kind);
+    for (let i = 0; i < count; i++) {
+      if (kind === "tide") trips += 4;
+      looks = evolve(looks, today, trips).looks;
+      days.push(looks);
+    }
   }
+  spendNights(path, FIRST_EVOLUTION);
+  if (partner && partner !== path) spendNights(partner, COLLISION_WINS);
   return days;
 }
 

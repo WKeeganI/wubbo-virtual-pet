@@ -1,4 +1,13 @@
-import { createPet, FIRST_EVOLUTION, FORMS, PATHS, type Form } from "@wubbo/brain";
+import {
+  collisionOf,
+  COLLISION_WINS,
+  createPet,
+  FIRST_EVOLUTION,
+  FORMS,
+  PATHS,
+  type Form,
+  type Looks,
+} from "@wubbo/brain";
 import * as THREE from "three/webgpu";
 import { element } from "../hud/element.ts";
 import { createSoundControl } from "../audio/sound-control.ts";
@@ -28,6 +37,11 @@ export async function showLooks(root: HTMLElement, name: string) {
   );
   const paths = element("nav");
   paths.setAttribute("aria-label", "Forms");
+  const mix = element("label", "mix", "Mix with");
+  const partnerSelect = element("select");
+  partnerSelect.append(new Option("None", ""));
+  for (const kind of FORMS) partnerSelect.append(new Option(PATHS[kind].name, kind));
+  mix.append(partnerSelect);
   const stage = element("div", "turntable");
   const controls = element("section");
   const title = element("h2");
@@ -39,6 +53,11 @@ export async function showLooks(root: HTMLElement, name: string) {
   slider.value = slider.max;
   slider.setAttribute("aria-label", "Nights of growth");
   const steps = element("div", "stages");
+  const hybridStep = element("button", undefined, "Hybrid");
+  hybridStep.addEventListener("click", () => {
+    slider.value = slider.max;
+    draw();
+  });
   for (const [night, text] of [
     [0, "Newborn"],
     [5, "Growing"],
@@ -51,6 +70,7 @@ export async function showLooks(root: HTMLElement, name: string) {
     });
     steps.append(skip);
   }
+  steps.append(hybridStep);
   const tools = element("div", "preview-tools");
   const movement = element("div", "movement");
   const pause = element("button");
@@ -60,7 +80,7 @@ export async function showLooks(root: HTMLElement, name: string) {
   expressions.setAttribute("role", "group");
   expressions.setAttribute("aria-label", "Expressions");
   controls.append(title, detail, slider, steps, expressions);
-  root.append(header, paths, stage, tools, controls);
+  root.append(header, paths, mix, stage, tools, controls);
   const scene = new THREE.Scene();
   const renderer = new THREE.WebGPURenderer({ antialias: true, alpha: true });
   await renderer.init();
@@ -81,7 +101,22 @@ export async function showLooks(root: HTMLElement, name: string) {
   );
   scene.add(water);
   let path: Form = "bloom";
-  let days = previewNights(path);
+  let partner: Form | undefined;
+  let days: Looks[];
+  function chooseRoutine() {
+    for (const choice of partnerSelect.options) choice.disabled = choice.value === path;
+    if (partnerSelect.value === path) partnerSelect.value = "";
+    partner = FORMS.find((kind) => kind === partnerSelect.value);
+    days = previewNights(path, partner);
+    slider.max = String(days.length - 1);
+    hybridStep.hidden = !partner;
+  }
+  chooseRoutine();
+  partnerSelect.addEventListener("change", () => {
+    chooseRoutine();
+    slider.value = slider.max;
+    draw();
+  });
   let yaw = -0.24;
   let turn = 0;
   const samples = previewPoses(name);
@@ -118,7 +153,18 @@ export async function showLooks(root: HTMLElement, name: string) {
         : looks.form
           ? "After " + info.habit + ", " + pet.name + " grew " + info.result + "."
           : "A little more " + info.name + " each night from " + info.habit + ".";
+    const hybrid = collisionOf(looks);
+    if (partner && night > FIRST_EVOLUTION) {
+      const second = PATHS[partner];
+      const count = night - FIRST_EVOLUTION;
+      title.textContent =
+        (hybrid?.name ?? info.name + " + " + second.name) + " · Night " + String(night);
+      detail.textContent = hybrid
+        ? `${info.name} + ${second.name} · After ${second.habit}, ${pet.name} grew ${hybrid.result}.`
+        : `${second.name} has led for ${String(count)} of the ${String(COLLISION_WINS)} days needed for a hybrid.`;
+    }
     root.style.setProperty("--tint", palette[path]);
+    root.style.setProperty("--second", palette[partner && hybrid ? partner : path]);
     for (const child of paths.children)
       child.setAttribute("aria-pressed", String(child.textContent === info.name));
     dirty = true;
@@ -186,7 +232,7 @@ export async function showLooks(root: HTMLElement, name: string) {
     button.style.setProperty("--dot", palette[key]);
     button.addEventListener("click", () => {
       path = key;
-      days = previewNights(key);
+      chooseRoutine();
       draw();
     });
     paths.append(button);

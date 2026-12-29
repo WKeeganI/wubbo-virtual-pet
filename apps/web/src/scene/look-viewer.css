@@ -6,9 +6,10 @@
   padding: clamp(16px, 4vh, 48px) 16px;
   text-align: center;
   background: radial-gradient(
-    ellipse at 50% 46%,
+    ellipse at 34% 44%,
     #fffdf7 5%,
-    color-mix(in srgb, var(--tint) 29%, white) 87%
+    color-mix(in srgb, var(--tint) 22%, white) 55%,
+    color-mix(in srgb, var(--second) 36%, white) 96%
   );
   color: #223846;
 }
@@ -51,6 +52,22 @@
 .look-viewer nav button[aria-pressed="true"] {
   background: #213744;
   color: white;
+}
+.look-viewer .mix {
+  margin-top: 9px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 0.86rem;
+  font-weight: 650;
+}
+.look-viewer .mix select {
+  font: inherit;
+  background: #ffffffdf;
+  color: inherit;
+  border: 1px solid #24485638;
+  border-radius: 16px;
+  padding: 5px 12px;
 }
 .turntable {
   flex: 1;

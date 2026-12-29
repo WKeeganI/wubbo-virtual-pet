@@ -3,6 +3,9 @@ import { observe } from "./day.ts";
 import { writeDigest } from "./digest-story.ts";
 import { newDay, type Today } from "./digest.ts";
 import {
+  collisionOf,
+  COLLISION_WINS,
+  HABIT_WINDOW,
   evolve,
   FIRST_EVOLUTION,
   FORMS,
@@ -36,6 +39,53 @@ function repeat(today: Today, nights: number, start: Looks = NEWBORN_LOOKS) {
 }
 
 describe("evolution", () => {
+  it("keeps the first form and only combines it after six more qualifying days", () => {
+    const frost = repeat(snowy, FIRST_EVOLUTION);
+    expect(frost.recentHabits).toEqual([]);
+    const almost = repeat(swim, COLLISION_WINS - 1, frost);
+    expect(collisionOf(almost)).toBeNull();
+    const glacier = evolve(repeat(day, 12, almost), swim, 0);
+    expect(glacier.looks.form).toBe("frost");
+    expect(collisionOf(glacier.looks)?.name).toBe("Glacier");
+    expect(glacier.changes[0]).toContain("swimming and boating");
+    expect(glacier.changes[0]).toContain("Glacier");
+    expect(evolve(glacier.looks, swim, 0).changes.join(" ")).not.toContain("Glacier");
+    expect(collisionOf(repeat(day, 30, glacier.looks))?.name).toBe("Glacier");
+  });
+
+  it("lets an old habit fade, then earns another mix even when growth has capped", () => {
+    const frost = repeat(snowy, 20);
+    const glacier = repeat(swim, 25, frost);
+    expect(glacier.recentHabits).toHaveLength(HABIT_WINDOW);
+    const split = evolve(repeat(snowy, 4, glacier), snowy, 0);
+    expect(collisionOf(split.looks)).toBeNull();
+    expect(split.changes[0]).toContain("Glacier faded");
+    const forest = { ...day, biomeSeconds: { forest: 6 * 3600 } };
+    expect(collisionOf(repeat(forest, 6, split.looks))?.name).toBe("Snowdrop");
+    expect(collisionOf(repeat(swim, 6, split.looks))?.name).toBe("Glacier");
+    expect(glacier.form).toBe("frost");
+    expect(collisionOf(glacier)?.name).toBe("Glacier");
+  });
+
+  it("counts nonconsecutive days and reports the mix in that night's digest", () => {
+    const frost = repeat(snowy, FIRST_EVOLUTION);
+    const looks = repeat(swim, 2, repeat(snowy, 4, repeat(swim, 3, frost)));
+    const pet = { ...createPet({ name: "Wubbo" }), looks, today: swim };
+    const bedtime = 23 * 3600_000;
+    const sleep = {
+      type: "started",
+      actionId: "sleep",
+      atMs: bedtime,
+      objectId: null,
+      label: "sleeping",
+    } as const;
+    const result = observe(pet, [sleep], bedtime, DEFAULT_TUNING);
+    const ended = result.events.find((event) => event.type === "dayEnded");
+    if (!ended) throw new Error("No digest");
+    expect(writeDigest(ended.digest, pet.name)).toContain("Glacier");
+    expect(collisionOf(result.state.looks)?.name).toBe("Glacier");
+  });
+
   it("grows slowly before the first transformation, then keeps its identity", () => {
     const early = repeat(snowy, FIRST_EVOLUTION - 1);
     expect(early.form).toBeNull();

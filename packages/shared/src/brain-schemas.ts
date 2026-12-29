@@ -3,6 +3,7 @@ import {
   FORMS,
   FEATURE_LIMIT,
   GROWTH_NIGHTS,
+  HABIT_WINDOW,
   MAX_TRAIT,
   NEWBORN_LOOKS,
   type Looks,
@@ -361,6 +362,7 @@ const trait = z.int().min(0).max(MAX_TRAIT);
 const looksSchema: z.ZodType<Looks> = z
   .strictObject({
     form: z.enum(FORMS).nullable(),
+    recentHabits: z.array(z.enum(FORMS)).max(HABIT_WINDOW).default([]),
     nights: z.int().nonnegative(),
     growth: z.partialRecord(z.enum(FORMS), trait),
     desertSeconds: z.number().nonnegative(),
@@ -374,7 +376,8 @@ const looksSchema: z.ZodType<Looks> = z
       )
       .max(FEATURE_LIMIT),
   })
-  .refine(({ features, pastFeatures }) => {
+  .refine(({ features, pastFeatures, recentHabits, form }) => {
+    if (!form && recentHabits.length) return false;
     const earned = [...pastFeatures, ...features.map((part) => part.kind)];
     return new Set(earned).size === earned.length;
   });
