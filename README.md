@@ -26,6 +26,8 @@ Press **Visit Wubbo** to swoop down from space. Walk around the town, follow the
 - **On a phone**, slide on the left to walk, drag on the right to look and tap to jump.
 - **At a station**, board when the train stops. Wubbo sometimes catches it to a biome he misses. He rides in the first carriage and you ride in the second.
 
+Watch for little thought bubbles. An apple means he’s hungry, a crescent moon means he’s tired and a question mark means he’s curious. Sparkles go with happy moments, and an exclamation mark pops up when he discovers something new.
+
 You can feed him, give him a pat or use the sentence builder to talk to him. A pat can wake him from a nap. Once he’s tucked in for the night, let him sleep.
 
 ## The wish board

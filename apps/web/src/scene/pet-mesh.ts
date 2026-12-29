@@ -1,6 +1,7 @@
 import type { PetState } from "@wubbo/brain";
 import * as THREE from "three/webgpu";
 import { createBoat, SEAT, strokeAt } from "./boat.ts";
+import { createEmote, emoteAt } from "./emotes.ts";
 import { playBounce, advanceGait, footAt, STANDING, waddle } from "./gait.ts";
 import { discovered, expressionAt, moodOf, sleepLetter } from "./expressions.ts";
 import { createFace } from "./pet-face.ts";
@@ -58,6 +59,7 @@ export function createPetMesh(): PetMesh {
   const dress = createLooks(body, skin);
 
   const express = createFace(body, skin);
+  const emote = createEmote(rider);
   const shoes = [-1, 1].map((side) => {
     const foot = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 8), skin);
     foot.scale.set(1, 0.5, 1.3);
@@ -247,6 +249,12 @@ export function createPetMesh(): PetMesh {
       pose.eyesOpen += (goal.eyesOpen - pose.eyesOpen) * ease;
 
       body.position.y = pose.hop + walk.rise;
+      // Travel can share the curious face with exploring. Save the question for a closer look.
+      const travelling = walking || stroke !== null;
+      emote(
+        mood === "curious" && travelling ? null : emoteAt(mood, t, reaction?.kind, age),
+        body.position.y,
+      );
       feet.position.y = pose.hop;
       for (const { side, foot } of shoes) {
         const step = footAt(gait, side);

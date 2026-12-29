@@ -66,7 +66,7 @@ export async function showLooks(root: HTMLElement, name: string) {
   stage.append(renderer.domElement);
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 20);
   camera.position.set(0, 1.45, 5);
-  let focusHeight = 0.88;
+  let focusHeight = 1.01;
   const light = new THREE.DirectionalLight("#fff6e7", 2.1);
   light.position.set(-3, 5, 4);
   const rim = new THREE.DirectionalLight("#f1f6ff", 2.2);
@@ -123,7 +123,7 @@ export async function showLooks(root: HTMLElement, name: string) {
     state = { ...(sample?.state ?? pet), looks };
     water.visible =
       state.activity.kind === "performing" && state.activity.commitment.action.id === "row";
-    focusHeight = water.visible ? 0.55 : 0.88;
+    focusHeight = water.visible ? 0.55 : 1.01;
     camera.position.y = focusHeight + (water.visible ? 1.16 : 0.57);
     camera.lookAt(0, focusHeight, 0);
     fit();
@@ -202,7 +202,8 @@ export async function showLooks(root: HTMLElement, name: string) {
     const w = stage.clientWidth;
     const h = stage.clientHeight;
     if (!w || !h) return;
-    const scale = water.visible ? Math.min(w / 4.82, h / 3.1) : Math.min(w / 2.82, h / 2.24);
+    // Leave room for the thought bubble above a fully grown pet mid-hop.
+    const scale = water.visible ? Math.min(w / 4.82, h / 3.1) : Math.min(w / 3.03, h / 2.44);
     stage.style.setProperty("--ground", String(focusHeight * scale) + "px");
     camera.left = -w / (2 * scale);
     camera.right = -camera.left;
