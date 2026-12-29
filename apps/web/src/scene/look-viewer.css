@@ -122,3 +122,59 @@
     padding: 8px 9px;
   }
 }
+
+.preview-tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.preview-tools button {
+  min-width: 72px;
+  background: #ffffffbf;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.expressions {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  border-top: 1px solid #2448561a;
+  padding-top: 12px;
+  margin: 4px 0;
+  gap: 6px;
+}
+
+.expressions button {
+  font-size: 0.85rem;
+  padding: 9px 2px;
+  font-weight: 600;
+}
+
+.expressions button[aria-pressed="true"] {
+  background: #235f62;
+}
+
+@media (max-width: 540px), (max-height: 775px) {
+  #world.look-viewer {
+    padding: 12px;
+  }
+  .look-viewer h1 {
+    margin: 3px 0 10px;
+  }
+  .look-viewer section {
+    margin-top: 10px;
+    padding: 12px;
+  }
+  .look-viewer p {
+    margin: 5px auto;
+    font-size: 0.85rem;
+  }
+  .expressions {
+    padding-top: 8px;
+    gap: 4px;
+  }
+  .expressions button {
+    font-size: 0.78rem;
+  }
+}

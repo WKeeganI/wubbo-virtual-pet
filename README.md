@@ -77,7 +77,7 @@ pnpm format:check  # Prettier (pnpm format to fix)
 pnpm typecheck     # TypeScript
 ```
 
-To compare all six forms, open the [local evolution preview](http://localhost:5173/?local&looks) with the dev server running. Drag to turn Wubbo and use the slider to step through an example routine. Run `pnpm brain:sim --days 60 --seed 42 --quiet` to see how a simulated life actually turns out.
+To compare all six forms, open the [local evolution preview](http://localhost:5173/?local&looks) with the dev server running. Drag to turn Wubbo and use the slider to step through an example routine. Pick an expression to watch him react, or pause to inspect a pose. The preview uses a throwaway pet and starts paused if you prefer reduced motion. Run `pnpm brain:sim --days 60 --seed 42 --quiet` to see how a simulated life actually turns out.
 
 The pet is saved in `data/wubbo.db`. To give it a personality, copy `wubbo.config.example.yaml` to `wubbo.config.yaml` and edit it. Add `?local` to the garden's address to run a throwaway pet in the browser instead, with a speed control (`?local&seed=42&hour=21` picks the random seed and starts at 9pm, handy for seeing night; add `&day=12` to start later on, after the first fair day, when the weather has come in, `&biome=snow` to start in a biome, and `&personality=playful=0.5,lazy=-0.2` to give it a personality).
 

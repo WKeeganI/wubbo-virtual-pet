@@ -1,12 +1,16 @@
 import {
+  createPet,
+  createStarterWorld,
   evolve,
   FIRST_EVOLUTION,
   NEWBORN_LOOKS,
   newDay,
   type Form,
   type Looks,
+  type PetState,
   type Today,
 } from "@wubbo/brain";
+import type { Reaction } from "../scene/reactions.ts";
 
 /** Sample routines for the local viewer. Reuse the real growth rules without running a month of pathfinding. */
 function routine(path: Form): Today {
@@ -43,4 +47,35 @@ export function previewNights(path: Form): Looks[] {
     days.push(looks);
   }
   return days;
+}
+
+/** Use real activities and needs so the preview exercises the same choices as the planet. */
+export function previewExpressions(name: string) {
+  const pet = createPet({ name, needs: { fun: 50 } });
+  const world = createStarterWorld();
+  function doing(id: string): PetState {
+    const action = world.freeActions.find((a) => a.id === id);
+    if (!action) throw new Error("Missing preview activity " + id);
+    return {
+      ...pet,
+      activity: {
+        kind: "performing",
+        remainingSeconds: action.durationSeconds,
+        commitment: { action, target: pet.position, path: [], objectId: null },
+      },
+    };
+  }
+  function example(label: string, state = pet, reaction: Reaction | null = null) {
+    return { label, state, reaction };
+  }
+  return [
+    example("Happy", createPet({ name })),
+    example("Curious", doing("wander")),
+    example("Hungry", createPet({ name, needs: { hunger: 10 } })),
+    example("Tired", createPet({ name, needs: { energy: 10 } })),
+    example("Sleeping", doing("sleep")),
+    example("Patted", pet, "pat"),
+    example("Fed", pet, "feed"),
+    example("Surprised", pet, "discover"),
+  ];
 }

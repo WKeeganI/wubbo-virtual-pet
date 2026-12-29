@@ -10,7 +10,7 @@ import {
   type Reaction,
 } from "./reactions.ts";
 
-const KINDS: Reaction[] = ["feed", "pat", "throw"];
+const KINDS: Reaction[] = ["feed", "pat", "throw", "discover"];
 
 describe("reactions to visitors", () => {
   it.each(KINDS)("a %s reaction plays for its time, then hands back to the usual pose", (kind) => {

@@ -1,7 +1,7 @@
 import { between, distance, type Point } from "@wubbo/brain";
 
 /*
- * How the pet reacts when a visitor does something for it: plain functions of how long ago
+ * How the pet reacts to visitors and discoveries: plain functions of how long ago
  * it happened, so they're easy to test and the 3D code just follows the numbers.
  *
  * - feed: a snack drops in front of it and it munches it up, then a happy hop.
@@ -9,13 +9,14 @@ import { between, distance, type Point } from "@wubbo/brain";
  * - throw: it bounces with excitement as the ball flies off.
  */
 
-export type Reaction = "feed" | "pat" | "throw";
+export type Reaction = "feed" | "pat" | "throw" | "discover";
 
 /** How long each reaction lasts, seconds. */
 export const REACTION_SECONDS: Readonly<Record<Reaction, number>> = {
   feed: 1.9,
   pat: 1.7,
   throw: 1.2,
+  discover: 1.35,
 };
 
 /** The pet's pose during a reaction: replaces its usual pose while it lasts. */
@@ -34,6 +35,10 @@ const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 export function reactionPose(kind: Reaction, age: number): ReactionPose | null {
   if (age < 0 || age >= REACTION_SECONDS[kind]) return null;
   switch (kind) {
+    case "discover": {
+      const jump = Math.sin(Math.PI * clamp01(age / 0.46));
+      return { hop: jump * 0.23, squash: 1 + 0.12 * jump, lean: -0.1, eyesOpen: 1, blush: 0 };
+    }
     case "feed": {
       if (age < 0.5) return { hop: 0, squash: 1, lean: 0.25, eyesOpen: 1, blush: 0 }; // watching it fall
       if (age < 1.5) {

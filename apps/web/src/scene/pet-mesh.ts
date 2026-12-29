@@ -1,7 +1,16 @@
 import type { PetState } from "@wubbo/brain";
 import * as THREE from "three/webgpu";
+import { discovered, expressionAt, moodOf, sleepLetter } from "./expressions.ts";
+import { createFace } from "./pet-face.ts";
 import { createLooks } from "./looks.ts";
-import { HEARTS, heartAt, reactionPose, snackAt, type Reaction } from "./reactions.ts";
+import {
+  HEARTS,
+  heartAt,
+  REACTION_SECONDS,
+  reactionPose,
+  snackAt,
+  type Reaction,
+} from "./reactions.ts";
 
 /** How the blob should look right now. Every field eases towards its target each frame. */
 interface Pose {
@@ -16,15 +25,14 @@ interface Pose {
 }
 
 const BODY_COLOUR = "#7fd6c2";
-const CHEEK_OPACITY = 0.8;
 const BODY_RADIUS = 0.6;
 
 export interface PetMesh {
   readonly group: THREE.Group;
   /** Poses the blob for the pet's activity. `t` is seconds since the page loaded. */
   animate(state: PetState, t: number, dt: number): void;
-  /** Starts a reaction to a visitor (fed, patted, ball thrown) at time `t`. */
-  react(kind: Reaction, t: number): void;
+  /** Starts a visitor or discovery reaction at time `t`. */
+  react(kind: Reaction | null, t: number): void;
 }
 
 /** The original blob and face stay under every coat. */
@@ -42,30 +50,8 @@ export function createPetMesh(): PetMesh {
   body.add(blob);
   const dress = createLooks(body, skin);
 
-  const eyeMaterial = new THREE.MeshBasicMaterial({ color: "#1f2937" });
-  const shine = new THREE.MeshBasicMaterial({ color: "#ffffff" });
-  const eyes: THREE.Group[] = [];
-  // Shared by both cheeks, so a blush is one value to change.
-  const cheekMaterial = new THREE.MeshBasicMaterial({
-    color: "#ff9fb2",
-    transparent: true,
-    opacity: CHEEK_OPACITY,
-  });
+  const express = createFace(body, skin);
   for (const side of [-1, 1]) {
-    const eye = new THREE.Group();
-    eye.add(new THREE.Mesh(new THREE.SphereGeometry(0.075, 16, 12), eyeMaterial));
-    const glint = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 6), shine);
-    glint.position.set(0.02, 0.03, 0.06);
-    eye.add(glint);
-    eye.position.set(side * 0.2, 0.62, 0.546);
-    eyes.push(eye);
-    body.add(eye);
-
-    const cheek = new THREE.Mesh(new THREE.CircleGeometry(0.07, 16), cheekMaterial);
-    cheek.position.set(side * 0.33, 0.5, 0.518);
-    cheek.rotation.y = side * 0.55;
-    body.add(cheek);
-
     const foot = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 8), skin);
     foot.scale.set(1, 0.5, 1.3);
     foot.position.set(side * 0.25, 0.05, 0.15);
@@ -85,27 +71,49 @@ export function createPetMesh(): PetMesh {
   const snack = createSnack();
   snack.visible = false;
   group.add(snack);
-  const heartMaterial = new THREE.MeshBasicMaterial({
-    color: "#ff6b8b",
-    transparent: true,
-    depthWrite: false,
-  });
   const heartGeometry = createHeartGeometry();
   const petTurn = new THREE.Quaternion();
-  const hearts = Array.from({ length: HEARTS }, () => {
-    const heart = new THREE.Mesh(heartGeometry, heartMaterial.clone());
-    heart.visible = false;
-    heart.scale.setScalar(2.2);
-    // Always face whoever's looking, from above or walking about (a "billboard"): just before
-    // it's drawn, turn it to match the camera, undoing the pet's own turn.
-    heart.onBeforeRender = (_renderer, _scene, camera) => {
+  // Face the viewer even on the far side of the planet, cancelling the pet's own turn.
+  function billboard(geometry: THREE.BufferGeometry, colour: string) {
+    const icon = new THREE.Mesh(
+      geometry,
+      new THREE.MeshBasicMaterial({
+        color: colour,
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
+    );
+    icon.visible = false;
+    icon.onBeforeRender = (_renderer, _scene, camera) => {
       group.getWorldQuaternion(petTurn);
-      heart.quaternion.copy(petTurn.invert().multiply(camera.quaternion));
-      heart.updateMatrixWorld();
+      icon.quaternion.copy(petTurn.invert().multiply(camera.quaternion));
+      icon.updateMatrixWorld();
     };
-    group.add(heart);
+    group.add(icon);
+    return icon;
+  }
+  const hearts = Array.from({ length: HEARTS }, () => {
+    const heart = billboard(heartGeometry, "#ff6b8b");
+    heart.scale.setScalar(2.2);
     return heart;
   });
+  const zGeometry = new THREE.ShapeGeometry(
+    new THREE.Shape([
+      new THREE.Vector2(-0.42, 0.5),
+      new THREE.Vector2(0.42, 0.5),
+      new THREE.Vector2(0.42, 0.3),
+      new THREE.Vector2(-0.12, -0.28),
+      new THREE.Vector2(0.42, -0.28),
+      new THREE.Vector2(0.42, -0.5),
+      new THREE.Vector2(-0.42, -0.5),
+      new THREE.Vector2(-0.42, -0.3),
+      new THREE.Vector2(0.12, 0.28),
+      new THREE.Vector2(-0.42, 0.28),
+    ]),
+  );
+  const snores = Array.from({ length: 3 }, () => billboard(zGeometry, "#766acf"));
+  let previousToday: PetState["today"] | undefined;
   let reaction: { kind: Reaction; startedAt: number } | null = null;
 
   function targetPose(state: PetState, t: number): Pose {
@@ -114,7 +122,8 @@ export function createPetMesh(): PetMesh {
       const phase = Math.abs(Math.sin(t * 9));
       return { hop: phase * 0.22, squash: 0.92 + phase * 0.14, lean: 0.12, eyesOpen: 1 };
     }
-    if (activity.kind === "idle") return { hop: 0, squash: 1, lean: 0, eyesOpen: 1 };
+    if (activity.kind === "idle")
+      return { hop: 0, squash: 1 + Math.sin(t * 2) * 0.02, lean: 0, eyesOpen: 1 };
 
     const breathe = Math.sin(t * 2) * 0.025;
     switch (activity.commitment.action.id) {
@@ -187,20 +196,34 @@ export function createPetMesh(): PetMesh {
   return {
     group,
     react(kind, t) {
-      reaction = { kind, startedAt: t };
+      reaction = kind ? { kind, startedAt: t } : null;
     },
 
     animate(state, t, dt) {
+      if (reaction && t - reaction.startedAt >= REACTION_SECONDS[reaction.kind]) reaction = null;
+      if (!reaction && discovered(previousToday, state.today)) {
+        reaction = { kind: "discover", startedAt: t };
+      }
+      previousToday = state.today;
       const age = reaction ? t - reaction.startedAt : 0;
+      const mood = moodOf(state, reaction?.kind, age);
+      if (mood === "sleeping") reaction = null;
       const reacting = reaction ? reactionPose(reaction.kind, age) : null;
-      if (!reacting) reaction = null;
-      const target = reacting ?? targetPose(state, t);
+      const face = expressionAt(mood, t);
+      const target = targetPose(state, t);
+      const action =
+        state.activity.kind === "performing" ? state.activity.commitment.action.id : null;
+      if (!reaction && (state.activity.kind === "idle" || action === "sit")) {
+        target.hop += face.skip * 0.14;
+        target.squash += 0.07 * face.skip - 0.08 * face.crouch;
+      }
       // Ease each value a fraction of the way to its target, independent of frame rate.
       const ease = 1 - Math.exp(-dt * 12);
-      pose.hop += (target.hop - pose.hop) * ease;
-      pose.squash += (target.squash - pose.squash) * ease;
-      pose.lean += (target.lean - pose.lean) * ease;
-      pose.eyesOpen += (target.eyesOpen - pose.eyesOpen) * ease;
+      const goal = reacting ?? target;
+      pose.hop += (goal.hop - pose.hop) * ease;
+      pose.squash += (goal.squash - pose.squash) * ease;
+      pose.lean += (goal.lean + face.lean - pose.lean) * ease;
+      pose.eyesOpen += (goal.eyesOpen - pose.eyesOpen) * ease;
 
       body.position.y = pose.hop;
       feet.position.y = pose.hop;
@@ -209,12 +232,19 @@ export function createPetMesh(): PetMesh {
       group.scale.setScalar(look.size);
       body.scale.set(width, pose.squash * look.roundness, width);
       body.rotation.x = pose.lean;
-      for (const eye of eyes) eye.scale.y = Math.max(0.08, pose.eyesOpen);
-      cheekMaterial.opacity = CHEEK_OPACITY + (1 - CHEEK_OPACITY) * (reacting?.blush ?? 0);
-      cheekMaterial.color.set(reacting && reacting.blush > 0.5 ? "#ff7f9b" : "#ff9fb2");
+      body.rotation.z += (face.roll - body.rotation.z) * ease;
+      body.position.x = Math.sin(body.rotation.z) * 0.46;
+      express(mood, face, action, pose.eyesOpen, reacting?.blush ?? face.blush, t, ease);
+      snores.forEach((z, i) => {
+        z.visible = mood === "sleeping";
+        if (!z.visible) return;
+        const letter = sleepLetter(i, t);
+        z.position.set(letter.x, letter.y, 0.15);
+        z.scale.setScalar(letter.size);
+        z.material.opacity = letter.opacity;
+      });
 
-      const fishing =
-        state.activity.kind === "performing" && state.activity.commitment.action.id === "fish";
+      const fishing = action === "fish";
       rod.group.visible = fishing;
       if (fishing) rod.bob(t);
 
@@ -228,7 +258,7 @@ export function createPetMesh(): PetMesh {
         const floating = reaction?.kind === "pat" ? heartAt(i, age) : null;
         heart.visible = floating !== null;
         if (!floating) return;
-        heart.position.set(floating.drift, 1.25 + floating.rise, 0.2);
+        heart.position.set(floating.drift, 1.16 + floating.rise * 0.59, 0.2);
         heart.material.opacity = floating.opacity;
       });
     },
