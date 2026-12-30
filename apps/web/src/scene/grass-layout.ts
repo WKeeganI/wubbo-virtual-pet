@@ -38,6 +38,7 @@ const BLADE_REACH = 0.5;
 /** Every tuft of long grass in the world, the same every time. */
 export function grassTufts(
   world: Pick<World, "meadows" | "obstacles"> & Partial<Pick<World, "railway" | "objects">>,
+  onStreet: (p: Point, margin: number) => boolean = () => false,
 ): Tuft[] {
   const onRailway = railwayCovers(world);
   const rng = createRng(SEED);
@@ -57,7 +58,7 @@ export function grassTufts(
       const at = travel(meadow.at, angle, reach);
       if (overlapsObstacle(world.obstacles, at, 0.1)) continue;
       // Kept cut along the railway: blades lean out a good way from their roots.
-      if (onRailway(at, BLADE_REACH)) continue;
+      if (onRailway(at, BLADE_REACH) || onStreet(at, BLADE_REACH)) continue;
       // Full height in the thick of it, down to about half at the rim.
       const height = GRASS_HEIGHT * tall * (edge < 0.6 ? 1 : 1 - ((edge - 0.6) / 0.4) * 0.5);
       tufts.push({ meadow: index, at, turn, height, shade });

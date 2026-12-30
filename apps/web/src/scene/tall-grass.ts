@@ -104,8 +104,11 @@ function tuftGeometry(): THREE.BufferGeometry {
 }
 
 /** Builds the long grass for a world's meadows. */
-export function createTallGrass(world: Pick<World, "meadows" | "obstacles">): TallGrass {
-  const tufts = grassTufts(world);
+export function createTallGrass(
+  world: Pick<World, "meadows" | "obstacles">,
+  onStreet: (p: Point, margin: number) => boolean,
+): TallGrass {
+  const tufts = grassTufts(world, onStreet);
   const geometry = tuftGeometry();
 
   // Each vertex, once placed on the planet (positionLocal is in the planet's coordinates by

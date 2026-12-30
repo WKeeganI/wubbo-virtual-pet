@@ -68,6 +68,8 @@ import {
 import { alongGround, placePet } from "./placement.ts";
 import { orient, standOn, toVector } from "./planet-frame.ts";
 import { buildingsOf } from "./buildings.ts";
+import { layOutStreets } from "./street-layout.ts";
+import { createStreets } from "./streets.ts";
 import { createScenery } from "./scenery.ts";
 import { createTallGrass } from "./tall-grass.ts";
 import type { Reaction } from "./reactions.ts";
@@ -240,11 +242,14 @@ export async function createGardenScene(
     return scale(normalise({ x: local.x, y: local.y, z: local.z }), world.radius);
   }
 
-  const ground = createPlanetGround(world, STARTER_BIOMES);
+  const lanes = layOutStreets(world);
+  const streets = createStreets(lanes);
+  planet.add(streets.group);
+  const ground = createPlanetGround(world, STARTER_BIOMES, lanes.covers);
   planet.add(ground.group);
   const scenery = createScenery(world);
   planet.add(scenery.group);
-  const grass = createTallGrass(world);
+  const grass = createTallGrass(world, lanes.covers);
   planet.add(grass.group);
   const buildings = buildingsOf(world);
   const objectMeshes = new Map<string, THREE.Group>();
@@ -329,6 +334,7 @@ export async function createGardenScene(
       lastRefresh.copy(cameraOnPlanet);
       scenery.refresh(from);
       ground.refresh(from);
+      streets.refresh(from);
       railwayScene?.refresh(from);
     }
   }
@@ -870,7 +876,9 @@ export async function createGardenScene(
         cloudsUpdatedAt = elapsed;
         clouds.update(nowMs);
       }
-      scenery.setNight(nightness(nowMs, DEFAULT_TUNING));
+      const night = nightness(nowMs, DEFAULT_TUNING);
+      scenery.setNight(night);
+      streets.setNight(night);
 
       // The train, where the timetable has it.
       railwayScene?.update(nowMs);
@@ -1083,7 +1091,10 @@ export async function createGardenScene(
       // so you're back on top. You can walk all the way round and come back.
       const before = player;
       const stepped = stepPlayer(player, readControls(dt), dt, {
-        obstacles: flatObstacles(obstaclesFor(currentWorld, placement.position, focus)),
+        obstacles: flatObstacles([
+          ...obstaclesFor(currentWorld, placement.position, focus),
+          ...lanes.lamps,
+        ]),
       });
       feel = stepFeel(feel, before, stepped, dt);
       if (stepped.x !== 0 || stepped.z !== 0) {

@@ -81,7 +81,11 @@ function groundMesh(radius: number, biomes: BiomeMap): THREE.Mesh {
 }
 
 /** The planet's ground, its lakes, and its flowers and pebbles. */
-export function createPlanetGround(world: World, biomes: BiomeMap): PlanetGround {
+export function createPlanetGround(
+  world: World,
+  biomes: BiomeMap,
+  onStreet: (p: Point, margin: number) => boolean,
+): PlanetGround {
   const group = new THREE.Group();
   group.add(groundMesh(world.radius, biomes));
   for (const lake of biomes.lakes) group.add(lakeWater(lake));
@@ -118,7 +122,7 @@ export function createPlanetGround(world: World, biomes: BiomeMap): PlanetGround
       // Each turned its own way and a little taller or shorter, from its number rather than
       // the random numbers, so every flower and pebble keeps its spot.
       const size = 0.85 + ((i * 7919) % 100) / 330;
-      if (onRailway(at, 0.15)) continue;
+      if (onRailway(at, 0.15) || onStreet(at, 0.26)) continue;
       local.makeScale(size, size, size);
       flowers.push({
         at,
