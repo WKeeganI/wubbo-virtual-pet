@@ -10,7 +10,9 @@ import {
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import * as THREE from "three/webgpu";
 import { buildingsOf, WALL, type BuildingLayout } from "./buildings.ts";
+import { cottageParts } from "./cottage.ts";
 import { createNearbyBatch, type NearbyBatch } from "./nearby-batch.ts";
+import { painted } from "./paint.ts";
 import { groundMatrix, standOn, toVector } from "./planet-frame.ts";
 import { broadleafCrown, palmCrown, palmLeaves, pineCrown } from "./trees.ts";
 
@@ -29,9 +31,12 @@ type Box = Extract<Obstacle, { shape: "box" }>;
 
 const PET_COLOUR = "#7fd6c2";
 
+const dayGlass = new THREE.Color("#84c4d6");
+const nightGlass = new THREE.Color("#ffe9a8");
+
 /** Shared by every window, so night-time glow is one value to change. */
 export const windowMaterial = new THREE.MeshStandardMaterial({
-  color: "#ffe9a8",
+  color: dayGlass,
   emissive: "#ffcf66",
   emissiveIntensity: 0,
   roughness: 0.4,
@@ -192,6 +197,8 @@ function table(): THREE.Mesh {
 
 interface BuildingMeshes {
   readonly group: THREE.Group;
+  readonly height: number;
+  readonly reach: number;
 }
 
 /** A building's outside: walls, roof and door, as meshes in its own frame (door towards +z). */
@@ -202,76 +209,6 @@ interface Shell {
 /** Plain boxes and other shapes merged into one mesh need matching attributes: no index. */
 const loose = (geometry: THREE.BufferGeometry) =>
   geometry.index ? geometry.toNonIndexed() : geometry;
-
-/**
- * A cottage: plastered walls with a doorway and a door standing open, windows either side
- * that glow at night, and a pitched roof.
- */
-function houseShell(
-  layout: BuildingLayout,
-  height: number,
-  colours: { walls: string; roof: string },
-): Shell {
-  const { width, depth, wallHeight, doorway } = layout;
-  const halfW = width / 2;
-  const halfD = depth / 2;
-  const t = WALL / 2;
-  const frontPiece = (halfW - doorway / 2) / 2;
-  const doorHeight = Math.min(1.9, wallHeight - 0.15);
-
-  // Walls in the building's own frame, the same pieces as layOutBuilding's, plus the bit
-  // over the doorway. One merged mesh: a single draw call for the whole shell.
-  const y = wallHeight / 2;
-  const pieces = [
-    new THREE.BoxGeometry(width, wallHeight, WALL).translate(0, y, -halfD + t),
-    new THREE.BoxGeometry(WALL, wallHeight, depth).translate(-halfW + t, y, 0),
-    new THREE.BoxGeometry(WALL, wallHeight, depth).translate(halfW - t, y, 0),
-    new THREE.BoxGeometry(frontPiece * 2, wallHeight, WALL).translate(
-      -halfW + frontPiece,
-      y,
-      halfD - t,
-    ),
-    new THREE.BoxGeometry(frontPiece * 2, wallHeight, WALL).translate(
-      halfW - frontPiece,
-      y,
-      halfD - t,
-    ),
-    new THREE.BoxGeometry(doorway, wallHeight - doorHeight, WALL).translate(
-      0,
-      (wallHeight + doorHeight) / 2,
-      halfD - t,
-    ),
-  ];
-  const walls = new THREE.Mesh(
-    mergeGeometries(pieces),
-    new THREE.MeshStandardMaterial({ color: colours.walls, roughness: 0.85 }),
-  );
-
-  // A triangular prism for the roof: a three-sided cylinder laid along the building's width.
-  // Starting the triangle a quarter turn round puts its point on top; its base is then half a
-  // unit below the middle, and its point one unit above.
-  const roofHeight = height - wallHeight;
-  const roof = new THREE.Mesh(
-    new THREE.CylinderGeometry(1, 1, width + 0.5, 3, 1, false, Math.PI / 2),
-    new THREE.MeshStandardMaterial({ color: colours.roof, roughness: 0.8 }),
-  );
-  roof.rotation.z = Math.PI / 2;
-  const rise = roofHeight / 1.5;
-  roof.scale.set(rise, 1, (depth / 2 + 0.3) / Math.cos(Math.PI / 6));
-  roof.position.y = wallHeight + rise * 0.5;
-
-  // The door, standing open against the front wall beside the doorway.
-  const door = new THREE.Mesh(new THREE.BoxGeometry(0.06, doorHeight, doorway * 0.9), wood);
-  door.position.set(-doorway / 2 - 0.05, doorHeight / 2, halfD + doorway * 0.45);
-
-  const windowGeometry = new THREE.BoxGeometry(0.6, 0.55, 0.06);
-  const windows = [-1, 1].map((x) => {
-    const pane = new THREE.Mesh(windowGeometry, windowMaterial);
-    pane.position.set(x * (halfW - frontPiece), wallHeight * 0.6, halfD + 0.01);
-    return pane;
-  });
-  return { parts: [walls, roof, door, ...windows] };
-}
 
 /**
  * The castle: stone walls (the same pieces as a cottage's, so walking in works the same), a
@@ -390,12 +327,20 @@ function castleShell(layout: BuildingLayout, height: number): Shell {
  * (from each part's own material), and the windows as another (they glow at night). Two draw
  * calls a building, however many parts it has.
  */
-function baked(parts: readonly THREE.Object3D[]): THREE.Mesh[] {
+function baked(
+  parts: readonly THREE.Object3D[],
+  cottage?: ReturnType<typeof cottageParts>,
+): THREE.Mesh[] {
   const holder = new THREE.Group();
   holder.add(...parts);
   holder.updateMatrixWorld(true);
-  const solid: THREE.BufferGeometry[] = [];
-  const panes: THREE.BufferGeometry[] = [];
+  const solid = cottage?.solid.map(({ geometry, colour }) => painted(geometry, colour)) ?? [];
+  const panes =
+    cottage?.glass.map((shape) => {
+      const pane = loose(shape);
+      pane.deleteAttribute("uv");
+      return pane;
+    }) ?? [];
   holder.traverse((child) => {
     if (!(child instanceof THREE.Mesh)) return;
     const material: unknown = child.material;
@@ -434,18 +379,12 @@ function baked(parts: readonly THREE.Object3D[]): THREE.Mesh[] {
  * A building you can walk into: walls with a doorway, a roof, windows, a floor, and a little
  * table inside.
  */
-function building(
-  layout: BuildingLayout,
-  height: number,
-  colours: { walls: string; roof: string },
-): BuildingMeshes {
+function building(layout: BuildingLayout, height: number, index: number): BuildingMeshes {
   const group = new THREE.Group();
   toVector(layout.at, group.position);
   standOn(layout.at, layout.facing, group.quaternion);
   const { width, depth } = layout;
   const halfD = depth / 2;
-  const shell =
-    layout.kind === "castle" ? castleShell(layout, height) : houseShell(layout, height, colours);
 
   const floor = new THREE.Mesh(
     new THREE.BoxGeometry(width - WALL, 0.04, depth - WALL).translate(0, 0.02, 0),
@@ -461,13 +400,27 @@ function building(
   const furniture = table();
   furniture.position.set(0, 0, -halfD + 0.8);
 
-  for (const mesh of baked([...shell.parts, floor, furniture, footing])) {
+  const parts = [floor, furniture, footing];
+  const meshes =
+    layout.kind === "castle"
+      ? baked([...castleShell(layout, height).parts, ...parts])
+      : baked(parts, cottageParts(layout, height, index));
+  // Include the overhang and chimney in the horizon check, without enlarging the walls
+  // that the player bumps into. Measure once in the building's own frame.
+  let top = 0;
+  let reachSquared = 0;
+  for (const mesh of meshes) {
+    const points = mesh.geometry.getAttribute("position");
+    for (let i = 0; i < points.count; i++) {
+      top = Math.max(top, points.getY(i));
+      reachSquared = Math.max(reachSquared, points.getX(i) ** 2 + points.getZ(i) ** 2);
+    }
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     group.add(mesh);
   }
 
-  return { group };
+  return { group, height: top, reach: Math.sqrt(reachSquared) };
 }
 
 /** A floating pin in the pet's colour: "it's in here". */
@@ -543,10 +496,6 @@ function cacti(circles: readonly Circle[]): NearbyBatch {
   );
 }
 
-/** Each cottage's walls and roof, picked in turn. */
-const WALL_COLOURS = ["#f6e7c8", "#f3d1c4", "#d7e8f4", "#e3f0d0", "#f7f0d9"];
-const ROOF_COLOURS = ["#c0504d", "#a8553a", "#5b7aa8", "#6b8f4e", "#8a5a9e"];
-
 /** Builds the scenery for a world. */
 export function createScenery(world: World): Scenery {
   const group = new THREE.Group();
@@ -572,17 +521,13 @@ export function createScenery(world: World): Scenery {
   for (const [index, layout] of buildingsOf(world).entries()) {
     const box = boxes.find((b) => b.kind === layout.kind);
     if (!box) continue;
-    const colours = {
-      walls: WALL_COLOURS[index % WALL_COLOURS.length] ?? "#f6e7c8",
-      roof: ROOF_COLOURS[(index * 3) % ROOF_COLOURS.length] ?? "#c0504d",
-    };
-    const meshes = building(layout, box.height, colours);
+    const meshes = building(layout, box.height, index);
     group.add(meshes.group);
     buildingObjects.push({
       object: meshes.group,
       at: box.at,
-      height: box.height,
-      reach: Math.hypot(box.halfWidth, box.halfDepth),
+      height: meshes.height,
+      reach: meshes.reach,
     });
     roofs.set(layout.kind, { at: box.at, top: box.height + 0.6 });
   }
@@ -600,6 +545,7 @@ export function createScenery(world: World): Scenery {
     },
 
     setNight(nightness) {
+      windowMaterial.color.lerpColors(dayGlass, nightGlass, nightness);
       windowMaterial.emissiveIntensity = nightness * 1.4;
     },
 
