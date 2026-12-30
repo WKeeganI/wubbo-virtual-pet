@@ -156,7 +156,15 @@ export type Obstacle =
       readonly height: number;
     };
 
+/** One straight stretch of cobbles on the planet. Branches meet along these stretches. */
+export interface Street {
+  readonly from: Point;
+  readonly to: Point;
+}
+
 export interface World {
+  /** The centre lines of the village lanes, absent in older worlds. */
+  readonly streets?: readonly Street[] | undefined;
   /**
    * Which layout of the world this is. A saved pet whose world is an older version is moved
    * into the current starter world when the server starts.

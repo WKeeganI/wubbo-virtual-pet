@@ -1,4 +1,13 @@
-import { between, distance, dot, lengthOf, localOffset, normalise, type Point } from "./planet.ts";
+import {
+  between,
+  distance,
+  distanceToArc,
+  dot,
+  lengthOf,
+  localOffset,
+  normalise,
+  type Point,
+} from "./planet.ts";
 import {
   cellAt,
   cellSize,
@@ -8,7 +17,8 @@ import {
   neighboursOf,
   type SphereGrid,
 } from "./sphere-grid.ts";
-import type { Obstacle, World } from "./world.ts";
+import { streetCovers } from "./streets.ts";
+import type { Obstacle, Street, World } from "./world.ts";
 
 /*
  * Finding the way around trees, rocks and buildings, anywhere on the planet, however big.
@@ -173,7 +183,10 @@ function gridFor(world: World): Grid {
   const margin = cellSize(cells) * 1.5;
   world.obstacles.forEach((o, index) => {
     const mark = index + 1;
-    const reach = reachOf(o) + CLEARANCE + margin;
+    // Reserve a little extra around slender posts. A line can skim the far corner of a
+    // free cell even though its centre clears the post by the pet's full radius.
+    const clearance = CLEARANCE + (o.kind === "streetlamp" ? cellSize(cells) * 0.8 : 0);
+    const reach = reachOf(o) + clearance + margin;
     const start = cellAt(cells, o.at);
     seen[start] = mark;
     const queue = [start];
@@ -181,7 +194,7 @@ function gridFor(world: World): Grid {
       const cell = queue.pop() ?? start;
       const centre = centreOf(cells, cell);
       if (distance(centre, o.at) > reach) continue;
-      if (distanceToObstacle(o, centre) < CLEARANCE) blocked[cell] = 1;
+      if (distanceToObstacle(o, centre) < clearance) blocked[cell] = 1;
       for (const n of neighboursOf(cells, cell, neighbours)) {
         if (seen[n] !== mark) {
           seen[n] = mark;
@@ -335,7 +348,8 @@ function search(
   grid: Grid,
   start: number,
   goal: number,
-): { cells: number[]; metres: number } | "no way" | "gave up" {
+  paved?: ReadonlySet<number>,
+): { cells: number[]; cost: number } | "no way" | "gave up" {
   const space = spaceFor(grid);
   const mark = space.search;
   const { cells: sphere, blocked } = grid;
@@ -359,7 +373,7 @@ function search(
       // Walk the "reached from" links back to the goal: start first.
       const cells: number[] = [];
       for (let c = start; c >= 0; c = space.from[c] ?? -1) cells.push(c);
-      return { cells, metres: space.cost[start] ?? 0 };
+      return { cells, cost: space.cost[start] ?? 0 };
     }
     const sofar = space.cost[cell] ?? 0;
     centreInto(sphere, cell, here);
@@ -367,7 +381,8 @@ function search(
       if (blocked[next] || space.done[next] === mark) continue;
       centreInto(sphere, next, there);
       // Stored and compared at 32 bits, so a stored cost is exactly the one compared against.
-      const through = Math.fround(sofar + straight(here, there));
+      const step = straight(here, there);
+      const through = Math.fround(sofar + step * (paved && !paved.has(next) ? OFF_PATH : 1));
       if (space.touched[next] !== mark || through < (space.cost[next] ?? Infinity)) {
         space.touched[next] = mark;
         space.cost[next] = through;
@@ -402,11 +417,16 @@ const recent = new WeakMap<Grid, Map<string, number>>();
 const RECENT_LIMIT = 512;
 
 /** The search between two points' nearest free cells. */
-function searchBetween(grid: Grid, from: Point, to: Point): ReturnType<typeof search> {
+function searchBetween(
+  grid: Grid,
+  from: Point,
+  to: Point,
+  paved?: ReadonlySet<number>,
+): ReturnType<typeof search> {
   const start = nearestFree(grid, cellAt(grid.cells, from));
   const goal = nearestFree(grid, cellAt(grid.cells, to));
   if (start < 0 || goal < 0) return "no way";
-  return search(grid, start, goal);
+  return search(grid, start, goal, paved);
 }
 
 /**
@@ -447,7 +467,7 @@ export function travelDistance(world: World, from: Point, to: Point): number {
       ? Infinity
       : found === "gave up"
         ? distance(from, to) * DETOUR
-        : found.metres +
+        : found.cost +
           distance(from, centreOf(grid.cells, found.cells[0] ?? 0)) +
           distance(centreOf(grid.cells, found.cells.at(-1) ?? 0), to);
   if (remembered.size >= RECENT_LIMIT) remembered.clear();
@@ -484,44 +504,139 @@ export function reachableFrom(world: World, from: Point): (to: Point) => boolean
   };
 }
 
-/**
- * A route from one place to another, around obstacles, or null if there's no way through.
- * Goes straight there when nothing's in the way.
- */
-export function routeTo(world: World, from: Point, to: Point): Route | null {
-  const straight = distance(from, to);
-  if (straight > PLANNING_RANGE) return { waypoints: [to], length: straight * DETOUR };
-  if (lineIsClear(world, from, to)) return { waypoints: [to], length: straight };
-  const grid = gridFor(world);
-  const found = searchBetween(grid, from, to);
-  if (found === "no way") return null;
-  // Too far round to find the way: head straight for it, and find the way properly once
-  // nearer (the next decision is made from wherever the pet gets to).
-  if (found === "gave up") return { waypoints: [to], length: distance(from, to) * DETOUR };
-  const cells = found.cells.slice(1).map((cell) => centreOf(grid.cells, cell));
+// The preference only applies to planning a chosen walk. Scoring still estimates actual
+// travel time, and walking speed, need decay and the daily distance always use real metres.
+const OFF_PATH = 1.4;
+const MAX_EXTRA = 0.2;
+const paving = new WeakMap<
+  Grid,
+  { streets: readonly Street[]; town: World["biomes"]; paved: ReadonlySet<number> }
+>();
 
-  // Straighten it: from each point, carry on in a straight line as far as stays clear.
+/** Flood just the paved cells once. No extra array the size of the whole planet. */
+function streetCells(world: World, grid: Grid, streets: readonly Street[]) {
+  const cached = paving.get(grid);
+  if (cached?.streets === streets && cached.town === world.biomes) return cached.paved;
+  const covered = streetCovers(world);
+  const paved = new Set<number>();
+  const pending = streets.map((s) => cellAt(grid.cells, s.from));
+  const seen = new Set(pending);
+  const neighbours: number[] = [];
+  for (const cell of pending) {
+    if (!covered(centreOf(grid.cells, cell))) continue;
+    paved.add(cell);
+    for (const next of neighboursOf(grid.cells, cell, neighbours)) {
+      if (!seen.has(next)) {
+        seen.add(next);
+        pending.push(next);
+      }
+    }
+  }
+  paving.set(grid, { streets, town: world.biomes, paved });
+  return paved;
+}
+
+/** The cost of a shortcut, with the same grass penalty as the search. */
+function legCost(grid: Grid, from: Point, to: Point, paved: ReadonlySet<number>): number {
+  const metres = distance(from, to);
+  const steps = Math.max(1, Math.ceil(metres / (CELL / 2)));
+  let grass = 0;
+  for (let i = 0; i < steps; i++) {
+    const sample = between(from, to, (i + 0.5) / steps);
+    if (!paved.has(cellAt(grid.cells, sample))) grass++;
+  }
+  return metres * (1 + ((OFF_PATH - 1) * grass) / steps);
+}
+
+function walk(world: World, from: Point, to: Point, paved?: ReadonlySet<number>): Route | null {
+  const straight = distance(from, to);
+  if (!paved && lineIsClear(world, from, to)) return { waypoints: [to], length: straight };
+  const grid = gridFor(world);
+  const found = searchBetween(grid, from, to, paved);
+  if (found === "no way") return null;
+  // Preserve the distance estimate for a search that exhausted its budget.
+  if (found === "gave up") return paved ? null : { waypoints: [to], length: straight * DETOUR };
+  const cells = found.cells.slice(1).map((cell) => centreOf(grid.cells, cell));
   const points = [from, ...cells, to];
   const waypoints: Point[] = [];
   let anchor = 0;
+  let length = 0;
   while (anchor < points.length - 1) {
-    let next = anchor + 1;
     const start = points[anchor];
-    while (next + 1 < points.length) {
-      const further = points[next + 1];
-      if (!start || !further || !lineIsClear(world, start, further)) break;
-      next++;
+    if (!start) break;
+    let next = anchor + 1;
+    let along = 0;
+    // Straighten the grid's zig-zag, but keep bends where cutting across the grass
+    // would undo the preference. A little slack absorbs half-cell sampling noise.
+    for (let i = anchor + 1; i < points.length; i++) {
+      const last = points[i - 1];
+      const point = points[i];
+      if (!last || !point || !lineIsClear(world, start, point)) break;
+      if (paved) {
+        along += legCost(grid, last, point, paved);
+        if (legCost(grid, start, point, paved) > along + 0.1) continue;
+      }
+      next = i;
     }
     const point = points[next];
-    if (point) waypoints.push(point);
+    if (!point) break;
+    length += distance(start, point);
+    waypoints.push(point);
     anchor = next;
   }
-
-  let length = 0;
-  let previous = from;
-  for (const point of waypoints) {
-    length += distance(previous, point);
-    previous = point;
-  }
   return { waypoints, length };
+}
+
+/** A short detour to use the cobbles is welcome, but grass is always an option. */
+export function routeTo(world: World, from: Point, to: Point): Route | null {
+  const straight = distance(from, to);
+  if (straight > PLANNING_RANGE) {
+    // A distant goal normally only needs an estimate. Split a walk crossing the
+    // lamps into shorter legs so the stretch through town still gets planned.
+    const crossesPost = world.obstacles.some(
+      (o) =>
+        o.kind === "streetlamp" && distanceToArc(o.at, from, to) < reachOf(o) + CLEARANCE + CELL,
+    );
+    if (!crossesPost) return { waypoints: [to], length: straight * DETOUR };
+    const grid = gridFor(world);
+    const middle = nearestFree(grid, cellAt(grid.cells, between(from, to, 0.5)));
+    if (middle < 0) return null;
+    const via = centreOf(grid.cells, middle);
+    const first = routeTo(world, from, via);
+    const second = routeTo(world, via, to);
+    if (!first || !second) return null;
+    return {
+      waypoints: [...first.waypoints, ...second.waypoints],
+      length: first.length + second.length,
+    };
+  }
+  const direct = walk(world, from, to);
+  const town = world.biomes;
+  if (
+    !direct ||
+    !world.streets?.length ||
+    !town ||
+    straight < 2 ||
+    distanceToArc(town.home, from, to) > town.townRadius
+  )
+    return direct;
+  const grid = gridFor(world);
+  const paved = streetCells(world, grid, world.streets);
+  function cost(route: Route) {
+    let last = from;
+    let total = 0;
+    for (const point of route.waypoints) {
+      total += legCost(grid, last, point, paved);
+      last = point;
+    }
+    return total;
+  }
+  const usual = cost(direct);
+  if (usual <= direct.length + 0.2) return direct;
+  const preferred = walk(world, from, to, paved);
+  return preferred &&
+    preferred.length <= direct.length * (1 + MAX_EXTRA) &&
+    cost(preferred) + 0.2 < usual
+    ? preferred
+    : direct;
 }

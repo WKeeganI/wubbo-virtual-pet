@@ -10,6 +10,7 @@ import {
   travel,
   type Point,
 } from "./planet.ts";
+import { layOutTown } from "./town-layout.ts";
 import { layOutAnimals } from "./animals.ts";
 import { layOutRailway } from "./railway.ts";
 import { createBiomeMap, type Biome, type BiomeSpec } from "./biomes.ts";
@@ -32,7 +33,7 @@ const NIGHT_ENERGY = 102;
  * Bump this whenever the layout changes: saved pets in an older layout move to the new one.
  * (7 and 8 were a city planet, tried and reverted.)
  */
-export const STARTER_WORLD_VERSION = 21;
+export const STARTER_WORLD_VERSION = 22;
 
 /** The planet's radius: about 628 m round, room for its biomes. */
 export const PLANET_RADIUS = 100;
@@ -580,6 +581,7 @@ let layout: { obstacles: readonly Obstacle[]; objects: readonly WorldObject[] } 
 let meadows: readonly Meadow[] | null = null;
 let animals: readonly WorldObject[] | null = null;
 let railway: ReturnType<typeof layOutRailway> | null = null;
+let town: ReturnType<typeof layOutTown> | null = null;
 
 /**
  * A small planet to roam: a town of cottages to look round, two lakes to row on, and berries,
@@ -600,12 +602,10 @@ export function createStarterWorld(): World {
     castle: CASTLE_DOOR,
     radius: PLANET_RADIUS,
   });
-  return {
-    ...withAnimals,
-    objects: railway.objects,
-    obstacles: railway.obstacles,
-    railway: railway.railway,
-  };
+  // Lay the lanes last so their lamps clear the platforms and leave the original world intact.
+  const connected = { ...withAnimals, ...railway };
+  town ??= layOutTown(connected);
+  return { ...connected, ...town };
 }
 
 /** The world as it was laid out before the animals came. */

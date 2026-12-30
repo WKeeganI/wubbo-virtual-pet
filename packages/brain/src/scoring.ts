@@ -1,5 +1,6 @@
 import { boredomFor } from "./boredom.ts";
 import { meetingPoint, whereAt } from "./roaming.ts";
+import { streetCovers } from "./streets.ts";
 import { railwayCovers, RIDE, rideTo } from "./railway.ts";
 import {
   asBedtime,
@@ -418,14 +419,16 @@ export function hidingSpots(world: World): Point[] {
   const cached = hidingSpotsCache.get(world.meadows);
   if (cached) return cached;
   const spots: Point[] = [];
-  // Not on the railway: the grass is kept cut there, and the train's coming.
+  // The grass is kept cut along the tracks and streets.
+  const onStreet = streetCovers(world);
   const onRailway = railwayCovers(world);
   world.meadows.forEach((meadow, m) => {
     for (let i = 0; i < SPOTS_PER_MEADOW; i++) {
       // Spread round the middle, at a different angle in each patch.
       const heading = m * 1.3 + (i * Math.PI * 2) / SPOTS_PER_MEADOW;
       const spot = travel(meadow.at, heading, meadow.radius * HIDING_DEPTH);
-      if (isWalkable(world, spot) && !onRailway(spot, 0.7)) spots.push(spot);
+      if (isWalkable(world, spot) && !onRailway(spot, 0.7) && !onStreet(spot, 0.7))
+        spots.push(spot);
     }
   });
   hidingSpotsCache.set(world.meadows, spots);

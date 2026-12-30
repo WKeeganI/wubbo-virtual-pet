@@ -47,6 +47,27 @@ describe("moving a saved pet into the current world", () => {
     expect(pet.state.needs.hunger).toBe(33);
   });
 
+  it("moves a pet standing on a new lamp post safely home on the first upgrade", () => {
+    const old = storedPet();
+    const lamp = old.world.obstacles.find((o) => o.kind === "streetlamp");
+    if (!lamp) throw new Error("Missing streetlamp");
+    const world = worldSchema.parse({
+      ...old.world,
+      version: 21,
+      streets: undefined,
+      obstacles: old.world.obstacles.filter((o) => o.kind !== "streetlamp"),
+    });
+    const { pet, moved } = moveIntoCurrentWorld({
+      ...old,
+      world,
+      state: { ...old.state, position: lamp.at },
+    });
+    expect(moved).toBe(true);
+    expect(pet.state.position).toEqual(HOME);
+    expect(pet.world.streets).toEqual(old.world.streets);
+    expect(moveIntoCurrentWorld(pet).moved).toBe(false);
+  });
+
   it("an update in the night doesn't wake a sleeping pet or move it", () => {
     const old = storedPet();
     const spot = offset(HOME, 8, -6);

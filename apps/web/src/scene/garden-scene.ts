@@ -1091,10 +1091,7 @@ export async function createGardenScene(
       // so you're back on top. You can walk all the way round and come back.
       const before = player;
       const stepped = stepPlayer(player, readControls(dt), dt, {
-        obstacles: flatObstacles([
-          ...obstaclesFor(currentWorld, placement.position, focus),
-          ...lanes.lamps,
-        ]),
+        obstacles: flatObstacles(obstaclesFor(currentWorld, placement.position, focus)),
       });
       feel = stepFeel(feel, before, stepped, dt);
       if (stepped.x !== 0 || stepped.z !== 0) {

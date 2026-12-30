@@ -45,9 +45,11 @@ describe("the village lanes", () => {
   it("keeps posts off the paths and railway and away from doors and other posts", () => {
     const railway = railwayCovers(world);
     expect(plan.lamps.length).toBeGreaterThan(10);
+    expect(plan.lamps).toEqual(world.obstacles.filter((o) => o.kind === "streetlamp"));
+    const otherObstacles = world.obstacles.filter((o) => o.kind !== "streetlamp");
     for (const post of plan.lamps) {
       expect(railway(post.at, 1)).toBe(false);
-      expect(overlapsObstacle(world.obstacles, post.at, 1)).toBe(false);
+      expect(overlapsObstacle(otherObstacles, post.at, 1)).toBe(false);
       expect(plan.stones.some((s) => distance(s.at, post.at) < 0.45)).toBe(false);
       expect(plan.lamps.some((l) => l !== post && distance(l.at, post.at) < 6.9)).toBe(false);
       expect(

@@ -1,6 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { isWalkable, lineIsClear, reachableFrom, routeTo, travelDistance } from "./paths.ts";
-import { distance, offset, pointAt, scale, travel, type Point } from "./planet.ts";
+import {
+  CLEARANCE,
+  isWalkable,
+  lineIsClear,
+  reachableFrom,
+  routeTo,
+  travelDistance,
+} from "./paths.ts";
+import {
+  between,
+  distance,
+  distanceToArc,
+  offset,
+  pointAt,
+  scale,
+  travel,
+  type Point,
+} from "./planet.ts";
+import { streetCovers } from "./streets.ts";
 import { hidingSpots } from "./scoring.ts";
 import { createStarterWorld, HOME } from "./starter-world.ts";
 import type { Obstacle, World } from "./world.ts";
@@ -50,6 +67,28 @@ describe("finding the way on a planet", () => {
     const route = routeTo(worldWith([]), at(-5, 0), at(5, 0));
     expect(route?.waypoints).toEqual([at(5, 0)]);
     expect(route?.length).toBeCloseTo(10);
+  });
+
+  it.each([4, 100])("keeps its full width clear of a lamp on a %i metre walk", (metres) => {
+    const post = {
+      shape: "circle",
+      kind: "streetlamp",
+      at: HOME,
+      radius: 0.2,
+      height: 3.1,
+    } as const;
+    const world = { ...worldWith([post]), radius: createStarterWorld().radius };
+    const from = offset(HOME, -metres / 2, 0);
+    const to = offset(HOME, metres / 2, 0);
+    expect(lineIsClear(world, from, to)).toBe(false);
+    const route = expectClearRoute(world, from, to);
+    let previous = from;
+    for (const point of route?.waypoints ?? []) {
+      expect(distanceToArc(post.at, previous, point)).toBeGreaterThanOrEqual(
+        CLEARANCE + post.radius,
+      );
+      previous = point;
+    }
   });
 
   it("goes around a wall, never through it", () => {
@@ -115,6 +154,50 @@ describe("finding the way on a planet", () => {
 
 describe("the starter planet", () => {
   const world = createStarterWorld();
+
+  it("treats every streetlamp in the village as solid", () => {
+    const posts = world.obstacles.filter((o) => o.kind === "streetlamp");
+    expect(posts.length).toBeGreaterThan(0);
+    for (const post of posts) expect(isWalkable(world, post.at)).toBe(false);
+  });
+
+  it("takes a modest detour on the cobbles even when a direct walk is clear", () => {
+    const door = world.objects.find((o) => o.id === "cottage-5")?.position;
+    if (!door) throw new Error("Missing cottage door");
+    expect(lineIsClear(world, HOME, door)).toBe(true);
+    const route = expectClearRoute(world, HOME, door);
+    if (!route) throw new Error("Missing walk to cottage");
+    const covered = streetCovers(world);
+    let metres = 0;
+    let paved = 0;
+    let previous = HOME;
+    for (const point of route.waypoints) {
+      const leg = distance(previous, point);
+      metres += leg;
+      for (let i = 0; i < 50; i++) {
+        if (covered(between(previous, point, i / 50))) paved += leg / 50;
+      }
+      previous = point;
+    }
+    expect(route.length).toBeCloseTo(metres);
+    expect(paved / metres).toBeGreaterThan(0.85);
+    expect(metres).toBeLessThanOrEqual(distance(HOME, door) * 1.2);
+    expect(routeTo({ ...world, streets: undefined }, HOME, door)?.waypoints).toEqual([door]);
+  });
+
+  it("cuts across grass when the nearest street would take it a long way round", () => {
+    const to = offset(HOME, 15, 0);
+    const bend = offset(HOME, 7, 10);
+    const open = {
+      ...world,
+      obstacles: [],
+      streets: [
+        { from: HOME, to: bend },
+        { from: bend, to },
+      ],
+    };
+    expect(routeTo(open, HOME, to)?.waypoints).toEqual([to]);
+  });
 
   it("is laid out the same way every time", () => {
     expect(createStarterWorld().obstacles).toEqual(world.obstacles);

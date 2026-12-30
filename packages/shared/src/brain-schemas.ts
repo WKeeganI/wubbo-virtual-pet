@@ -160,6 +160,7 @@ export const worldSchema: z.ZodType<World> = z.strictObject({
   objects: z.array(worldObjectSchema),
   freeActions: z.array(freeActionDefSchema),
   obstacles: z.array(obstacleSchema),
+  streets: z.array(z.strictObject({ from: pointSchema, to: pointSchema })).optional(),
   meadows: z.array(meadowSchema),
   // Worlds saved before there was water have none (they're moved into the new world anyway).
   waters: z.array(waterSchema).default([]),

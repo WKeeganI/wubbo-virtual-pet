@@ -59,6 +59,7 @@ export function layoutSignature(world: World): string {
     objects: world.objects.map((o) => [o.id, o.name, o.actions]),
     freeActions: world.freeActions,
     kinds,
+    streets: world.streets,
     meadows: world.meadows.length,
     waters: world.waters,
   });
