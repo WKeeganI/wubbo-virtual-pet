@@ -47,6 +47,7 @@ import {
 import { turnStep } from "./gait.ts";
 import { createObjectMesh } from "./objects.ts";
 import { createPlanetGround } from "./biome-ground.ts";
+import { WATERLINE } from "./lake-water.ts";
 import { startSpotNear } from "../player/start-spot.ts";
 import { createTouchControls } from "../player/touch-controls.ts";
 import { obstaclesFor } from "./obstacles.ts";
@@ -953,7 +954,7 @@ export async function createGardenScene(
             ? // Sat in the boat, out on the water.
               {
                 position: boat.position,
-                lift: 0.12,
+                lift: WATERLINE,
                 facing: directionAt(boat.position, boat.facing + Math.PI),
               }
             : swim

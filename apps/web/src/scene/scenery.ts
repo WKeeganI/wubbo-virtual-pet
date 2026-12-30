@@ -12,6 +12,7 @@ import * as THREE from "three/webgpu";
 import { buildingsOf, WALL, type BuildingLayout } from "./buildings.ts";
 import { createNearbyBatch, type NearbyBatch } from "./nearby-batch.ts";
 import { groundMatrix, standOn, toVector } from "./planet-frame.ts";
+import { broadleafCrown, palmCrown, palmLeaves, pineCrown } from "./trees.ts";
 
 /*
  * Everything in the world that isn't an object the pet uses, biome by biome: trees and bushes,
@@ -94,58 +95,48 @@ function instanced<T>(
 }
 
 /** Trees: trunks, and leafy tops in two shapes (round and pine), all batched. */
-function trees(circles: readonly Circle[]): NearbyBatch[] {
-  const rng = createRng(7);
+function trees(circles: readonly Circle[], snowy = false): NearbyBatch[] {
+  const rng = createRng(snowy ? 29 : 7);
   const looks = circles.map((c) => ({
     c,
-    pine: rng.next() < 0.35,
+    pine: snowy || rng.next() < 0.35,
     turn: rng.next() * Math.PI * 2,
   }));
-  const trunkGeometry = new THREE.CylinderGeometry(0.75, 1, 1, 6);
+  const trunkGeometry = new THREE.CylinderGeometry(0.56, 1, 1, 7);
   trunkGeometry.translate(0, 0.5, 0);
   const trunks = instanced(
     trunkGeometry,
     new THREE.MeshStandardMaterial({ color: "#7c5a3a", roughness: 0.9 }),
     looks,
     ({ c }) => c.at,
-    ({ c }) => ({ height: c.height, reach: c.height * 0.3 }),
-    ({ c }, dummy) => {
-      dummy.scale.set(c.radius, c.height * 0.45, c.radius);
+    ({ c }) => ({ height: c.height, reach: c.radius }),
+    ({ c, pine }, dummy) => {
+      dummy.scale.set(c.radius, c.height * (pine ? 0.43 : 0.59), c.radius);
       return null;
     },
   );
-  const leaves = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.85 });
-  const roundGeometry = new THREE.IcosahedronGeometry(1, 0);
-  const round = instanced(
-    roundGeometry,
-    leaves,
-    looks.filter((l) => !l.pine),
-    ({ c }) => c.at,
-    ({ c }) => ({ height: c.height, reach: c.height * 0.3 }),
-    ({ c, turn }, dummy) => {
-      const size = c.height * 0.32;
-      dummy.position.set(0, c.height * 0.62, 0);
-      dummy.rotation.y = turn;
-      dummy.scale.set(size, size * 0.9, size);
-      return shade(rng, "#3f9b4f", 1);
-    },
-  );
-  const pineGeometry = new THREE.ConeGeometry(1, 1, 7);
-  pineGeometry.translate(0, 0.5, 0);
-  const pines = instanced(
-    pineGeometry,
-    leaves,
-    looks.filter((l) => l.pine),
-    ({ c }) => c.at,
-    ({ c }) => ({ height: c.height, reach: c.height * 0.3 }),
-    ({ c, turn }, dummy) => {
-      dummy.position.set(0, c.height * 0.3, 0);
-      dummy.rotation.y = turn;
-      dummy.scale.set(c.height * 0.22, c.height * 0.85, c.height * 0.22);
-      return shade(rng, "#2f7d4a", 1);
-    },
-  );
-  return [trunks, round, pines];
+  const leaves = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.85,
+    flatShading: true,
+  });
+  const crowns = (geometry: THREE.BufferGeometry, pine: boolean) =>
+    instanced(
+      geometry,
+      leaves,
+      looks.filter((l) => l.pine === pine),
+      ({ c }) => c.at,
+      ({ c }) => ({ height: c.height, reach: c.height * (pine ? 0.28 : 0.39) }),
+      ({ c, turn }, dummy) => {
+        dummy.rotation.y = turn;
+        dummy.scale.setScalar(c.height);
+        return snowy ? shade(rng, "#eaf6ff", 0.45) : shade(rng, "#e5f6d6", 0.9);
+      },
+    );
+  const batches = [trunks];
+  if (!snowy) batches.push(crowns(broadleafCrown(), false));
+  batches.push(crowns(pineCrown(snowy), true));
+  return batches;
 }
 
 function bushes(circles: readonly Circle[]): NearbyBatch {
@@ -511,26 +502,17 @@ function palms(circles: readonly Circle[]): NearbyBatch[] {
       return null;
     },
   );
-  // Six leaves, each a long flat cone pointing out and drooping, round the top.
-  const leaves = [0, 1, 2, 3, 4, 5].map((k) => {
-    const leaf = new THREE.ConeGeometry(0.28, 2.4, 4);
-    leaf.rotateZ(-Math.PI / 2 - 0.35); // out along +x, tipped down
-    leaf.scale(1, 0.35, 1);
-    leaf.translate(1.05, -0.3, 0);
-    leaf.rotateY((k / 6) * Math.PI * 2);
-    return leaf;
-  });
   const crowns = instanced(
-    mergeGeometries(leaves),
-    new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.8 }),
+    palmCrown(),
+    palmLeaves(),
     looks,
     ({ c }) => c.at,
-    ({ c }) => ({ height: c.height, reach: 2.5 }),
+    ({ c, lean }) => ({ height: c.height + 1.4, reach: c.height * Math.sin(lean) + 2.4 }),
     ({ c, lean, turn }, dummy) => {
       // At the top of the leaning trunk.
       dummy.rotation.set(0, turn, lean, "YXZ");
       dummy.position.set(0, c.height, 0).applyEuler(dummy.rotation);
-      return shade(rng, "#3fa34d", 1);
+      return shade(rng, "#f1f9d9", 0.8);
     },
   );
   return [trunks, crowns];
@@ -561,31 +543,6 @@ function cacti(circles: readonly Circle[]): NearbyBatch {
   );
 }
 
-/** Snowy pines: two tiers of dark needles with snow on top of each, and a short trunk. */
-function snowPines(circles: readonly Circle[]): NearbyBatch[] {
-  const rng = createRng(29);
-  // Modelled 1 m tall, then scaled to each one's height.
-  const cone = (radius: number, height: number, middle: number) =>
-    new THREE.ConeGeometry(radius, height, 7).translate(0, middle, 0);
-  const pieces = (geometry: THREE.BufferGeometry, colour: string, rough = 0.85) =>
-    instanced(
-      geometry,
-      new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: rough }),
-      circles,
-      (c) => c.at,
-      (c) => ({ height: c.height, reach: c.height * 0.35 }),
-      (c, dummy) => {
-        dummy.scale.setScalar(c.height);
-        return shade(rng, colour, 0.6);
-      },
-    );
-  return [
-    pieces(new THREE.CylinderGeometry(0.04, 0.05, 0.2, 5).translate(0, 0.1, 0), "#6b4a32"),
-    pieces(mergeGeometries([cone(0.32, 0.55, 0.425), cone(0.24, 0.45, 0.675)]), "#2f5d46"),
-    pieces(mergeGeometries([cone(0.14, 0.22, 0.6), cone(0.12, 0.22, 0.81)]), "#f4f8fc", 0.6),
-  ];
-}
-
 /** Each cottage's walls and roof, picked in turn. */
 const WALL_COLOURS = ["#f6e7c8", "#f3d1c4", "#d7e8f4", "#e3f0d0", "#f7f0d9"];
 const ROOF_COLOURS = ["#c0504d", "#a8553a", "#5b7aa8", "#6b8f4e", "#8a5a9e"];
@@ -602,7 +559,10 @@ export function createScenery(world: World): Scenery {
     rocks(circles.filter((c) => c.kind === "rock")),
     ...palms(circles.filter((c) => c.kind === "palm")),
     cacti(circles.filter((c) => c.kind === "cactus")),
-    ...snowPines(circles.filter((c) => c.kind === "snowpine")),
+    ...trees(
+      circles.filter((c) => c.kind === "snowpine"),
+      true,
+    ),
   ];
   for (const batch of batches) group.add(batch.mesh);
 

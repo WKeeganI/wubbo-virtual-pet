@@ -3,6 +3,7 @@ import * as THREE from "three/webgpu";
 import { createAnimalGroup, hasAnimalArt } from "./animals.ts";
 import { mergedMesh, type Part } from "./paint.ts";
 import { createStation, STATION_NAMES } from "./railway.ts";
+import { palmCrown, palmLeaves } from "./trees.ts";
 
 // Simple art: every object is a few simple shapes, merged where it can be.
 
@@ -87,6 +88,9 @@ function hotSpring(): THREE.Group {
 /** An oasis: a pool with two little palms leaning over it. */
 function oasis(): THREE.Group {
   const group = pool(2, "#3fa9d6");
+  const leaves = new THREE.Mesh(palmCrown(), palmLeaves());
+  leaves.scale.setScalar(0.55);
+  leaves.position.y = 3;
   for (const [x, z, lean] of [
     [1.9, 0.6, -0.25],
     [-1.6, -1.2, 0.2],
@@ -94,9 +98,7 @@ function oasis(): THREE.Group {
     const palm = new THREE.Group();
     const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.16, 3, 6), material("#a87a4d"));
     trunk.position.y = 1.5;
-    const crown = new THREE.Mesh(new THREE.ConeGeometry(1, 0.5, 6), material("#3fa34d"));
-    crown.position.y = 3.1;
-    palm.add(trunk, crown);
+    palm.add(trunk, leaves.clone());
     palm.position.set(x, 0, z);
     palm.rotation.z = lean;
     group.add(palm);

@@ -4,15 +4,14 @@ import {
   overlapsObstacle,
   railwayCovers,
   randomPoint,
-  travel,
   type Biome,
   type BiomeMap,
-  type Lake,
   type Point,
   type World,
 } from "@wubbo/brain";
 import * as THREE from "three/webgpu";
 import { FLOWER_HEIGHT, flowerPetalsGeometry, flowerStemGeometry } from "./flowers.ts";
+import { lakeWater } from "./lake-water.ts";
 import { createNearbyBatch, type BatchItem } from "./nearby-batch.ts";
 import { groundMatrix } from "./planet-frame.ts";
 
@@ -79,56 +78,6 @@ function groundMesh(radius: number, biomes: BiomeMap): THREE.Mesh {
   );
   ground.receiveShadow = true;
   return ground;
-}
-
-/**
- * The lake's surface: a curved sheet just above the ground (a flat disc would sink into the
- * planet at its middle), a little wider than the water the pet walks round, so the jagged
- * lake bed doesn't show at the shore.
- */
-function lakeWater(lake: Lake): THREE.Mesh {
-  const rings = 10;
-  const around = 64;
-  const lift = 0.12;
-  const reach = lake.radius + 0.6;
-  const positions: number[] = [];
-  const indices: number[] = [];
-  const surface = (p: Point) => {
-    const scale = 1 + lift / Math.hypot(p.x, p.y, p.z);
-    positions.push(p.x * scale, p.y * scale, p.z * scale);
-  };
-  surface(lake.at);
-  for (let r = 1; r <= rings; r++) {
-    for (let a = 0; a < around; a++) {
-      surface(travel(lake.at, (a / around) * Math.PI * 2, (r / rings) * reach));
-    }
-  }
-  const ring = (r: number, a: number) => (r === 0 ? 0 : 1 + (r - 1) * around + (a % around));
-  for (let a = 0; a < around; a++) indices.push(0, ring(1, a + 1), ring(1, a));
-  for (let r = 1; r < rings; r++) {
-    for (let a = 0; a < around; a++) {
-      indices.push(ring(r, a), ring(r, a + 1), ring(r + 1, a));
-      indices.push(ring(r, a + 1), ring(r + 1, a + 1), ring(r + 1, a));
-    }
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  const water = new THREE.Mesh(
-    geometry,
-    new THREE.MeshStandardMaterial({
-      color: "#4fb8e8",
-      roughness: 0.15,
-      metalness: 0.1,
-      transparent: true,
-      opacity: 0.85,
-      // Seen from above either way, whichever way round its triangles came out.
-      side: THREE.DoubleSide,
-    }),
-  );
-  water.receiveShadow = true;
-  return water;
 }
 
 /** The planet's ground, its lakes, and its flowers and pebbles. */
